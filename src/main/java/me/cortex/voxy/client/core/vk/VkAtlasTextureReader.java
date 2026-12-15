@@ -20,8 +20,9 @@ import static org.lwjgl.vulkan.VK10.*;
 //
 //Runs once at model-bakery construction, outside any frame, through the frame
 // ctx's immediate command buffer (submitted + waited synchronously). Assumes
-// MC creates the atlas with TRANSFER_SRC usage and keeps it in
-// SHADER_READ_ONLY_OPTIMAL between frames (validation layers flag both).
+// MC creates the atlas with TRANSFER_SRC usage. MC keeps the atlas in GENERAL
+// (MinecraftVkHost.IMAGE_LAYOUT), which is a legal copy source, so the read
+// changes no layout.
 public final class VkAtlasTextureReader extends IAtlasTextureReader {
     private final VkFrameCtx frameCtx;
 
@@ -36,9 +37,7 @@ public final class VkAtlasTextureReader extends IAtlasTextureReader {
         var staging = new VkBuffer(this.frameCtx, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
         try {
             var cmd = this.frameCtx.cmd();
-            //MC keeps the sampled atlas in SHADER_READ_ONLY_OPTIMAL; move mip 0 to
-            // TRANSFER_SRC for the copy, then restore it so MC's sampling is unaffected.
-            transition(cmd, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            waitForAtlasWrites(cmd, image);
             try (MemoryStack stack = stackPush()) {
                 var region = VkBufferImageCopy.calloc(1, stack)
                         .bufferOffset(0).bufferRowLength(0).bufferImageHeight(0);
@@ -46,9 +45,8 @@ public final class VkAtlasTextureReader extends IAtlasTextureReader {
                         .mipLevel(0).baseArrayLayer(0).layerCount(1);
                 region.imageOffset().set(0, 0, 0);
                 region.imageExtent().set(width, height, 1);
-                vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.buffer, region);
+                vkCmdCopyImageToBuffer(cmd, image, MinecraftVkHost.IMAGE_LAYOUT, staging.buffer, region);
             }
-            transition(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             this.frameCtx.flushImmediate();
 
             var out = new int[width * height];
@@ -61,12 +59,14 @@ public final class VkAtlasTextureReader extends IAtlasTextureReader {
         }
     }
 
-    private static void transition(VkCommandBuffer cmd, long image, int oldLayout, int newLayout) {
+    //Orders the copy after every earlier write to the atlas. Both layouts are MC's one
+    // layout, so the barrier changes none.
+    private static void waitForAtlasWrites(VkCommandBuffer cmd, long image) {
         try (MemoryStack stack = stackPush()) {
             var imb = VkImageMemoryBarrier.calloc(1, stack).sType$Default()
                     .srcAccessMask(VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT)
                     .dstAccessMask(VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT)
-                    .oldLayout(oldLayout).newLayout(newLayout)
+                    .oldLayout(MinecraftVkHost.IMAGE_LAYOUT).newLayout(MinecraftVkHost.IMAGE_LAYOUT)
                     .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                     .image(image);
             imb.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)

@@ -1,7 +1,7 @@
 #version 460 core
 //Pure-VK subgroup HiZ pyramid: collapses the whole mip chain (levels 1..N) into
-// ONE dispatch per 64x64 tile of the pyramid base, using subgroupClusteredMax /
-// subgroupMax reductions. Mirrors hiz/hiz.comp (the GL subgroup variant) with
+// ONE dispatch per 64x64 tile of the pyramid base, using clustered and whole-subgroup
+// reductions. Mirrors hiz/hiz.comp (the GL subgroup variant) with
 // the VK binding model — each mip level is a separate image2D binding, pushed by
 // the Java side at dispatch time. The level-0 reduction (full-screen depth ->
 // pyramid base, non-power-of-two ratio) is handled separately by hiz_reduce.comp;
@@ -10,7 +10,7 @@
 //64x64 workgroup -> one dispatch per 64x64 tile covers the base in ceil(W/64) x
 // ceil(H/64) workgroups. Each thread loads one 4x4 block (16 texels of mip_1),
 // reduces to 1 value, then subgroup reductions build mip_2 (4x4 clusters) ->
-// mip_3 (16x16) -> mip_4 (16x16 via clustered max) -> mip_5 (2x2) -> mip_6 (1x1).
+// mip_3 (16x16) -> mip_4 (16x16 via clustered reduction) -> mip_5 (2x2) -> mip_6 (1x1).
 //
 //REDUCTION comes from depthutils (min for reverse-Z: keep the FURTHEST value).
 #import <voxy:util/depthutils.glsl>
@@ -18,6 +18,20 @@
 #extension GL_KHR_shader_subgroup_arithmetic : require
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_clustered : require
+
+//The subgroup reductions must keep what REDUCTION keeps: the furthest depth, so that
+// the occlusion test stays conservative. GLSL cannot build these function names from
+// REDUCTION, so each depth convention names its pair here. hiz/hiz.comp uses max
+// throughout; with max under reversed depth, levels 3 to 6 held a NEARER depth than the
+// furthest one (level 5 through the level 4 values it is built from) and the traversal
+// culled nodes that were in view.
+#ifdef USE_REVERSE_Z
+#define SUBGROUP_REDUCTION(depth) subgroupMin(depth)
+#define SUBGROUP_CLUSTERED_REDUCTION(depth, clusterSize) subgroupClusteredMin(depth, clusterSize)
+#else
+#define SUBGROUP_REDUCTION(depth) subgroupMax(depth)
+#define SUBGROUP_CLUSTERED_REDUCTION(depth, clusterSize) subgroupClusteredMax(depth, clusterSize)
+#endif
 
 layout(local_size_x = 256) in;
 
@@ -91,12 +105,12 @@ void main() {
     // then 16 (16x16 -> 1) produce mip_3 and mip_4.
     subgroupBarrier();
 
-    float reduced = subgroupClusteredMax(value, 4);
+    float reduced = SUBGROUP_CLUSTERED_REDUCTION(value, 4);
     if ((gl_SubgroupInvocationID & 0x3) == 0) {
         imageStore(mip_3, wavePos >> 1, vec4(reduced));
     }
     subgroupBarrier();
-    reduced = subgroupClusteredMax(value, 16);
+    reduced = SUBGROUP_CLUSTERED_REDUCTION(value, 16);
     if ((gl_SubgroupInvocationID & 0xF) == 0) {
         imageStore(mip_4, wavePos >> 2, vec4(reduced));
     }
@@ -114,7 +128,7 @@ void main() {
     value = REDUCTION(REDUCTION(values[i], values[i + 1]), REDUCTION(values[i + 2], values[i + 3]));
     imageStore(mip_5, ivec2(gl_WorkGroupID.xy) * 2 + ivec2(gl_LocalInvocationID.x & 1u, gl_LocalInvocationID.x >> 1), vec4(value));
     subgroupBarrier();
-    value = subgroupMax(value);
+    value = SUBGROUP_REDUCTION(value);
     if (gl_LocalInvocationID.x == 0) {
         imageStore(mip_6, ivec2(gl_WorkGroupID.xy), vec4(value));
     }

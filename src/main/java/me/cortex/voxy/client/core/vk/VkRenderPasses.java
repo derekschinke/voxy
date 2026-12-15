@@ -25,7 +25,7 @@ public final class VkRenderPasses {
     public static final String SETUP = "setup";
     /** Load colour + depth/stencil (Voxy's offscreen LOD passes). */
     public static final String LOAD = "load";
-    /** Load Minecraft's colour + depth (final composite). */
+    /** Load Minecraft's colour + depth (final composite), in Minecraft's own image layout. */
     public static final String COMPOSITE = "composite";
 
     public VkRenderPasses(VkFrameCtx ctx) {
@@ -45,6 +45,11 @@ public final class VkRenderPasses {
         boolean depth = depthFormat != VK_FORMAT_UNDEFINED;
         boolean stencil = depth && hasStencil(depthFormat);
         boolean clear = usage.equals(DEPTH_CLEAR) || usage.equals(SETUP);
+        //Only the composite draws into Minecraft's own images. They are in Minecraft's
+        //one layout and must stay there; Voxy's own images use the optimal layouts.
+        boolean minecraftTargets = usage.equals(COMPOSITE);
+        int colorLayout = minecraftTargets ? MinecraftVkHost.IMAGE_LAYOUT : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        int depthLayout = minecraftTargets ? MinecraftVkHost.IMAGE_LAYOUT : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         try (MemoryStack stack = stackPush()) {
             var info = VkRenderingInfo.calloc(stack).sType$Default().layerCount(1);
@@ -54,7 +59,7 @@ public final class VkRenderPasses {
             if (color) {
                 var attachment = VkRenderingAttachmentInfo.calloc(1, stack).sType$Default()
                         .imageView(colorView)
-                        .imageLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+                        .imageLayout(colorLayout)
                         .loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
                         .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
                 attachment.clearValue().color().float32(0, red).float32(1, green)
@@ -65,7 +70,7 @@ public final class VkRenderPasses {
             if (depth) {
                 var attachment = VkRenderingAttachmentInfo.calloc(1, stack).sType$Default()
                         .imageView(depthView)
-                        .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+                        .imageLayout(depthLayout)
                         .loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
                         .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
                 attachment.clearValue().depthStencil().depth(depthClear).stencil(stencilClear);

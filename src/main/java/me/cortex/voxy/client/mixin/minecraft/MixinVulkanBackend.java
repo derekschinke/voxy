@@ -13,8 +13,8 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * Redirects Minecraft's only vkCreateDevice call so Voxy can ask for the features
- * its renderer needs (storage access in the vertex/fragment stages and
- * VK_KHR_dynamic_rendering) before the device exists.
+ * its renderer needs (storage access in the vertex/fragment stages, shaderInt64,
+ * drawIndirectCount and VK_KHR_dynamic_rendering) before the device exists.
  *
  * Minecraft keeps creating the device: the patch only edits the create info, and
  * the original call still runs with the original arguments otherwise.

@@ -4,6 +4,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
+import me.cortex.voxy.client.core.vk.MinecraftVkHost;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -31,18 +32,42 @@ public final class VkFrameHost {
         return VulkanConst.toVk(view.texture().getFormat());
     }
 
-    //Layout-transition one of MC's own images (colour/depth attachment) with
-    // scoped stage/access masks matching the actual producer/consumer.
-    // Combined depth-stencil images transition both aspects together since
-    // Voxy never enables separateDepthStencilLayouts. Depth-only images must
-    // not include a stencil aspect.
-    public static void transitionMcImage(VkCommandBuffer cmd, GpuTextureView view,
-                                          boolean depth, int oldLayout, int newLayout) {
-        transitionMcImage(cmd, view, depth, oldLayout, newLayout, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    /**
+     * Makes the attachment writes to one of Minecraft's images visible to a fragment
+     * shader that samples it. The image stays in {@link MinecraftVkHost#IMAGE_LAYOUT}.
+     */
+    public static void syncMcImageForSampling(VkCommandBuffer cmd, GpuTextureView view, boolean depth) {
+        syncMcImageForSampling(cmd, view, depth, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
-    public static void transitionMcImage(VkCommandBuffer cmd, GpuTextureView view,
-                                          boolean depth, int oldLayout, int newLayout, int sampledStage) {
+    /** As above, for a shader in {@code sampledStage} (compute for SSAO). */
+    public static void syncMcImageForSampling(VkCommandBuffer cmd, GpuTextureView view,
+                                              boolean depth, int sampledStage) {
+        syncMcImage(cmd, view, depth, true, sampledStage);
+    }
+
+    /**
+     * Makes one of Minecraft's images usable as an attachment again after a fragment
+     * shader sampled it. The image stays in {@link MinecraftVkHost#IMAGE_LAYOUT}.
+     */
+    public static void syncMcImageForAttachment(VkCommandBuffer cmd, GpuTextureView view, boolean depth) {
+        syncMcImageForAttachment(cmd, view, depth, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
+
+    /** As above, after a shader in {@code sampledStage} sampled it. */
+    public static void syncMcImageForAttachment(VkCommandBuffer cmd, GpuTextureView view,
+                                                boolean depth, int sampledStage) {
+        syncMcImage(cmd, view, depth, false, sampledStage);
+    }
+
+    //Records a barrier on one of MC's own images (colour/depth attachment) with
+    // scoped stage/access masks matching the actual producer/consumer. The old and
+    // the new layout are both MC's one layout: the barrier orders the accesses and
+    // changes no layout. Combined depth-stencil images cover both aspects since
+    // Voxy never enables separateDepthStencilLayouts. Depth-only images must
+    // not include a stencil aspect.
+    private static void syncMcImage(VkCommandBuffer cmd, GpuTextureView view,
+                                    boolean depth, boolean toSampled, int sampledStage) {
         try (MemoryStack stack = stackPush()) {
             long image = ((VulkanGpuTexture) view.texture()).vkImage();
             //MC's depth attachment is written by the late fragment tests; MC's
@@ -50,7 +75,6 @@ public final class VkFrameHost {
             // a fragment shader; SSAO samples from compute. Scope both the
             // forward and reverse dependency to the actual sampling stage.
             int srcStage, srcAccess, dstStage, dstAccess;
-            boolean toSampled = newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             if (depth) {
                 if (toSampled) {
                     srcStage = VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
@@ -84,7 +108,7 @@ public final class VkFrameHost {
                     : VK_IMAGE_ASPECT_DEPTH_BIT | (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
             var imb = VkImageMemoryBarrier.calloc(1, stack).sType$Default()
                     .srcAccessMask(srcAccess).dstAccessMask(dstAccess)
-                    .oldLayout(oldLayout).newLayout(newLayout)
+                    .oldLayout(MinecraftVkHost.IMAGE_LAYOUT).newLayout(MinecraftVkHost.IMAGE_LAYOUT)
                     .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                     .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                     .image(image);

@@ -7,12 +7,10 @@ import org.lwjgl.vulkan.VkCommandPoolCreateInfo;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkInstance;
 import org.lwjgl.vulkan.VkPhysicalDevice;
-import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
 import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
 import org.lwjgl.vulkan.VkPhysicalDeviceSubgroupProperties;
-import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
 import org.lwjgl.vulkan.VkQueue;
 
 import static me.cortex.voxy.client.core.vk.VkUtil.check;
@@ -56,6 +54,9 @@ public final class VulkanContext {
     private static final boolean ENABLE_SUBGROUP_PATHS = false;
 
     public final boolean subgroupArithmetic;
+    //What the device can run, whatever the master switch above says. Only a test switch
+    // that turns on one subgroup path on its own reads it (see VkHiZ).
+    public final boolean deviceSupportsSubgroups;
     public final int subgroupSize;
     public final String deviceName;
     /**
@@ -80,17 +81,19 @@ public final class VulkanContext {
         this.device = host.device();
         this.queue = host.graphicsQueue();
         this.queueFamily = host.graphicsQueueFamily();
-        this.hasDrawIndirectCount = queryDrawIndirectCount(this.physicalDevice);
+        //Enabled on the device, which is stricter than supported by the GPU: with
+        //-Dvoxy.patchVulkanDevice=false the GPU supports it and the device lacks it.
+        this.hasDrawIndirectCount = VulkanDevicePatcher.drawIndirectCountEnabled();
         var subgroup = querySubgroupProperties(this.physicalDevice);
         this.subgroupProps = subgroup;
         this.subgroupSize = subgroup != null ? subgroup.subgroupSize() : 1;
         int ops = subgroup != null ? subgroup.supportedOperations() : 0;
         int stages = subgroup != null ? subgroup.supportedStages() : 0;
         int needOps = VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_CLUSTERED_BIT;
-        boolean deviceSupportsSubgroups = (ops & needOps) == needOps
+        this.deviceSupportsSubgroups = (ops & needOps) == needOps
                 && (stages & VK_SHADER_STAGE_COMPUTE_BIT) != 0
                 && this.subgroupSize >= 16;
-        this.subgroupArithmetic = ENABLE_SUBGROUP_PATHS && deviceSupportsSubgroups;
+        this.subgroupArithmetic = ENABLE_SUBGROUP_PATHS && this.deviceSupportsSubgroups;
         String name;
         int vendorId;
         try (MemoryStack stack = stackPush()) {
@@ -112,17 +115,8 @@ public final class VulkanContext {
                 + " (drawIndirectCount=" + this.hasDrawIndirectCount
                 + ", sampleMaskDiscard=" + this.needsSampleMaskDiscard
                 + ", subgroupArithmetic=" + this.subgroupArithmetic
-                + " (deviceCapable=" + deviceSupportsSubgroups + ", gate=" + ENABLE_SUBGROUP_PATHS + ")"
+                + " (deviceCapable=" + this.deviceSupportsSubgroups + ", gate=" + ENABLE_SUBGROUP_PATHS + ")"
                 + ", subgroupSize=" + this.subgroupSize + ")");
-    }
-
-    private static boolean queryDrawIndirectCount(VkPhysicalDevice pd) {
-        try (MemoryStack stack = stackPush()) {
-            var f12q = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
-            var f2 = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default().pNext(f12q);
-            VK11.vkGetPhysicalDeviceFeatures2(pd, f2);
-            return f12q.drawIndirectCount();
-        }
     }
 
     private static VkPhysicalDeviceSubgroupProperties querySubgroupProperties(VkPhysicalDevice pd) {

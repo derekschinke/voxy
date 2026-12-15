@@ -19,8 +19,10 @@ import java.util.Locale;
  * on at once the frame only shows the last one.
  *
  * <p>The colours: opaque green, translucent magenta, temporal yellow, ssao red,
- * hole cyan. "hole" paints the pixels Voxy has no colour for, so cyan there means
- * the pixel comes from Minecraft's own frame, not from Voxy.
+ * hole cyan, blue and orange. "hole" paints the pixels Voxy shows nothing at: cyan
+ * where Voxy's depth is 0.0, blue where it is 1.0, and orange where Voxy has a
+ * depth but its colour has alpha 0. Without the tint those pixels come from
+ * Minecraft's own frame.
  */
 public final class VoxyDebugPassTint {
     public enum Pass {

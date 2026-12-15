@@ -1,6 +1,8 @@
-//How far a water quad grows past its cells, in cell units. Two places need it and
-//must agree, so it lives here: lod/quad_util.glsl grows the geometry and offsets
-//the UV by it, lod/gl46/quads.frag fades the alpha over exactly that band.
+//How far a fluid quad (water, lava, a fluid of another mod) grows past its cells, in
+//cell units. Three places need it, so it lives here: lod/quad_util.glsl grows the
+//geometry and offsets the UV by it, and the two culling tests grow their boxes by at
+//least as much, so that no fluid is drawn outside a tested box:
+//lod/hierarchical/screenspace.glsl for a node, lod/gl46/cull/raster.vert for a section.
 //
 //The water sheet is not broken by a height step: the dark dashes were small holes
 //inside the sheet, two cells wide at a level boundary. Measured with

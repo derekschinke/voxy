@@ -1,10 +1,12 @@
 package me.cortex.voxy.client.core.vk.render;
 
 import me.cortex.voxy.client.core.RenderProperties;
+import me.cortex.voxy.client.core.vk.VkDownloadStream;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkImage2D;
 import me.cortex.voxy.client.core.vk.VkShaderPipeline;
 import me.cortex.voxy.client.core.vk.VkShaderSource;
+import me.cortex.voxy.common.Logger;
 import org.lwjgl.system.MemoryStack;
 
 import java.util.List;
@@ -25,9 +27,20 @@ import static org.lwjgl.vulkan.VK10.*;
 // handles the non-power-of-two source/dest ratio). Any levels beyond 6 (for
 // pyramids larger than 64x64 base) fall back to the per-level loop.
 public class VkHiZ {
+    //-Dvoxy.hizSubgroup=true builds levels 1 to 6 with hiz_subgroup.comp on a device that
+    // can run it, while the master switch in VulkanContext stays off. It exists to test
+    // that one shader against the per-level path.
+    //-Dvoxy.hizSubgroup=false (default) leaves the choice to the master switch.
+    private static final boolean TEST_SUBGROUP_REDUCE = Boolean.getBoolean("voxy.hizSubgroup");
+    //-Dvoxy.hizCompare=true checks the pyramid on the GPU in use and logs the texels that
+    // are wrong (see VkHiZReferenceCheck): every level against the image it was built from,
+    // and with the subgroup path on, levels 1 and up against the per-level path.
+    private static final boolean CHECK_PYRAMID = Boolean.getBoolean("voxy.hizCompare");
+
     private final VkFrameCtx ctx;
     private final VkShaderPipeline reduce;
     private final VkShaderPipeline subgroupReduce; //null when subgroup unsupported
+    private final VkHiZReferenceCheck referenceCheck; //null unless -Dvoxy.hizCompare=true
     public final long sampler;//nearest, nearest-mip, clamped
 
     private VkImage2D pyramid;
@@ -44,7 +57,11 @@ public class VkHiZ {
     //Subgroup reduce: 7 bindings (mip_0 sampler + mip_1..mip_6 storage images).
     //Only built when the device supports subgroup arithmetic AND the pyramid
     // will have >= 7 levels.
-        if (ctx.vk().subgroupArithmetic) {
+        boolean testSubgroupReduce = TEST_SUBGROUP_REDUCE && ctx.vk().deviceSupportsSubgroups;
+        if (testSubgroupReduce) {
+            Logger.info("Voxy Hi-Z: hiz_subgroup.comp builds levels 1 to 6 (-Dvoxy.hizSubgroup=true)");
+        }
+        if (ctx.vk().subgroupArithmetic || testSubgroupReduce) {
             this.subgroupReduce = new VkShaderPipeline(ctx, "hiz_subgroup.comp",
                     VkShaderSource.load("voxy:hiz/vk/hiz_subgroup.comp", VkShaderSource.defs().props(properties).build()),
                     16,
@@ -55,6 +72,8 @@ public class VkHiZ {
             this.subgroupReduce = null;
         }
         this.sampler = VkImage2D.createSampler(ctx.vk(), true, false);
+        this.referenceCheck = CHECK_PYRAMID
+                ? new VkHiZReferenceCheck(ctx, properties, this.reduce, this.sampler) : null;
     }
 
     private void alloc(int width, int height) {
@@ -137,11 +156,13 @@ public class VkHiZ {
             this.ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
             subgroupEndLevel = 6;
-            //Advance cw/ch past the subgroup-covered levels for any remaining per-level loop.
-            cw = Math.max(this.width >> 6, 1);
-            ch = Math.max(this.height >> 6, 1);
-            sw = Math.max(this.width >> 5, 1);
-            sh = Math.max(this.height >> 5, 1);
+            //The loop below goes on at the next level, which reads the last level written
+            // here: cw/ch are the size of the level it writes, sw/sh of the level it reads.
+            int nextLevel = subgroupEndLevel + 1;
+            cw = Math.max(this.width >> nextLevel, 1);
+            ch = Math.max(this.height >> nextLevel, 1);
+            sw = Math.max(this.width >> subgroupEndLevel, 1);
+            sh = Math.max(this.height >> subgroupEndLevel, 1);
         }
 
         //Remaining levels (7+): per-level reduce loop.
@@ -169,6 +190,19 @@ public class VkHiZ {
         //Pyramid -> traversal sampling
         this.ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+
+        if (this.referenceCheck != null) {
+            boolean subgroupPathRan = subgroupEndLevel != 0;
+            this.referenceCheck.check(depthSampleView, srcWidth, srcHeight, this.pyramid, subgroupPathRan);
+        }
+    }
+
+    /**
+     * Logs the result of -Dvoxy.hizCompare=true, when there is one. Call right after
+     * {@link #buildMipChain}, in the same frame.
+     */
+    public void pollReferenceCheck(VkDownloadStream download) {
+        if (this.referenceCheck != null) this.referenceCheck.poll(download);
     }
 
     public long pyramidView() {
@@ -185,5 +219,6 @@ public class VkHiZ {
         // handle); never destroy it per-object (multi-free vkDestroySampler -> SIGSEGV).
         this.reduce.free();
         if (this.subgroupReduce != null) this.subgroupReduce.free();
+        if (this.referenceCheck != null) this.referenceCheck.free();
     }
 }

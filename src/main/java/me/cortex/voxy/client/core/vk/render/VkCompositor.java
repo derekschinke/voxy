@@ -5,6 +5,7 @@ import me.cortex.voxy.client.core.vk.VkDynamicRendering;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import me.cortex.voxy.client.core.RenderProperties;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
+import me.cortex.voxy.client.core.vk.MinecraftVkHost;
 import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkCmd;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
@@ -74,6 +75,11 @@ public class VkCompositor {
     //draw (post/copy_depth.frag) because the image Minecraft hands us has no
     //TRANSFER_SRC usage to copy from.
     private VkImage2D[] faceDepthRing;
+    //One view per ring image that names the depth aspect only, for sampling. Vulkan does
+    // not allow a sampled view of a depth/stencil image to name both aspects
+    // (VUID-VkDescriptorImageInfo-imageView-01976); the ring images take the format of
+    // Voxy's depth/stencil image. Each view is freed with its image.
+    private long[] faceDepthRingSampleViews;
     private int faceDepthRingNext;
     private int faceDepthRingW, faceDepthRingH, faceDepthRingFormat = -1;
     private VkShaderPipeline depthCopy;
@@ -102,6 +108,9 @@ public class VkCompositor {
         this.faceDepthRing = new VkImage2D[]{
                 new VkImage2D(this.ctx, viewport.width, viewport.height, 1, format, usage, aspect, false),
                 new VkImage2D(this.ctx, viewport.width, viewport.height, 1, format, usage, aspect, false)};
+        this.faceDepthRingSampleViews = new long[]{
+                this.faceDepthRing[0].createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT),
+                this.faceDepthRing[1].createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT)};
         this.faceDepthRingNext = 0;
         this.faceDepthRingW = viewport.width;
         this.faceDepthRingH = viewport.height;
@@ -144,8 +153,7 @@ public class VkCompositor {
         var viewport = rt.viewport;
         var ring = this.faceDepthRing[this.faceDepthRingNext];
         var cmd = this.ctx.cmd();
-        VkFrameHost.transitionMcImage(cmd, rt.mcDepth(), true,
-                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkFrameHost.syncMcImageForSampling(cmd, rt.mcDepth(), true);
         ring.transition(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
@@ -158,7 +166,7 @@ public class VkCompositor {
         this.depthCopy.bind(cmd);
         VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
         try (var b = this.depthCopy.binder()) {
-            b.sampler(0, VkFrameHost.vkView(rt.mcDepth()), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            b.sampler(0, VkFrameHost.vkView(rt.mcDepth()), this.depthSampler, MinecraftVkHost.IMAGE_LAYOUT)
                     .push(cmd);
         }
         try (MemoryStack stack = stackPush()) {
@@ -174,8 +182,7 @@ public class VkCompositor {
                 VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-        VkFrameHost.transitionMcImage(cmd, rt.mcDepth(), true,
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        VkFrameHost.syncMcImageForAttachment(cmd, rt.mcDepth(), true);
         this.faceDepthRingNext ^= 1;
     }
 
@@ -262,8 +269,8 @@ public class VkCompositor {
                                GpuTextureView mcColour, GpuTextureView mcDepth,
                                int mcWidth, int mcHeight) {}
 
-    //SETUP pass. MC's depth image is transitioned to shader-read for sampling
-    // and back to attachment afterwards.
+    //SETUP pass. MC's depth image is sampled in MC's own layout; barriers order the
+    // sampling after MC's depth writes and before the composite's.
     public void setupDepthStencil(VkViewportRT rt) {
         this.setupDepthStencil(rt, VkFaceMask.NONE);
     }
@@ -274,8 +281,8 @@ public class VkCompositor {
      * <p>With {@link VkFaceMask#NONE} this is the pass every other user gets, unchanged.
      * With a face index of 1 or more the shader masks only the pixels an earlier face
      * hides, so a caller that draws the LOD once per face does not draw the hidden ones.
-     * The caller owns the two face depth images and must leave them in
-     * SHADER_READ_ONLY layout.
+     * The caller owns the two face depth images. They are Minecraft textures, so they
+     * are in Minecraft's own layout ({@link MinecraftVkHost#IMAGE_LAYOUT}) and stay in it.
      */
     public void setupDepthStencil(VkViewportRT rt, VkFaceMask mask) {
         this.ensureSetupPipeline(rt);
@@ -298,8 +305,7 @@ public class VkCompositor {
         // VkBoundRenderer transitions it to DEPTH_STENCIL_ATTACHMENT directly.
 
         //MC depth -> sample-able
-        VkFrameHost.transitionMcImage(cmd, rt.mcDepth, true,
-                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkFrameHost.syncMcImageForSampling(cmd, rt.mcDepth, true);
 
         this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP,
                 viewport.colour.view, viewport.colour.format,
@@ -326,21 +332,21 @@ public class VkCompositor {
             faceB = rt.mcDepth;
         }
         if (ringed) {
-            ringA = this.faceDepthRing[0].view;
-            ringB = this.faceDepthRing[1].view;
+            ringA = this.faceDepthRingSampleViews[0];
+            ringB = this.faceDepthRingSampleViews[1];
         }
         //The counter is zeroed before every setup pass, so the readback is this pass's.
         vkCmdFillBuffer(cmd, this.faceMaskCounter.buffer, 0, 4, 0);
         this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         try (var b = this.depthSetup.binder()) {
-            b.sampler(0, VkFrameHost.vkView(rt.mcDepth), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            b.sampler(0, VkFrameHost.vkView(rt.mcDepth), this.depthSampler, MinecraftVkHost.IMAGE_LAYOUT);
             if (ringed) {
                 b.sampler(1, ringA, this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                         .sampler(2, ringB, this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             } else {
-                b.sampler(1, VkFrameHost.vkView(faceA), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                        .sampler(2, VkFrameHost.vkView(faceB), this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                b.sampler(1, VkFrameHost.vkView(faceA), this.depthSampler, MinecraftVkHost.IMAGE_LAYOUT)
+                        .sampler(2, VkFrameHost.vkView(faceB), this.depthSampler, MinecraftVkHost.IMAGE_LAYOUT);
             }
             b.ssbo(3, this.faceMaskCounter).push(cmd);
         }
@@ -355,8 +361,7 @@ public class VkCompositor {
         this.ctx.passes().end(cmd);
 
         //MC depth back to attachment
-        VkFrameHost.transitionMcImage(cmd, rt.mcDepth, true,
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        VkFrameHost.syncMcImageForAttachment(cmd, rt.mcDepth, true);
     }
 
     /** Transition Voxy's offscreen targets for sampling (HiZ build / composite). */
@@ -450,6 +455,7 @@ public class VkCompositor {
         if (this.faceDepthRing != null) {
             for (var img : this.faceDepthRing) img.free();
             this.faceDepthRing = null;
+            this.faceDepthRingSampleViews = null;
         }
         if (this.faceMaskCounter != null) this.faceMaskCounter.free();
         if (this.composite != null) this.composite.free();

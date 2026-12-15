@@ -14,7 +14,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
  * masking", and the setup pass then behaves exactly as it did before this existed.
  *
  * @param faceIndex 0 for no masking, 1 and up for the face being drawn
- * @param depthA depth of a face drawn earlier this frame, in SHADER_READ_ONLY layout
+ * @param depthA depth of a face drawn earlier this frame, left in Minecraft's own layout (GENERAL)
  * @param depthB depth of the other face drawn earlier this frame, same layout
  */
 public record VkFaceMask(int faceIndex, GpuTextureView depthA, GpuTextureView depthB) {

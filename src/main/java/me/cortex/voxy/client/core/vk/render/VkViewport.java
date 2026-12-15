@@ -29,6 +29,7 @@ public class VkViewport extends Viewport<VkViewport> {
     //Offscreen targets, lazily (re)created on resize
     public VkImage2D colour;
     public VkImage2D depthStencil;
+    private static final boolean SAMPLE_COMBINED_DEPTH_VIEW = Boolean.getBoolean("voxy.depthSampleCombinedView");
     public long depthSampleView;//DEPTH-aspect view of depthStencil for sampling
     public VkImage2D depthBound;
     public long depthBoundSampleView;
@@ -80,9 +81,16 @@ public class VkViewport extends Viewport<VkViewport> {
                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                 VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, false);
         //Mesa's Intel driver segfaults on a render pass whose depth attachment is a
-        // mutable-format D32_SFLOAT_S8_UINT image, so the image keeps its single
-        // format and the depth-aspect sampling uses the combined view.
-        this.depthSampleView = this.depthStencil.view;
+        // mutable-format D32_SFLOAT_S8_UINT image, so the image keeps its single format.
+        //The view the shaders sample names the depth aspect only. Vulkan does not allow a
+        // sampled view of a depth/stencil image to name both aspects
+        // (VUID-VkDescriptorImageInfo-imageView-01976), and what a driver returns for
+        // such a view is undefined. A view of one aspect keeps the image's format, so it
+        // needs no mutable-format image.
+        //-Dvoxy.depthSampleCombinedView=true samples the combined view again, to compare.
+        this.depthSampleView = SAMPLE_COMBINED_DEPTH_VIEW
+                ? this.depthStencil.view
+                : this.depthStencil.createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT);
         this.depthBound = new VkImage2D(this.ctx, this.width, this.height, 1,
                 VK_FORMAT_D32_SFLOAT,
                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,

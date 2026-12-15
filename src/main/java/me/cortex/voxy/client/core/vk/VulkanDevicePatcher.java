@@ -5,6 +5,7 @@ import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VK10;
+import org.lwjgl.vulkan.VK11;
 import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkAllocationCallbacks;
 import org.lwjgl.vulkan.VkBaseOutStructure;
@@ -12,6 +13,8 @@ import org.lwjgl.vulkan.VkDeviceCreateInfo;
 import org.lwjgl.vulkan.VkExtensionProperties;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures;
+import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
+import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan13Features;
 import org.lwjgl.vulkan.KHRDynamicRendering;
 import org.lwjgl.vulkan.VK13;
@@ -32,6 +35,11 @@ import static org.lwjgl.system.MemoryStack.stackPush;
  * Every request is gated on what the GPU supports, and the whole patch is off with
  * -Dvoxy.patchVulkanDevice=false, which leaves Minecraft's device exactly as it
  * would be without Voxy.
+ *
+ * The patch asks for: vertexPipelineStoresAndAtomics and fragmentStoresAndAtomics
+ * (visibility buffer writes), shaderInt64 (the 64-bit quad format in the shaders),
+ * drawIndirectCount (vkCmdDrawIndexedIndirectCount), VK_KHR_dynamic_rendering and
+ * VK_EXT_memory_budget.
  */
 public final class VulkanDevicePatcher {
     private static final String PROPERTY = "voxy.patchVulkanDevice";
@@ -41,6 +49,12 @@ public final class VulkanDevicePatcher {
     //bytes, allocated once per device creation.
     private static final java.util.List<Object> KEEP_ALIVE = new java.util.ArrayList<>();
     private static final String DYNAMIC_RENDERING = "VK_KHR_dynamic_rendering";
+
+    //What the created device has enabled, read back from the create info after
+    //vkCreateDevice succeeded. The GPU supporting a feature is not enough: a
+    //renderer may only use a feature that the device was created with.
+    private static volatile boolean shaderInt64Enabled;
+    private static volatile boolean drawIndirectCountEnabled;
 
     /**
      * Patches {@code info}, runs vkCreateDevice and returns its result.
@@ -55,8 +69,28 @@ public final class VulkanDevicePatcher {
                     Logger.error("Voxy could not extend Minecraft's Vulkan device features, the device stays as Minecraft created it", e);
                 }
             }
-            return VK12.vkCreateDevice(physicalDevice, info, allocator, pDevice);
+            int result = VK12.vkCreateDevice(physicalDevice, info, allocator, pDevice);
+            if (result == VK10.VK_SUCCESS) {
+                recordEnabledFeatures(info);
+            }
+            return result;
         }
+    }
+
+    /**
+     * True when the device was created with shaderInt64. Voxy's Vulkan shaders read
+     * the quad format as 64-bit integers, so they are only valid with it.
+     */
+    public static boolean shaderInt64Enabled() {
+        return shaderInt64Enabled;
+    }
+
+    /**
+     * True when the device was created with drawIndirectCount, which
+     * vkCmdDrawIndexedIndirectCount requires.
+     */
+    public static boolean drawIndirectCountEnabled() {
+        return drawIndirectCountEnabled;
     }
 
     private static void patch(VkPhysicalDevice physicalDevice, VkDeviceCreateInfo info, MemoryStack stack) {
@@ -70,6 +104,7 @@ public final class VulkanDevicePatcher {
         var features = info.pEnabledFeatures();
         boolean vertexStores = false;
         boolean fragmentStores = false;
+        boolean shaderInt64 = false;
         if (features != null) {
             if (supported.vertexPipelineStoresAndAtomics()) {
                 features.vertexPipelineStoresAndAtomics(true);
@@ -79,7 +114,14 @@ public final class VulkanDevicePatcher {
                 features.fragmentStoresAndAtomics(true);
                 fragmentStores = true;
             }
+            if (supported.shaderInt64()) {
+                features.shaderInt64(true);
+                shaderInt64 = true;
+            }
         }
+
+        boolean drawIndirectCount = supportsDrawIndirectCount(physicalDevice, stack)
+                && enableDrawIndirectCount(info);
 
         //Only used by the periodic statistics line; harmless when unused.
         if (supportsExtension(physicalDevice, stack, "VK_EXT_memory_budget")) {
@@ -94,8 +136,59 @@ public final class VulkanDevicePatcher {
 
         Logger.info("Voxy VK device patch: vertexPipelineStoresAndAtomics=" + vertexStores
                 + ", fragmentStoresAndAtomics=" + fragmentStores
+                + ", shaderInt64=" + shaderInt64
+                + ", drawIndirectCount=" + drawIndirectCount
                 + ", dynamicRenderingExtension=" + dynamicRendering
                 + ", dynamicRenderingFeature=" + dynamicRenderingFeature);
+    }
+
+    private static void recordEnabledFeatures(VkDeviceCreateInfo info) {
+        var features = info.pEnabledFeatures();
+        shaderInt64Enabled = features != null && features.shaderInt64();
+        var vulkan12 = findVulkan12Features(info);
+        drawIndirectCountEnabled = vulkan12 != null && vulkan12.drawIndirectCount();
+        Logger.info("Voxy VK device created with shaderInt64=" + shaderInt64Enabled
+                + ", drawIndirectCount=" + drawIndirectCountEnabled);
+    }
+
+    private static boolean supportsDrawIndirectCount(VkPhysicalDevice physicalDevice, MemoryStack stack) {
+        var vulkan12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();
+        var features2 = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default().pNext(vulkan12);
+        VK11.vkGetPhysicalDeviceFeatures2(physicalDevice, features2);
+        return vulkan12.drawIndirectCount();
+    }
+
+    /**
+     * Sets drawIndirectCount on the Vulkan 1.2 feature struct Minecraft already has in
+     * the chain, and returns true when it did.
+     *
+     * Minecraft always has that struct, because it requires timelineSemaphore and
+     * hostQueryReset. If it is ever missing, the flag stays off and Voxy draws with a
+     * fixed count: a second Vulkan 1.2 struct next to the single-feature structs it
+     * replaces would be invalid.
+     */
+    private static boolean enableDrawIndirectCount(VkDeviceCreateInfo info) {
+        var vulkan12 = findVulkan12Features(info);
+        if (vulkan12 == null) {
+            return false;
+        }
+        vulkan12.drawIndirectCount(true);
+        return true;
+    }
+
+    private static VkPhysicalDeviceVulkan12Features findVulkan12Features(VkDeviceCreateInfo info) {
+        long node = info.pNext();
+        while (node != 0) {
+            var base = VkBaseOutStructure.createSafe(node);
+            if (base.sType() == VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) {
+                return VkPhysicalDeviceVulkan12Features.createSafe(node);
+            }
+            var next = base.pNext();
+            long nextAddress = next == null ? 0 : next.address();
+            if (nextAddress == node) break;
+            node = nextAddress;
+        }
+        return null;
     }
 
     /**

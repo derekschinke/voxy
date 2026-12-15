@@ -9,6 +9,17 @@ package me.cortex.voxy.client.core.vk;
  * with the game jar, so are kept in the client mixin package.
  */
 public final class MinecraftVkHost {
+    /**
+     * The layout every image that Minecraft created is in, at all times.
+     *
+     * Minecraft 26.4 moves an image to GENERAL when it creates it (VulkanGpuTexture) and
+     * names GENERAL as the initial, final and attachment layout of every render pass
+     * (RenderPassCache). It never transitions an image afterwards. Voxy must therefore
+     * sample, copy from and render into Minecraft's images in this layout, and must
+     * never leave one in another layout.
+     */
+    public static final int IMAGE_LAYOUT = org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_GENERAL;
+
     private static volatile IVkHost host;
 
     public static void register(IVkHost h) { host = h; }

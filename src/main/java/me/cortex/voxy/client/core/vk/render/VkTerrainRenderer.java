@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core.vk.render;
 
+import me.cortex.voxy.client.core.vk.MinecraftVkHost;
 import me.cortex.voxy.client.core.vk.VkDynamicRendering;
 
 import me.cortex.voxy.client.core.RenderProperties;
@@ -108,6 +109,8 @@ public class VkTerrainRenderer {
     private static final boolean FLUID_MARKER = Boolean.getBoolean("voxy.debugFluidMarker")
             || Boolean.getBoolean("voxy.debugWaterOnly");
     private int statsFrame;
+    private static final boolean DEBUG_DRAW_COUNTS = Boolean.getBoolean("voxy.debugDrawCounts");
+    private int drawCountsFrame;
     private int waterQuadStatsFrame;
     //One uint the translucent vertex shader adds to, per marked quad (debug only).
     private final VkBuffer translucentWaterQuadCounter;
@@ -717,6 +720,18 @@ public class VkTerrainRenderer {
                             VkViewport.TRANSLUCENT_DRAW_COUNT, this.geometry.getSectionCount()));
         }
 
+        if (DEBUG_DRAW_COUNTS && (this.drawCountsFrame++ % 120) == 0) {
+            //-Dvoxy.debugDrawCounts=true: one readback every 120 frames of the draw counts
+            //the command generation wrote, at opaque@12, translucent@16, temporal@20. On a
+            //device with drawIndirectCount nothing else reads the opaque count back.
+            final int sections = this.geometry.getSectionCount();
+            this.downloadStream.download(viewport.drawCountCallBuffer, 12, 12, (ptr, size) ->
+                    Logger.info("Voxy draw counts: opaque=" + MemoryUtil.memGetInt(ptr)
+                            + " translucent=" + MemoryUtil.memGetInt(ptr + 4)
+                            + " temporal=" + MemoryUtil.memGetInt(ptr + 8)
+                            + " sections=" + sections));
+        }
+
         if (!this.ctx.vk().hasDrawIndirectCount) {
             //Read the three real per-pass draw counts back to the CPU so next frame's
             // fixed-count multi-draws track them instead of the worst-case section
@@ -1079,7 +1094,7 @@ public class VkTerrainRenderer {
                     .ssbo(5, viewport.positionScratchBuffer)
                     .ssbo(11, this.translucentWaterQuadCounter)
                     .sampler(8, this.modelStore.atlas.view, this.modelStore.atlasSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                    .sampler(9, lightmapView, this.lightmapSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .sampler(9, lightmapView, this.lightmapSampler, MinecraftVkHost.IMAGE_LAYOUT)
                     .sampler(10, viewport.depthBoundSampleView, this.depthBoundSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .push(cmd);
         }

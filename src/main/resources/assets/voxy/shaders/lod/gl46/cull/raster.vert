@@ -17,6 +17,7 @@
 #import <voxy:lod/section.glsl>
 #import <voxy:lod/gl46/bindings.glsl>
 #import <voxy:util/depthutils.glsl>
+#import <voxy:lod/fluid.glsl>
 
 flat out uint id;
 flat out uint value;
@@ -39,9 +40,10 @@ void main() {
     //Transform ipos with respect to the vertex corner
     ivec3 pos = (((ipos<<detail)-baseSectionPos)<<5);
 
-    //TODO maybe make the size expansion 0.5 (or maybe get rid of it all together?)
-    const float EXPANSION = 1.0f;
-
+    //A fluid quad is drawn this many cells past the cells that the AABB counts (lod/quad_util.glsl).
+    // Every section is grown: its metadata has no mark for fluids, and lava counts among the
+    // opaque quads, so no quad count can rule a fluid out.
+    const float EXPANSION = FLUID_EDGE_EPSILON;
 
     vec3 offset = aabbOffset-EXPANSION;
     offset += vec3(VERT_ID&1, (VERT_ID>>2)&1, (VERT_ID>>1)&1)*(size+2*EXPANSION);

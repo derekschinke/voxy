@@ -47,10 +47,12 @@ void main() {
     if (depth == 0.0f || depth == 1.0f) {
         #ifdef VOXY_DEBUG_HOLE_TINT
         //-Dvoxy.debugPassTint=hole: Voxy has no depth at this pixel, so nothing
-        // of Voxy's is on screen here. Paint it cyan and write no depth. Without
+        // of Voxy's is on screen here. Paint it and write no depth. Without
         // this the early discard hid the case, and a pixel Voxy never drew looked
         // exactly like a pixel Voxy drew in its own colour.
-        colour = vec4(0.0, 1.0, 1.0, 1.0);
+        // Cyan: the depth is 0.0. Blue: the depth is 1.0. With reverse Z, 0.0 is the
+        // cleared value and 1.0 is what the setup pass writes where Minecraft drew.
+        colour = depth == 0.0f ? vec4(0.0, 1.0, 1.0, 1.0) : vec4(0.0, 0.0, 1.0, 1.0);
         return;
         #else
         discard;
@@ -73,10 +75,10 @@ void main() {
     colour = texture(colourTex, UV.xy);
     if (colour.a == 0.0) {
         #ifdef VOXY_DEBUG_HOLE_TINT
-        //-Dvoxy.debugPassTint=hole: paint the pixels Voxy has no colour for. Cyan
-        // here means whatever is on screen at that pixel is Minecraft's own frame,
-        // not a Voxy draw.
-        colour = vec4(0.0, 1.0, 1.0, 1.0);
+        //-Dvoxy.debugPassTint=hole: paint the pixels Voxy has a depth for but no
+        // colour. Orange here means a Voxy pass wrote depth at that pixel and the
+        // colour the composite samples has alpha 0.
+        colour = vec4(1.0, 0.5, 0.0, 1.0);
         #else
         discard;
         #endif

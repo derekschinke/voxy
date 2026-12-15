@@ -223,7 +223,7 @@ public class VkRenderCore {
      * <p>Pass {@link VkFaceMask#NONE} for the normal single-pass frame: the picture is
      * exactly the same as before face masking existed. With a face index of 1 or more,
      * the setup pass masks only the pixels that a face drawn earlier hides, and the
-     * depth images the caller passes in must already be in SHADER_READ_ONLY layout.
+     * depth images the caller passes in must stay in Minecraft's own layout (GENERAL).
      *
      * <p>Voxy does not drive the loop itself: the caller owns the per-face depth target
      * it renders into and the faces it has finished, see {@link #depthTarget()}.
@@ -315,6 +315,8 @@ public class VkRenderCore {
             //3. HiZ + node management + hierarchical traversal
             this.compositor.offscreenToSampled(viewport);
             viewport.hiZ.buildMipChain(viewport.depthSampleView, viewport.width, viewport.height);
+            //In the same frame as buildMipChain: this records the copy of the check's counts.
+            viewport.hiZ.pollReferenceCheck(this.downloadStream);
             this.compositor.offscreenToAttachment(viewport);
 
             this.downloadStream.tick();

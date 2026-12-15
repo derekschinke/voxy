@@ -53,6 +53,10 @@ public final class VkDeviceProbe {
                 return "Minecraft's Vulkan device does not enable vertexPipelineStoresAndAtomics/fragmentStoresAndAtomics, "
                         + "which Voxy's cull-raster and terrain shaders need to write the visibility buffer";
             }
+            if (!VulkanDevicePatcher.shaderInt64Enabled()) {
+                return "Minecraft's Vulkan device does not enable shaderInt64, "
+                        + "which Voxy's Vulkan shaders need to read the 64-bit quad format";
+            }
             if (VK10.vkGetDeviceProcAddr(device, "vkCmdBeginRenderingKHR") == 0
                     && VK10.vkGetDeviceProcAddr(device, "vkCmdBeginRendering") == 0) {
                 return "Minecraft's Vulkan device does not enable VK_KHR_dynamic_rendering";

@@ -1,0 +1,45 @@
+#version 450 core
+//Debug check for -Dvoxy.hizCompare=true (see VkHiZReferenceCheck): counts, for one level
+// of the Hi-Z pyramid, the texels where the pyramid under test differs from a reference
+// pyramid that hiz_reduce.comp alone built from the same level 0.
+
+layout(local_size_x=8, local_size_y=8) in;
+
+//Each view holds one mip level, so both are read at lod 0.
+layout(binding = 0) uniform sampler2D testedLevel;
+layout(binding = 1) uniform sampler2D referenceLevel;
+
+layout(binding = 2, std430) buffer DifferenceCounts {
+    //Three counters per level, for the texels whose bits differ: at [3 * level] the tested
+    // depth is greater than the reference, at [3 * level + 1] it is smaller, and at
+    // [3 * level + 2] it is neither: one of the two is not a number, or one is +0.0 and
+    // the other is -0.0.
+    uint differenceCounts[48];
+};
+
+layout(push_constant) uniform PushConstants {
+    ivec2 levelSize;
+    int level;
+    int _pad;
+};
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pos, levelSize))) {
+        return;
+    }
+    float testedDepth = texelFetch(testedLevel, pos, 0).r;
+    float referenceDepth = texelFetch(referenceLevel, pos, 0).r;
+    //The bits decide whether a texel differs: a NaN compares neither greater nor smaller,
+    // and must not pass for equal.
+    if (floatBitsToUint(testedDepth) == floatBitsToUint(referenceDepth)) {
+        return;
+    }
+    if (testedDepth > referenceDepth) {
+        atomicAdd(differenceCounts[3 * level], 1u);
+    } else if (testedDepth < referenceDepth) {
+        atomicAdd(differenceCounts[3 * level + 1], 1u);
+    } else {
+        atomicAdd(differenceCounts[3 * level + 2], 1u);
+    }
+}

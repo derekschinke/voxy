@@ -13,6 +13,7 @@
 
 
 #import <voxy:util/depthutils.glsl>
+#import <voxy:lod/fluid.glsl>
 
 layout(binding = HIZ_BINDING) uniform sampler2D hizDepthSampler;
 
@@ -42,6 +43,8 @@ bool checkPointInView(vec4 point) {
 vec3 _minBB = vec3(0.0f);
 vec3 _maxBB = vec3(0.0f);
 bool _frustumCulled = false;
+//The box reaches behind the camera, so _minBB and _maxBB do not bound it on the screen
+bool _reachesBehindCamera = false;
 
 float _screenSize = 0.0f;
 
@@ -66,7 +69,15 @@ void setupScreenspace(in UnpackedNode node) {
 
     vec3 basePos = vec3(((node.pos<<node.lodLevel)-camSecPos)<<5)-camSubSecPos;
 
-    _frustumCulled = outsideFrustum(frustum, basePos, float(32<<node.lodLevel));
+    //Both culling tests use the node's cube grown by this much on every side. A fluid quad at
+    // the edge of a section is drawn that far past the cube (lod/quad_util.glsl), and it must not
+    // go missing with the node. Every node is grown, because a node does not say whether it or a
+    // node below it holds a fluid. The cells of those below are smaller, so this growth covers them.
+    float growth = FLUID_EDGE_EPSILON*float(1<<node.lodLevel);
+    vec3 grownPos = basePos-growth;
+    float grownSize = float(32<<node.lodLevel)+2.0f*growth;
+
+    _frustumCulled = outsideFrustum(frustum, grownPos, grownSize);
 
     //Fast exit
     if (_frustumCulled) {
@@ -105,7 +116,7 @@ void setupScreenspace(in UnpackedNode node) {
     vec3 p111 = NDC2SCREEN(P111.xyz/P111.w);
 
 
-    {//Compute exact screenspace size
+    {//Compute exact screenspace size, of the cube that is not grown: it selects the level of detail
         float ssize = 0;
         {//Faces from 0,0,0
 
@@ -128,8 +139,19 @@ void setupScreenspace(in UnpackedNode node) {
         _screenSize = ssize;
     }
 
-    _minBB = min(min(min(p000, p100), min(p001, p101)), min(min(p010, p110), min(p011, p111)));
-    _maxBB = max(max(max(p000, p100), max(p001, p101)), max(max(p010, p110), max(p011, p111)));
+    {//Screen box of the grown cube, for the HiZ test
+        vec4 firstCorner = MVP * vec4(grownPos, 1);
+        mat3x4 edges = mat3x4(MVP)*grownSize;
+        _minBB = _maxBB = NDC2SCREEN(firstCorner.xyz/firstCorner.w);
+        _reachesBehindCamera = firstCorner.w <= 0.0f;
+        for (int i = 1; i < 8; i++) {
+            vec4 corner = firstCorner + edges*vec3(i&1, (i>>1)&1, (i>>2)&1);
+            vec3 onScreen = NDC2SCREEN(corner.xyz/corner.w);
+            _minBB = min(_minBB, onScreen);
+            _maxBB = max(_maxBB, onScreen);
+            _reachesBehindCamera = _reachesBehindCamera || corner.w <= 0.0f;
+        }
+    }
 
 
     #ifdef TAA
@@ -151,6 +173,10 @@ bool outsideFrustum() {
 
 bool isCulledByHiz() {
     //if (node22.lodLevel!=0) return false;
+
+    //A corner behind the camera lands at a wrong place on the screen, so there is no box to test:
+    // keep the node. The grown cube reaches behind the camera more often than the bare one.
+    if (_reachesBehindCamera) return false;
 
     //Things start breaking down if the area is the entire scree, no idea why, just abort if we hit this case
     //if ((maxBB.xy-minBB.xy)==vec2(1.0f)) return false;

@@ -1,0 +1,93 @@
+#version 450 core
+//Debug check for -Dvoxy.hizCompare=true (see VkHiZReferenceCheck): compares one level of
+// the Hi-Z pyramid with the image it was built from. That image is the depth image for
+// level 0, and the level below for every other level.
+//
+//The rule: the traversal tests every pyramid texel that a node's screen box touches, and
+// it relies on the node drawing only at pixels whose CENTRE lies inside that box. So a
+// texel must be at least as far as every source pixel whose centre lies in the texel's
+// part of the image. Geometry that reaches past its node's box, as water quads grown at
+// their edges do, is outside this rule: the box would have to hold it.
+// This shader counts the texels that differ from the furthest depth of those pixels, and
+// in which direction. VkHiZReferenceCheck says which of the counts are faults.
+//
+//hiz_reduce.comp works out the pixels of a texel with a formula. This shader must not
+// use that formula, or it could not catch a mistake in it. It tests each pixel near the
+// texel against the rule instead.
+#import <voxy:util/depthutils.glsl>
+
+layout(local_size_x=8, local_size_y=8) in;
+
+layout(binding = 0) uniform sampler2D sourceImage;
+//The view holds the one level under test.
+layout(binding = 1) uniform sampler2D testedLevel;
+
+layout(binding = 2, std430) buffer DifferenceCounts {
+    //hiz_compare.comp writes this first part, and declares nothing after it.
+    uint countsAgainstReference[48];
+    //Three counters for each of 16 levels, for the texels whose bits differ from the
+    // furthest depth of their pixels: at [3 * level] the texel is greater, at
+    // [3 * level + 1] it is smaller, and at [3 * level + 2] it is neither: one of the two
+    // is not a number, or one is +0.0 and the other is -0.0.
+    uint countsAgainstSource[48];
+};
+
+layout(push_constant) uniform PushConstants {
+    ivec2 levelSize;
+    ivec2 sourceSize;
+    int level;
+};
+
+bool centreLiesInTexel(int pixel, int texel, int sourceLength, int levelLength);
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pos, levelSize))) {
+        return;
+    }
+    //The pixels to try: those that the texel's range touches, and two more on each side.
+    ivec2 lowest = max(pos * sourceSize / levelSize - 2, ivec2(0));
+    ivec2 highest = min((pos + 1) * sourceSize / levelSize + 2, sourceSize - 1);
+
+    bool foundPixel = false;
+    float furthestOfItsPixels = 0.0;
+    for (int y = lowest.y; y <= highest.y; y++) {
+        if (!centreLiesInTexel(y, pos.y, sourceSize.y, levelSize.y)) {
+            continue;
+        }
+        for (int x = lowest.x; x <= highest.x; x++) {
+            if (!centreLiesInTexel(x, pos.x, sourceSize.x, levelSize.x)) {
+                continue;
+            }
+            float depth = texelFetch(sourceImage, ivec2(x, y), 0).r;
+            furthestOfItsPixels = foundPixel ? REDUCTION(furthestOfItsPixels, depth) : depth;
+            foundPixel = true;
+        }
+    }
+    //A texel holds no pixel centre only when the source is smaller than the level. Then
+    // the rule asks nothing of it.
+    if (!foundPixel) {
+        return;
+    }
+
+    float texelDepth = texelFetch(testedLevel, pos, 0).r;
+    if (floatBitsToUint(texelDepth) == floatBitsToUint(furthestOfItsPixels)) {
+        return;
+    }
+    if (texelDepth > furthestOfItsPixels) {
+        atomicAdd(countsAgainstSource[3 * level], 1u);
+    } else if (texelDepth < furthestOfItsPixels) {
+        atomicAdd(countsAgainstSource[3 * level + 1], 1u);
+    } else {
+        atomicAdd(countsAgainstSource[3 * level + 2], 1u);
+    }
+}
+
+//True when the centre of a source pixel (pixel + 0.5) lies in the part of one axis that
+// a texel covers: [texel * sourceLength / levelLength, (texel + 1) * sourceLength /
+// levelLength). All three values are multiplied by 2 * levelLength, to stay in whole
+// numbers.
+bool centreLiesInTexel(int pixel, int texel, int sourceLength, int levelLength) {
+    int centre = (2 * pixel + 1) * levelLength;
+    return 2 * texel * sourceLength <= centre && centre < 2 * (texel + 1) * sourceLength;
+}
