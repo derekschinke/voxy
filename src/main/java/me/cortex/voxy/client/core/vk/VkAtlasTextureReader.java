@@ -47,6 +47,11 @@ public final class VkAtlasTextureReader extends IAtlasTextureReader {
                 region.imageExtent().set(width, height, 1);
                 vkCmdCopyImageToBuffer(cmd, image, MinecraftVkHost.IMAGE_LAYOUT, staging.buffer, region);
             }
+            //Waiting on the submit's fence does not by itself make the copy's writes visible to
+            // the CPU; Vulkan asks for this transfer-to-host barrier before the host reads. The
+            // staging memory is host-coherent, so no invalidate is needed after the map.
+            this.frameCtx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
             this.frameCtx.flushImmediate();
 
             var out = new int[width * height];

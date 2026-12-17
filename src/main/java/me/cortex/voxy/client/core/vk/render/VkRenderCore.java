@@ -33,6 +33,8 @@ import java.util.List;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
+import static org.lwjgl.vulkan.VK10.*;
+
 //The pure-Vulkan render core: constructed instead of the GL pipeline when MC
 // itself runs on Vulkan. Owns every GPU-facing subsystem (streams, geometry,
 // models, traversal, terrain renderer, compositor) on MC's adopted device, and
@@ -126,7 +128,7 @@ public class VkRenderCore {
                     this.properties, this.geometryData, this.modelStore);
             gpuRollback.addFirst(this.terrainRenderer::free);
             this.compositor = new VkCompositor(this.frameCtx, this.uploadStream, this.properties,
-                    VoxyConfig.CONFIG.getFogMode().hasFog);
+                    VoxyConfig.CONFIG.getFogMode());
             gpuRollback.addFirst(this.compositor::free);
             this.ssao = new VkSSAO(this.frameCtx, this.uploadStream, this.properties, VoxyConfig.CONFIG.getSSAOMode());
             gpuRollback.addFirst(this.ssao::free);
@@ -353,6 +355,22 @@ public class VkRenderCore {
             this.renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ);
             this.modelService.tick(900_000);
             me.cortex.voxy.client.core.rendering.building.VoxyDebugFluidStats.tick();
+
+            //8. Minecraft's encoder records a full barrier after each of its own render passes,
+            // clears and copies, and none before one, so nothing orders Voxy's writes before
+            // Minecraft's next pass on the same colour and depth images. Make every write Voxy
+            // recorded this frame (the composite's attachment writes, shader writes, copies)
+            // finish and become visible before any later command. This also runs when the
+            // composite skipped itself because fog covers everything.
+            this.frameCtx.barrier(
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                            | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+                            | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+                            | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+                            | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                    VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
         } finally {
             this.frameCtx.endFrame();
             this.frameCtx.pollRetired();

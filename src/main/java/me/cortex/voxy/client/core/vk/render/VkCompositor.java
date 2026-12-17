@@ -3,6 +3,8 @@ package me.cortex.voxy.client.core.vk.render;
 import me.cortex.voxy.client.core.vk.VkDynamicRendering;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import me.cortex.voxy.client.config.VoxyConfig;
+import me.cortex.voxy.client.core.NormalRenderPipeline;
 import me.cortex.voxy.client.core.RenderProperties;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
 import me.cortex.voxy.client.core.vk.MinecraftVkHost;
@@ -37,12 +39,12 @@ import static org.lwjgl.vulkan.VK10.*;
 //
 //  COMPOSITE — alpha-blend Voxy's offscreen colour into MC's frame, emitting
 //           depth transformed back into vanilla's projection space, with the
-//           environmental fog ramp applied.
+//           environmental fog ramp and the far-edge fade the fog mode asks for.
 public class VkCompositor {
     private final VkFrameCtx ctx;
     private final VkUploadStream uploadStream;
     private final RenderProperties properties;
-    private final boolean useEnvFog;
+    private final NormalRenderPipeline.FogMode fogMode;
 
     private final VkBuffer compositeParams;
     private final long depthSampler;
@@ -56,11 +58,12 @@ public class VkCompositor {
     //Reused each frame for the composite-param matrices (no per-frame allocation)
     private final Matrix4f scratchA = new Matrix4f();
 
-    public VkCompositor(VkFrameCtx ctx, VkUploadStream uploadStream, RenderProperties properties, boolean useEnvFog) {
+    public VkCompositor(VkFrameCtx ctx, VkUploadStream uploadStream, RenderProperties properties,
+                        NormalRenderPipeline.FogMode fogMode) {
         this.ctx = ctx;
         this.uploadStream = uploadStream;
         this.properties = properties;
-        this.useEnvFog = useEnvFog;
+        this.fogMode = fogMode;
         this.compositeParams = new VkBuffer(ctx, 256).zero();
         //One uint the setup pass atomicAdd's per fragment the face mask throws away.
         this.faceMaskCounter = new VkBuffer(ctx, 4).zero();
@@ -245,7 +248,8 @@ public class VkCompositor {
         d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", VkShaderSource.defs().props(this.properties).build());
         d.fragGlsl = VkShaderSource.load("voxy:post/blit_texture_depth_cutout.frag", VkShaderSource.defs().props(this.properties)
                 .def("EMIT_COLOUR")
-                .defIf("HAS_FOG", this.useEnvFog)
+                .defIf("HAS_FOG", this.fogMode.hasFog)
+                .defIf("HAS_FADE", this.fogMode.hasFade)
                 .defIf("VOXY_DEBUG_HOLE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.HOLE))
                 .build());
         d.colorFormat = mcColorFormat;
@@ -398,7 +402,7 @@ public class VkCompositor {
             //endParams (vec4: invEndFogDelta, startDelta, clampedEnd, 0) + fog
             // colour (vec4). Default all-zero unless environmental fog is active.
             float e0 = 0, e1 = 0, e2 = 0, f0 = 0, f1 = 0, f2 = 0, f3 = 0;
-            if (this.useEnvFog && viewport.fogParameters != null) {
+            if (this.fogMode.hasFog && viewport.fogParameters != null) {
                 float start = viewport.fogParameters.environmentalStart();
                 float endF = viewport.fogParameters.environmentalEnd();
                 if (Math.abs(endF - start) > 1) {
@@ -423,6 +427,8 @@ public class VkCompositor {
             MemoryUtil.memPutFloat(ptr + 4, f1);
             MemoryUtil.memPutFloat(ptr + 8, f2);
             MemoryUtil.memPutFloat(ptr + 12, f3);
+            ptr += 16;
+            writeFadeParams(ptr, this.fogMode.hasFade);
             this.uploadStream.commit();
         }
 
@@ -447,6 +453,40 @@ public class VkCompositor {
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);
         this.ctx.passes().end(cmd);
+    }
+
+    //fadeParams.x as the composite shader reads it: 0 is no fade, 1 measures the distance
+    // in the horizontal plane, 2 in all three axes.
+    private static final float FADE_OFF = 0, FADE_HORIZONTAL = 1;
+
+    /**
+     * Writes fadeParams (vec4: mode, -start*scale, scale, 0) at {@code ptr}, with the values
+     * OpenGL's NormalRenderPipeline.finish sets. The shader lowers the alpha from 1 at start
+     * to 0 at end, over the last 10% of Voxy's render distance, so the far edge of the LOD
+     * fades into what Minecraft drew behind it. Neither point comes closer than Minecraft's
+     * own render distance.
+     */
+    private static void writeFadeParams(long ptr, boolean hasFade) {
+        float mode = FADE_OFF, offset = 0, scale = 0;
+        if (hasFade) {
+            //OpenGL subtracts sqrt(32*32) = 32 blocks for the horizontal mode.
+            float voxyDistance = VoxyConfig.CONFIG.sectionRenderDistance * 16 * 32 - 32;
+            float vanillaDistance = VoxyRenderSystem.getVanillaRenderDistance();
+            float start = Math.max(vanillaDistance, voxyDistance * 0.9f);
+            float end = Math.max(vanillaDistance, voxyDistance);
+            //When Voxy reaches no farther than Minecraft, start equals end and the scale
+            // would be infinite, which the shader turns into NaN. There is no room for a fade
+            // then, so leave it off.
+            if (end > start) {
+                mode = FADE_HORIZONTAL;
+                scale = 1.0f / (end - start);
+                offset = -start * scale;
+            }
+        }
+        MemoryUtil.memPutFloat(ptr, mode);
+        MemoryUtil.memPutFloat(ptr + 4, offset);
+        MemoryUtil.memPutFloat(ptr + 8, scale);
+        MemoryUtil.memPutFloat(ptr + 12, 0f);
     }
 
     public void free() {

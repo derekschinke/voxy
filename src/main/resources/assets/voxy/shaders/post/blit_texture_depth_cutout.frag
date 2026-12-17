@@ -7,6 +7,8 @@ layout(binding = 1, std140) uniform CompositeParams {
     mat4 projMat;
     vec4 endParams;
     vec4 fogColour;
+    //Byte 160. VkCompositor.composite writes it; it is read only under HAS_FADE.
+    vec4 fadeParams;
 };
 #ifdef EMIT_COLOUR
 layout(binding = 3) uniform sampler2D colourTex;
@@ -83,6 +85,12 @@ void main() {
         discard;
         #endif
     }
+    //Where nothing of Voxy's is behind a translucent face, the face is blended onto a clear
+    // pixel (0,0,0,0). That blend multiplies the face's colour by its alpha and keeps the
+    // alpha, so the pixel holds colour*alpha. The blend onto Minecraft's frame multiplies by
+    // alpha again, so divide it out here. Where Voxy's opaque terrain is behind, alpha is 1
+    // and this changes nothing.
+    colour.rgb /= colour.a;
     #ifdef HAS_FOG
     if (fogColour.a>0.0){
         float fogLerp = clamp(fma(length(point.xyz),endParams.x,endParams.y),0,endParams.z);//512 is 32*16 which is the render distance in blocks
