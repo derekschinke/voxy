@@ -261,7 +261,7 @@ public class SoftwareModelTextureBakery {
                     this.rasterizer.setBlending(false);
                     this.rasterizer.raster(VIEWS[i], this.opaqueVC);
                     this.rasterizer.setBlending(!rasterAsUV);
-                    this.rasterizer.raster(VIEWS[i], this.translucentVC);
+                    this.rasterizer.rasterTranslucentLayers(VIEWS[i], this.translucentVC);
                     UnsafeUtil.memcpy(this.rasterizer.getRawFramebuffer(), outputBuffer+(SINGLE_FACE_OUTPUT_SIZE*i));
                 }
             }

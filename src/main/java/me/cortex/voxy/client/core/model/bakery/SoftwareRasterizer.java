@@ -36,14 +36,20 @@ public class SoftwareRasterizer {
     private final Vector3f a3 = new Vector3f();
 
     private static final long DEPTH_MASK = ((1L<<24)-1)<<(64-24);
+    //The count of quads drawn on a pixel, in a value of getRawFramebuffer. It is package-private so that the bakery
+    // classes read that count with the mask of the class that sets the layout of the value
+    static final long STENCIL_MASK = 0x7FL<<32;
     private static final long CLEAR_VALUE = DEPTH_MASK;//set the depth to max value and rest of bits to 0
 
     private final int targetSize;
     private final long[] framebuffer;
+    //Depth of the opaque pixels alone, the only depth a translucent pixel is tested against in rasterTranslucentLayers
+    private final long[] opaqueDepth;
 
     private boolean cullBackFace;
     private boolean doTheBlending;
     private boolean rasterUV;
+    private boolean drawingTranslucentLayers;
 
     private int samplerWidth;
     private int samplerHeight;
@@ -57,6 +63,7 @@ public class SoftwareRasterizer {
         }
         this.targetSize = targetSize;
         this.framebuffer = new long[targetSize*targetSize];
+        this.opaqueDepth = new long[targetSize*targetSize];
     }
 
     public void setFaceCull(boolean isBackFaceCulling) {
@@ -103,6 +110,53 @@ public class SoftwareRasterizer {
             this.rasterQuad(mvp, verticesAddr+ReuseVertexConsumer.VERTEX_FORMAT_SIZE*4L*i);
         }
         //Arrays.fill(this.framebuffer, -1);
+    }
+
+    //Draws translucent quads so that every translucent layer in front of the opaque parts shows, like a model with a
+    // translucent shell around a translucent inner part (slime, honey) does in loaded chunks. Call it after the opaque
+    // quads of the same view. A translucent pixel is tested only against the opaque depth, the quads are drawn far to
+    // near and blended with the "over" rule, and each pixel keeps the nearest depth, so the face depth stays at the
+    // front layer.
+    public void rasterTranslucentLayers(Matrix4f mvp, ReuseVertexConsumer vertices) {
+        int quadCount = vertices.quadCount();
+        if (quadCount == 0) return;
+
+        if (this.doTheBlending&&this.rasterUV) {
+            throw new IllegalStateException("Blending and UV raster both enabled");
+        }
+
+        for (int i = 0; i < this.framebuffer.length; i++) {
+            this.opaqueDepth[i] = this.framebuffer[i]&DEPTH_MASK;
+        }
+
+        long verticesAddr = vertices.getAddress();
+        float[] meanDepth = new float[quadCount];
+        Integer[] farToNear = new Integer[quadCount];
+        for (int i = 0; i < quadCount; i++) {
+            meanDepth[i] = this.meanTransformedDepth(mvp, verticesAddr+ReuseVertexConsumer.VERTEX_FORMAT_SIZE*4L*i);
+            farToNear[i] = i;
+        }
+        //A larger depth is farther away. The sort is stable, so quads at equal depth keep the order of the model.
+        Arrays.sort(farToNear, (a, b) -> Float.compare(meanDepth[b], meanDepth[a]));
+
+        this.drawingTranslucentLayers = true;
+        try {
+            for (int quad : farToNear) {
+                this.rasterQuad(mvp, verticesAddr+ReuseVertexConsumer.VERTEX_FORMAT_SIZE*4L*quad);
+            }
+        } finally {
+            this.drawingTranslucentLayers = false;
+        }
+    }
+
+    private float meanTransformedDepth(Matrix4f transform, long quadAddr) {
+        float depthSum = 0;
+        for (int vert = 0; vert < 4; vert++) {
+            this.scratch.setFromAddress(quadAddr+vert*ReuseVertexConsumer.VERTEX_FORMAT_SIZE);
+            this.scratch.w = 1.0f;
+            depthSum += transform.transformProject(this.scratch).z;
+        }
+        return depthSum/4;
     }
 
     private void rasterQuad(Matrix4f transform, long addr) {
@@ -214,12 +268,23 @@ public class SoftwareRasterizer {
         //Funny jank depth test
         long depthVal = ((long) (((double)z)*((1<<24)-1)))<<(64-24);
         if (depthVal == DEPTH_MASK) depthVal--;//We wanto render _something_ at least
-        if (Long.compareUnsigned(this.framebuffer[index],depthVal)<=0) {
-            return;//Depth test failed, (using a strictly LESS_THAN comparison)
+        if (this.drawingTranslucentLayers) {
+            //Only a nearer opaque pixel hides it. A pixel at the same depth passes, as it does in the test below.
+            if (Long.compareUnsigned(this.opaqueDepth[index],depthVal)<0) {
+                return;
+            }
+            if (Long.compareUnsigned(this.framebuffer[index]&DEPTH_MASK,depthVal)>0) {
+                this.framebuffer[index] &= ~DEPTH_MASK;
+                this.framebuffer[index] |= depthVal;
+            }
+        } else {
+            if (Long.compareUnsigned(this.framebuffer[index],depthVal)<=0) {
+                return;//Depth test failed. The stencil count in the lower bits of the stored value makes a pixel at the same depth pass
+            }
+            //Set the pixels depth value
+            this.framebuffer[index] &= ~DEPTH_MASK;
+            this.framebuffer[index] |= depthVal;
         }
-        //Set the pixels depth value
-        this.framebuffer[index] &= ~DEPTH_MASK;
-        this.framebuffer[index] |= depthVal;
 
         //set the metadata bit
         this.framebuffer[index] &= ~(1L<<39);
@@ -228,9 +293,9 @@ public class SoftwareRasterizer {
         int srcColour = (int) this.framebuffer[index];
         this.framebuffer[index] &= ~Integer.toUnsignedLong(-1);
 
-        if (this.doTheBlending) {//Blending
+        if (this.doTheBlending && !this.rasterUV) {//Blending
             //mutate colour var
-            colour = doBlending(srcColour, colour);
+            colour = this.drawingTranslucentLayers?blendOver(srcColour, colour):doBlending(srcColour, colour);
         }
 
 
@@ -253,6 +318,25 @@ public class SoftwareRasterizer {
 
         int blend = ColorMixer.mix(dst, scr, dstAlpha);//addRGB(ColorABGR.mulRGB(scr, 255-dstAlpha),ColorABGR.mulRGB(dst, dstAlpha));
         return blend|(blendAlpha<<24);
+    }
+
+    //Straight-alpha "over" rule: the new pixel lies in front of the stored one, and each colour counts by how much of
+    // it shows. Alpha: a = an + ao*(1-an). Colour: C = (Cn*an + Co*ao*(1-an)) / a.
+    private static int blendOver(int stored, int front) {
+        int storedAlpha = stored>>>24;
+        if (storedAlpha == 0) {
+            return front;
+        }
+        int frontAlpha = front>>>24;
+        int frontWeight = frontAlpha*255;
+        int storedWeight = storedAlpha*(255-frontAlpha);
+        int totalWeight = frontWeight+storedWeight;
+        int blend = ((totalWeight+127)/255)<<24;
+        for (int shift = 0; shift < 24; shift += 8) {
+            int channel = ((front>>>shift)&0xFF)*frontWeight + ((stored>>>shift)&0xFF)*storedWeight;
+            blend |= ((channel+totalWeight/2)/totalWeight)<<shift;
+        }
+        return blend;
     }
 
     private static int addRGB(int a, int b) {
