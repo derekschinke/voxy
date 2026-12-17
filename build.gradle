@@ -330,15 +330,24 @@ tasks.register('makeExcludedRocksDB', Zip) {
     from {->zipTree(files.first())}
     archiveFileName.set(providers.provider{files.first().name})
 
+    //Gradle does not see what the exclude closure below does, so a change to it alone leaves
+    //an old repack in place (one built before the macOS native was kept had no .jnilib at all).
+    //The closure reads its rule from these two lists, and the lists are task inputs, so a
+    //change to the rule makes this task run again.
+    def keptJniLibs = ["librocksdbjni-osx-arm64.jnilib"]
+    def droppedSoParts = ["linux32", "musl", "s390x", "riscv64", "ppc64le", "aarch64"]
+    inputs.property("keptJniLibs", keptJniLibs)
+    inputs.property("droppedSoParts", droppedSoParts)
+
     exclude {
         def file = it.name
         if (file.endsWith(".jnilib")) {
-            return true
+            return !keptJniLibs.contains(file)
         }
         if (!file.endsWith(".so")) {
             return false
         }
-        return ["osx", "linux32", "musl", "s390x", "riscv64", "ppc64le", "aarch64"].any(file::contains)
+        return droppedSoParts.any(file::contains)
     }
 }
 
@@ -396,6 +405,9 @@ dependencies {
     include(runtimeOnly "org.lwjgl:lwjgl-zstd:$lwjglVersion:natives-windows")
     include(runtimeOnly "org.lwjgl:lwjgl-lmdb:$lwjglVersion:natives-linux")
     include(runtimeOnly "org.lwjgl:lwjgl-zstd:$lwjglVersion:natives-linux")
+    runtimeOnly "org.lwjgl:lwjgl:$lwjglVersion:natives-macos-arm64"
+    include(runtimeOnly "org.lwjgl:lwjgl-lmdb:$lwjglVersion:natives-macos-arm64")
+    include(runtimeOnly "org.lwjgl:lwjgl-zstd:$lwjglVersion:natives-macos-arm64")
     if (INCLUDE_OTHER_ARCHS) {
         runtimeOnly "org.lwjgl:lwjgl:$lwjglVersion:natives-linux-arm64"
         include(runtimeOnly "org.lwjgl:lwjgl-lmdb:$lwjglVersion:natives-linux-arm64")
