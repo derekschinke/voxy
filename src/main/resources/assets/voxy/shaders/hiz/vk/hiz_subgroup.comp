@@ -72,23 +72,20 @@ layout(push_constant) uniform PushConstants {
 // (shared arrays cannot be nested in a function in GLSL).
 shared float values[16];
 
-float reduce2x2(ivec2 pos, out bool wroteMip1) {
+float reduce2x2(ivec2 pos) {
     //2x2 reduction of mip_0 -> mip_1, using textureGather at the normalised centre.
     vec4 data = textureGather(mip_0, (vec2(pos * 2) + 1.0) * invMip0Size, 0);
     float ret = REDUCTION(REDUCTION(data.x, data.y), REDUCTION(data.z, data.w));
     imageStore(mip_1, pos, vec4(ret));
-    wroteMip1 = true;
     return ret;
 }
 
-float reduce4x4(ivec2 pos, out bool wroteMip2) {
+float reduce4x4(ivec2 pos) {
     ivec2 pos2 = pos * 2;
-    bool dummy;
     float ret = REDUCTION(
-        REDUCTION(reduce2x2(pos2 + ivec2(0, 0), dummy), reduce2x2(pos2 + ivec2(0, 1), dummy)),
-        REDUCTION(reduce2x2(pos2 + ivec2(1, 0), dummy), reduce2x2(pos2 + ivec2(1, 1), dummy)));
+        REDUCTION(reduce2x2(pos2 + ivec2(0, 0)), reduce2x2(pos2 + ivec2(0, 1))),
+        REDUCTION(reduce2x2(pos2 + ivec2(1, 0)), reduce2x2(pos2 + ivec2(1, 1))));
     imageStore(mip_2, pos, vec4(ret));
-    wroteMip2 = true;
     return ret;
 }
 
@@ -97,9 +94,9 @@ void main() {
     //Wave position in mip_2 coordinates (16x16 tile per workgroup at mip_2).
     ivec2 wavePos = ivec2(gl_WorkGroupID.xy) * 16 + ivec2(id & 0xFU, id >> 4);
 
-    bool wroteMip2;
-    float value = reduce4x4(wavePos, wroteMip2);
-    if (!wroteMip2) return; // thread was out of bounds for all its 2x2 gathers
+    //No thread leaves before the barrier() below, not even one whose texels lie past
+    // the image edge: Vulkan requires every thread of a workgroup to reach it.
+    float value = reduce4x4(wavePos);
 
     //Subgroup reductions within the 64-wide subgroup: clusters of 4 (4x4 -> 1)
     // then 16 (16x16 -> 1) produce mip_3 and mip_4.

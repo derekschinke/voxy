@@ -53,8 +53,14 @@ public final class VulkanDevicePatcher {
     //What the created device has enabled, read back from the create info after
     //vkCreateDevice succeeded. The GPU supporting a feature is not enough: a
     //renderer may only use a feature that the device was created with.
+    private static volatile boolean vertexPipelineStoresAndAtomicsEnabled;
+    private static volatile boolean fragmentStoresAndAtomicsEnabled;
     private static volatile boolean shaderInt64Enabled;
     private static volatile boolean drawIndirectCountEnabled;
+    private static volatile boolean dynamicRenderingFeatureEnabled;
+    private static volatile boolean dynamicRenderingExtensionEnabled;
+    //Written last, so a reader that sees it true also sees the values above.
+    private static volatile boolean deviceCreationRecorded;
 
     /**
      * Patches {@code info}, runs vkCreateDevice and returns its result.
@@ -68,6 +74,8 @@ public final class VulkanDevicePatcher {
                 } catch (RuntimeException e) {
                     Logger.error("Voxy could not extend Minecraft's Vulkan device features, the device stays as Minecraft created it", e);
                 }
+            } else {
+                Logger.info("Voxy VK device patch is off (-D" + PROPERTY + "=false): the device stays as Minecraft creates it");
             }
             int result = VK12.vkCreateDevice(physicalDevice, info, allocator, pDevice);
             if (result == VK10.VK_SUCCESS) {
@@ -75,6 +83,31 @@ public final class VulkanDevicePatcher {
             }
             return result;
         }
+    }
+
+    /**
+     * True once Voxy has read back what Minecraft's device was created with. While it
+     * is false, every other getter here returns false because nothing was recorded,
+     * not because the device lacks the feature.
+     */
+    public static boolean deviceCreationRecorded() {
+        return deviceCreationRecorded;
+    }
+
+    /**
+     * True when the device was created with vertexPipelineStoresAndAtomics, which
+     * stores and atomics on storage buffers and images in the vertex stage require.
+     */
+    public static boolean vertexPipelineStoresAndAtomicsEnabled() {
+        return vertexPipelineStoresAndAtomicsEnabled;
+    }
+
+    /**
+     * True when the device was created with fragmentStoresAndAtomics, which stores
+     * and atomics on storage buffers and images in the fragment stage require.
+     */
+    public static boolean fragmentStoresAndAtomicsEnabled() {
+        return fragmentStoresAndAtomicsEnabled;
     }
 
     /**
@@ -93,15 +126,32 @@ public final class VulkanDevicePatcher {
         return drawIndirectCountEnabled;
     }
 
+    /**
+     * True when the device was created with the dynamicRendering feature, which
+     * vkCmdBeginRendering and vkCmdBeginRenderingKHR require.
+     */
+    public static boolean dynamicRenderingFeatureEnabled() {
+        return dynamicRenderingFeatureEnabled;
+    }
+
+    /**
+     * True when VK_KHR_dynamic_rendering is among the device's enabled extensions.
+     * Below Vulkan 1.3 the dynamic rendering commands exist only through it.
+     */
+    public static boolean dynamicRenderingExtensionEnabled() {
+        return dynamicRenderingExtensionEnabled;
+    }
+
     private static void patch(VkPhysicalDevice physicalDevice, VkDeviceCreateInfo info, MemoryStack stack) {
         var supported = VkPhysicalDeviceFeatures.calloc(stack);
         VK10.vkGetPhysicalDeviceFeatures(physicalDevice, supported);
         boolean dynamicRendering = supportsExtension(physicalDevice, stack, DYNAMIC_RENDERING);
 
-        //Core feature bits: only ask for what the GPU supports. Minecraft passes the
-        //same struct as pEnabledFeatures and through the VkPhysicalDeviceFeatures2
-        //chain, so one write covers both.
-        var features = info.pEnabledFeatures();
+        //Core feature bits: only ask for what the GPU supports. Minecraft passes its
+        //core features as pEnabledFeatures; its VkPhysicalDeviceFeatures2 is not in the
+        //pNext chain, only the structs linked after it are. So one write to the struct
+        //enabledCoreFeatures returns is enough.
+        var features = enabledCoreFeatures(info);
         boolean vertexStores = false;
         boolean fragmentStores = false;
         boolean shaderInt64 = false;
@@ -143,12 +193,59 @@ public final class VulkanDevicePatcher {
     }
 
     private static void recordEnabledFeatures(VkDeviceCreateInfo info) {
-        var features = info.pEnabledFeatures();
+        var features = enabledCoreFeatures(info);
+        vertexPipelineStoresAndAtomicsEnabled = features != null && features.vertexPipelineStoresAndAtomics();
+        fragmentStoresAndAtomicsEnabled = features != null && features.fragmentStoresAndAtomics();
         shaderInt64Enabled = features != null && features.shaderInt64();
         var vulkan12 = findVulkan12Features(info);
         drawIndirectCountEnabled = vulkan12 != null && vulkan12.drawIndirectCount();
-        Logger.info("Voxy VK device created with shaderInt64=" + shaderInt64Enabled
-                + ", drawIndirectCount=" + drawIndirectCountEnabled);
+        dynamicRenderingFeatureEnabled = hasDynamicRenderingFeature(info);
+        dynamicRenderingExtensionEnabled = extensionEnabled(info, DYNAMIC_RENDERING);
+        deviceCreationRecorded = true;
+        Logger.info("Voxy VK device created with vertexPipelineStoresAndAtomics=" + vertexPipelineStoresAndAtomicsEnabled
+                + ", fragmentStoresAndAtomics=" + fragmentStoresAndAtomicsEnabled
+                + ", shaderInt64=" + shaderInt64Enabled
+                + ", drawIndirectCount=" + drawIndirectCountEnabled
+                + ", dynamicRenderingFeature=" + dynamicRenderingFeatureEnabled
+                + ", dynamicRenderingExtension=" + dynamicRenderingExtensionEnabled);
+    }
+
+    /**
+     * The core feature struct the device is created with, or null when there is none.
+     * Vulkan accepts it in two places: as pEnabledFeatures, which Minecraft uses, or as
+     * a VkPhysicalDeviceFeatures2 in the pNext chain with pEnabledFeatures left null.
+     * Reading both keeps the patch and the record right for either form.
+     */
+    private static VkPhysicalDeviceFeatures enabledCoreFeatures(VkDeviceCreateInfo info) {
+        var features = info.pEnabledFeatures();
+        if (features != null) {
+            return features;
+        }
+        long features2 = findInChain(info, VK11.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+        return features2 == 0 ? null : VkPhysicalDeviceFeatures2.createSafe(features2).features();
+    }
+
+    /**
+     * True when the pNext chain turns on dynamicRendering, through either of the two
+     * structs that carry it. Vulkan allows only one of them in a chain.
+     */
+    private static boolean hasDynamicRenderingFeature(VkDeviceCreateInfo info) {
+        long vulkan13 = findInChain(info, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES);
+        if (vulkan13 != 0 && VkPhysicalDeviceVulkan13Features.createSafe(vulkan13).dynamicRendering()) {
+            return true;
+        }
+        long dynamicRendering = findInChain(info, VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES);
+        return dynamicRendering != 0
+                && VkPhysicalDeviceDynamicRenderingFeatures.createSafe(dynamicRendering).dynamicRendering();
+    }
+
+    private static boolean extensionEnabled(VkDeviceCreateInfo info, String name) {
+        var names = info.ppEnabledExtensionNames();
+        int count = names == null ? 0 : names.remaining();
+        for (int i = 0; i < count; i++) {
+            if (MemoryUtil.memUTF8(names.get(i)).equals(name)) return true;
+        }
+        return false;
     }
 
     private static boolean supportsDrawIndirectCount(VkPhysicalDevice physicalDevice, MemoryStack stack) {
@@ -177,18 +274,27 @@ public final class VulkanDevicePatcher {
     }
 
     private static VkPhysicalDeviceVulkan12Features findVulkan12Features(VkDeviceCreateInfo info) {
+        long node = findInChain(info, VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
+        return node == 0 ? null : VkPhysicalDeviceVulkan12Features.createSafe(node);
+    }
+
+    /**
+     * Address of the first struct of type {@code sType} in the pNext chain of
+     * {@code info}, or 0 when the chain has none.
+     */
+    private static long findInChain(VkDeviceCreateInfo info, int sType) {
         long node = info.pNext();
         while (node != 0) {
             var base = VkBaseOutStructure.createSafe(node);
-            if (base.sType() == VK12.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) {
-                return VkPhysicalDeviceVulkan12Features.createSafe(node);
+            if (base.sType() == sType) {
+                return node;
             }
             var next = base.pNext();
             long nextAddress = next == null ? 0 : next.address();
             if (nextAddress == node) break;
             node = nextAddress;
         }
-        return null;
+        return 0;
     }
 
     /**

@@ -15,7 +15,7 @@
 // sum = count.w + dat.w), so each thread contributes 4 sequential outputs
 // with a single subgroup scan over `sum`. The cross-subgroup prefix is
 // accumulated in a tiny shared array (one slot per subgroup) and scanned
-// with one more subgroupExclusiveAdd over the first thread of each subgroup.
+// with one more subgroupExclusiveAdd, run in subgroup 0 only.
 
 #define WORK_SIZE 256
 layout(local_size_x = WORK_SIZE) in;
@@ -24,7 +24,9 @@ layout(binding = IO_BUFFER, std430) buffer InputBuffer {
     uvec4[] ioCount;
 };
 
-shared uint subgroupSums[8]; // WORK_SIZE / minSubgroupSize(32) = 8 slots max
+//One slot per subgroup. VulkanContext turns this path on only for a subgroup
+// size of at least 16, so a workgroup has at most WORK_SIZE / 16 = 16 subgroups.
+shared uint subgroupSums[WORK_SIZE / 16];
 
 void main() {
     uint gid = gl_GlobalInvocationID.x;
@@ -56,14 +58,15 @@ void main() {
     memoryBarrierShared();
     barrier();
 
-    //Cross-subgroup prefix sum: the first thread of each subgroup (subInv == 0)
-    // reads the per-subgroup totals and scans them in one subgroup dispatch.
-    // numSubgroups <= 8 <= subgroupSize, so all subgroup totals fit in one
-    // subgroup scan; the result is the prefix of subgroup totals before
-    // `subgroupId`, which every thread in subgroup subgroupId adds to its
-    // count.
+    //Cross-subgroup prefix sum: the first numSubgroups invocations of subgroup 0
+    // each read one subgroup total and scan them with one subgroupExclusiveAdd.
+    // With a subgroup size of at least 16, numSubgroups (WORK_SIZE / size) is
+    // never more than the subgroup size, so one scan covers every total. Only
+    // one subgroup may run it: several would read and write the same slots with
+    // no barrier between them. Slot i then holds the sum of the totals of the
+    // subgroups before i, which every thread of subgroup i adds to its count.
     uint subgroupPrefix = 0;
-    if (subInv < numSubgroups) {
+    if (subgroupId == 0u && subInv < numSubgroups) {
         uint val = subgroupSums[subInv];
         subgroupBarrier();
         subgroupSums[subInv] = subgroupExclusiveAdd(val);
