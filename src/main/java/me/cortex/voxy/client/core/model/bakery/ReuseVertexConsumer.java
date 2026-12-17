@@ -132,6 +132,18 @@ public final class ReuseVertexConsumer implements VertexConsumer {
         return this;
     }
 
+    //Fluid quads have no material info, so their flags come from the default meta that the fluid bake sets (tint and
+    // discard). The tint colour of the fluid is not used as flags
+    public ReuseVertexConsumer fluidQuad(BakedQuad quad, float offsetX, float offsetY, float offsetZ) {
+        for (int i = 0; i < 4; i++) {
+            var pos = quad.position(i);
+            this.addVertex(pos.x() + offsetX, pos.y() + offsetY, pos.z() + offsetZ);
+            long puv = quad.packedUV(i);
+            this.setUv(UVPair.unpackU(puv),UVPair.unpackV(puv));
+        }
+        return this;
+    }
+
     private void ensureCanPut() {
         if ((long) (this.count + 5) * VERTEX_FORMAT_SIZE < this.buffer.size) {
             return;

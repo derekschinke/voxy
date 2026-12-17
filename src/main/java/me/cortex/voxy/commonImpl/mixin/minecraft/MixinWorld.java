@@ -16,8 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Level.class)
 public class MixinWorld implements IWorldGetIdentifier {
+    //Volatile because MixinClientLevel replaces it after Level's constructor, and other threads read it later
     @Unique
-    private WorldIdentifier identifier;
+    private volatile WorldIdentifier identifier;
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void voxy$injectIdentifier(WritableLevelData properties,
@@ -28,8 +29,8 @@ public class MixinWorld implements IWorldGetIdentifier {
                                        int maxChainedNeighborUpdates,
                                        CallbackInfo ci) {
         if (key != null) {
-            //26.4 dropped the seed from the Level constructor and LevelData, and the client never
-            //receives it, so the biome seed is unknown here.
+            //26.4 dropped the seed from the Level constructor and LevelData, so the identifier starts
+            //with seed 0. In singleplayer, MixinClientLevel sets the real seed at the end of its constructor.
             this.identifier = new WorldIdentifier(key, 0L, dimensionEntry == null?null:dimensionEntry.unwrapKey().orElse(null));
         } else {
             this.identifier = null;
@@ -39,5 +40,13 @@ public class MixinWorld implements IWorldGetIdentifier {
     @Override
     public WorldIdentifier voxy$getIdentifier() {
         return this.identifier;
+    }
+
+    @Override
+    public void voxy$setBiomeSeed(long biomeSeed) {
+        var current = this.identifier;
+        if (current != null) {
+            this.identifier = new WorldIdentifier(current.key, biomeSeed, current.dimension);
+        }
     }
 }

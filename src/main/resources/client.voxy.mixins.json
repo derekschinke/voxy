@@ -8,6 +8,7 @@
     "flashback.MixinFlashbackRecorder",
     "minecraft.MixinClientChunkCache",
     "minecraft.MixinClientLevel",
+    "minecraft.MixinDebugScreenEntryList",
     "minecraft.MixinFogRenderer",
     "minecraft.AccessorGlDevice",
     "minecraft.MixinFrontendGpuDevice",

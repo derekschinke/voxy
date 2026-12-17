@@ -123,6 +123,10 @@ public class VoxyClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        //Fabric API closes the client registries when Minecraft's constructor returns, and
+        //client initialisers run inside that constructor, so the F3 entries register here.
+        DebugEntries.init();
+
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             if (VoxyCommon.isAvailable()) {
                 dispatcher.register(VoxyCommands.register());

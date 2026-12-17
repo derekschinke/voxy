@@ -190,10 +190,12 @@ public class SoftwareModelTextureBakery {
             public int getMinY() {
                 return 0;
             }
-        }, BlockPos.ZERO, (layer, x, y, z, quad, tint, lightU, lightV)->{
-            //26.4 hands the bakery the finished quad of the fluid face instead of a vertex consumer
+        }, BlockPos.ZERO, (layer, x, y, z, quad, tint, brightness, light)->{
+            //26.4 hands the bakery the finished quad of the fluid face instead of a vertex consumer. The tint is the
+            // fluid colour (-1 here), not flags, so the quad keeps the default meta: the tint bit from getBlockTint
+            // and the discard bit set below
             if (layer == ChunkSectionLayer.TRANSLUCENT) {
-                this.translucentVC.quad(quad, tint);
+                this.translucentVC.fluidQuad(quad, x, y, z);
                 return;
             }
             if (layer == ChunkSectionLayer.CUTOUT) {
@@ -201,7 +203,7 @@ public class SoftwareModelTextureBakery {
             } else {
                 this.opaqueVC.setDefaultMeta(this.opaqueVC.getDefaultMeta()&~1);//remove discard
             }
-            this.opaqueVC.quad(quad, tint);
+            this.opaqueVC.fluidQuad(quad, x, y, z);
         }, state, state.getFluidState());
         this.translucentVC.setDefaultMeta(0);//Reset default meta
         this.opaqueVC.setDefaultMeta(0);//Reset default meta

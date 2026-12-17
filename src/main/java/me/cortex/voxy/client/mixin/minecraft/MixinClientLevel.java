@@ -2,8 +2,10 @@ package me.cortex.voxy.client.mixin.minecraft;
 
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.common.world.service.VoxelIngestService;
+import me.cortex.voxy.commonImpl.IWorldGetIdentifier;
 import me.cortex.voxy.commonImpl.VoxyCommon;
 import me.cortex.voxy.commonImpl.WorldIdentifier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -14,6 +16,8 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -46,15 +50,30 @@ public abstract class MixinClientLevel {
         this.bottomSectionY = ((Level)(Object)this).getMinY()>>4;
     }
 
+    //Since 26.4 the server no longer sends the biome seed, so the client only knows it when it also hosts the world.
+    // In singleplayer the identifier, and so the folder the world data is stored in, then uses the real seed.
+    // On a remote server the seed stays 0. Data that older versions stored for that server is then not found,
+    // and worlds behind one server address that share a dimension name share one store.
+    // This must run before anything reads the identifier: LevelExtractor.setLevel and chunk ingest only see
+    // this level after its constructor returns
+    @Inject(method = "<init>", at = @At("TAIL"))
+    private void voxy$setBiomeSeedFromLocalServer(CallbackInfo cir) {
+        var minecraft = Minecraft.getInstance();
+        if (!minecraft.hasSingleplayerServer()) return;
+
+        long worldSeed = minecraft.getSingleplayerServer().getWorldGenSettings().options().seed();
+        ((IWorldGetIdentifier)this).voxy$setBiomeSeed(BiomeManager.obfuscateSeed(worldSeed));
+    }
+
     @Inject(method = "setBlocksDirty", at = @At("TAIL"))
     private void voxy$injectIngestOnStateChange(BlockPos pos, BlockState old, BlockState updated, CallbackInfo cir) {
         if (old == updated) return;
 
         //TODO: is this _really_ needed, we should have enough processing power to not need todo it if its only a
         // block removal
-        if (!updated.isAir()) return;
         if (VoxyCommon.getInstance()==null) return;
         if (!VoxyConfig.CONFIG.ingestEnabled) return;//Only ingest if setting enabled
+        if (updated.getRenderShape() != RenderShape.INVISIBLE) return;
 
         var self = (Level)(Object)this;
         var wi = WorldIdentifier.of(self);
