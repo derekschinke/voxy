@@ -75,6 +75,29 @@ layout(location = 7) out flat uint quadDebug;
 
 vec2 taaShift();
 
+#ifdef TRANSLUCENT
+//Loaded chunks never draw a translucent face from behind, because Sodium keeps back-face culling on in its translucent
+// pass. A face seen from behind, such as the bottom of an ice sheet or the lower face of a glass block seen from above,
+// would add a layer that loaded chunks do not have. On Vulkan this pass by default also blends only the first fragment
+// of each pixel (the stencil test set up in VkTerrainRenderer), so a face seen from behind that is drawn first would
+// take the pixel from the face in front of it.
+// A pipeline cull mode cannot do this: the winding of a quad differs per axis, and an inward copy needs the reverse rule.
+//Fluid faces are not dropped: the mesher does not emit inward copies yet, so a water surface seen from below is still
+// its outward face seen from behind, and a fluid face stays drawn from both sides.
+bool isDroppedFromBehind(const in QuadData quad, uint face, bool inwardCopy) {
+    if (quad.fluidCornerHeights != uint(-1)) {
+        return false;
+    }
+    vec3 toCamera = cameraSubPos - quad.basePoint;
+    float cameraInFront = quad.axis == 0 ? toCamera.y : (quad.axis == 1 ? toCamera.z : toCamera.x);
+    //Odd faces point toward +y, +z or +x
+    if ((face&1u) == 0u) {
+        cameraInFront = -cameraInFront;
+    }
+    return (cameraInFront < 0.0) != inwardCopy;
+}
+#endif
+
 //TODO: add a mechanism so that some quads can ignore backface culling
 // this would help alot with stuff like crops as they would look kinda weird i think,
 // same with flowers etc
@@ -90,9 +113,18 @@ void main() {
 
     QuadData quad;
     uvec2 pos = positionBuffer[BASE_INSTANCE];
-    setupQuad(quad, quadData[uint(VERT_ID)>>2], pos, (VERT_ID&3) == 1);
+    Quad rawQuad = quadData[uint(VERT_ID)>>2];
+    setupQuad(quad, rawQuad, pos, (VERT_ID&3) == 1);
 
     uint cornerId = VERT_ID&3;
+
+    vec4 cornerPos = getQuadCornerPos(quad, cornerId);
+    #ifdef TRANSLUCENT
+    if (isDroppedFromBehind(quad, extractFace(rawQuad), isInwardCopy(rawQuad))) {
+        //The same point outside the view for all 4 corners leaves nothing to rasterize
+        cornerPos = vec4(2.0, 2.0, 2.0, 1.0);
+    }
+    #endif
 
     gl_Position =
     #ifdef USE_NV_JANK
@@ -100,7 +132,7 @@ void main() {
     f16vec4
     #endif
     #endif
-    (getQuadCornerPos(quad, cornerId));
+    (cornerPos);
 
     viewDistance = getQuadCornerPos(quad, cornerId).w;
 

@@ -32,11 +32,21 @@ uint extractLightId(uint64_t quad) {
     return Eu32(quad, 8, 55);
 }
 
-//Bit 63 is the only bit the format leaves free. The fluid mesher sets it on
-//every quad it emits (-Dvoxy.debugFluidMarker), so the marker is baked into the
-//geometry at emission and needs no pass shader to be switched on.
+//Set on the inward copy of a fluid face, a copy that is drawn only where the camera is behind the face (see
+// isDroppedFromBehind in gl46/quads3.vert). The mesher does not emit inward copies yet, so the bit is always 0.
+bool isInwardCopy(uint64_t quad) {
+    return Eu32(quad, 1, 42) != 0u;
+}
+
+//Bits 42 to 45 and 63 carry no mesh data. 42 and 43 are kept for the inward
+//copies of fluid faces and 63 for the flag of a face darkened by the block in
+//front of it, so the debug fluid marker takes bit 45. extractFluidCornerHeights
+//also reads bits 42 to 45, but its value is used only to tell fluid quads apart
+//and in a debug probe. The fluid mesher sets the marker on every quad it emits
+//(-Dvoxy.debugFluidMarker), so the marker is baked into the geometry at
+//emission and needs no pass shader to be switched on.
 bool isFluidMarkerQuad(uint64_t quad) {
-    return ((quad>>63)&1u)!=0u;
+    return ((quad>>45)&1u)!=0u;
 }
 
 bool isQuadEmpty(uint64_t quad) {
@@ -88,11 +98,16 @@ uint extractLightId(ivec2 quad) {
     return Eu32v(quad, 8, 55);
 }
 
-//Bit 63 is the only bit the format leaves free. The fluid mesher sets it on
-//every quad it emits (-Dvoxy.debugFluidMarker), so the marker is baked into the
-//geometry at emission and needs no pass shader to be switched on.
+//Set on the inward copy of a fluid face, a copy that is drawn only where the camera is behind the face (see
+// isDroppedFromBehind in gl46/quads3.vert). The mesher does not emit inward copies yet, so the bit is always 0.
+bool isInwardCopy(ivec2 quad) {
+    return Eu32v(quad, 1, 42) != 0u;
+}
+
+//Bit 45 of the quad, bit 13 of its upper word. See the 64-bit form above for
+//why the marker takes this bit.
 bool isFluidMarkerQuad(ivec2 quad) {
-    return (uint(quad.y)>>31)!=0u;
+    return ((uint(quad.y)>>13)&1u)!=0u;
 }
 
 bool isQuadEmpty(ivec2 quad) {

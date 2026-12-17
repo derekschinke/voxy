@@ -182,10 +182,12 @@ public class RenderDataFactory {
             }
 
             if (this.fluidQuad) {
-                //Bit 63 is the only free bit in the quad format: it carries the
-                //emission-time fluid marker to the shader (see quad_format.glsl).
+                //Bit 45 carries the emission-time fluid marker to the shader (see
+                //quad_format.glsl). The other bits the format leaves free are kept:
+                //42 and 43 for the inward copies of fluid faces, 63 for the flag of a
+                //face darkened by the block in front of it.
                 if (FLUID_MARKER) {
-                    quad |= 1L<<63;
+                    quad |= 1L<<45;
                 }
                 RenderDataFactory.this.fluidQuadsThisSection++;
                 VoxyDebugFluidStats.fluidQuad(RenderDataFactory.this.currentLvl);

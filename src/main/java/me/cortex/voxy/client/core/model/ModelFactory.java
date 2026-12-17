@@ -135,8 +135,10 @@ public class ModelFactory {
     //The client tick the render thread last saw; read by the bake thread.
     private volatile long clientTick;
 
+    //tintBitInjectionMask is the one the first bake passed to MipGen.putTextures, so a re-bake writes the same tint bits
     private record AnimatedFluid(int modelId, BlockState state, boolean darkened,
-                                 ColourDepthTextureData[] textureData, FluidAnimation animation) {}
+                                 ColourDepthTextureData[] textureData, int tintBitInjectionMask,
+                                 FluidAnimation animation) {}
 
     private final ConcurrentLinkedDeque<ResultUploader> uploadResults = new ConcurrentLinkedDeque<>();
 
@@ -524,6 +526,7 @@ public class ModelFactory {
         //TODO: FIXME faces that have the same "alignment depth" e.g. (sizes[0]+sizes[1])~=1 can be merged into a double faced single quad
 
         //TODO: add a bunch of control config options for overriding/setting options of metadata for each face of each type
+        int injectTintBitMask = 0;
         for (int face = 5; face != -1; face--) {//In reverse order to make indexing into the metadata long easier
             long faceUploadPtr = uploadPtr + 4L * face;//Each face gets 4 bytes worth of data
             metadata <<= 8;
@@ -602,6 +605,7 @@ public class ModelFactory {
                 int tintState = TextureUtils.computeFaceTint(textureData[face], checkMode);
                 if (tintState == 2) {//Partial tint
                     faceModelData |= 1<<24;
+                    injectTintBitMask |= 1<<face;
                 } else if (tintState == 3) {//Full tint
                     faceModelData |= 2<<24;
                 }
@@ -696,7 +700,7 @@ public class ModelFactory {
         //have 32 bytes of free space after here
 
         if (isFluid) {
-            this.registerFluidAnimation(modelId, blockState, darkenedTinting, textureData);
+            this.registerFluidAnimation(modelId, blockState, darkenedTinting, textureData, injectTintBitMask);
         }
 
         //install the custom mapping id if it exists
@@ -713,7 +717,7 @@ public class ModelFactory {
         //TODO callback to inject extra data into the model data
 
 
-        MipGen.putTextures(darkenedTinting, textureData, uploadResult.texture);
+        MipGen.putTextures(darkenedTinting, textureData, injectTintBitMask, uploadResult.texture);
 
         //glGenerateTextureMipmap(this.textures.id);
 
@@ -734,7 +738,8 @@ public class ModelFactory {
         return uploadResult;
     }
 
-    private void registerFluidAnimation(int modelId, BlockState state, boolean darkened, ColourDepthTextureData[] textureData) {
+    private void registerFluidAnimation(int modelId, BlockState state, boolean darkened, ColourDepthTextureData[] textureData,
+                                        int tintBitInjectionMask) {
         if (this.bakery2.atlasTexels() == null) return;
         var sprite = Minecraft.getInstance().getModelManager()
                 .getFluidStateModelSet()
@@ -743,7 +748,7 @@ public class ModelFactory {
                 .sprite();
         FluidAnimation animation = FluidAnimation.of(sprite, this.bakery2.atlasWidth(), this.bakery2.atlasHeight());
         if (animation == null) return;//Static fluid texture, nothing to animate
-        this.animatedFluids.add(new AnimatedFluid(modelId, state, darkened, textureData, animation));
+        this.animatedFluids.add(new AnimatedFluid(modelId, state, darkened, textureData, tintBitInjectionMask, animation));
     }
 
     /**
@@ -789,7 +794,7 @@ public class ModelFactory {
             }
         }
         var upload = new ModelTextureUpload(fluid.modelId, new MemoryBuffer((2L*3*computeSizeWithMips(MODEL_TEXTURE_SIZE))*4));
-        MipGen.putTextures(fluid.darkened, fluid.textureData, upload.texture);
+        MipGen.putTextures(fluid.darkened, fluid.textureData, fluid.tintBitInjectionMask, upload.texture);
         this.uploadResults.add(upload);
     }
 

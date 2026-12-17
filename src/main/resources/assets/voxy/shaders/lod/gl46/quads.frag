@@ -125,6 +125,25 @@ vec2 getBaseUV() {
     return modelUV + (vec2(face>>1, face&1u) * (1.0/(vec2(3.0, 2.0)*256.0)));
 }
 
+//On a partly tinted face the lowest alpha bit of each level 0 texel says whether the texel takes the tint (written by
+// MipGen.putTextures). Only level 0 carries the bit, so it is read there with an explicit level: this can run after the
+// helper invocations have returned (see main), where a level from implicit derivatives would be undefined.
+bool isTintedFromTexture(vec2 uv) {
+    vec4 colour = textureLod(blockModelAtlas, uv, 0);
+    //Rounded, so an alpha that converts to just under its integer still gives the right bit
+    uint alpha = uint(round(colour.a*255.0));
+    return (alpha&1u)==1u;
+}
+
+vec4 computeTint(vec2 uv) {
+    uint tintingFunction = tintingState();
+    bool tint = tintingFunction == 2;//Always tint if function == 2
+    if (tintingFunction == 1) {//Partial tint
+        tint = isTintedFromTexture(uv);
+    }
+    return mix(vec4(1), uint2vec4RGBA(interData.z).yzwx, bvec4(tint));
+}
+
 
 #ifdef PATCHED_SHADER
 struct VoxyFragmentParameters {
@@ -143,20 +162,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters);
 #else
 
 vec4 computeColour(vec2 texturePos, vec4 colour) {
-    //Conditional tinting, TODO: FIXME: this is better but still not great, try encode data into the top bit of alpha so its per pixel
-
-    uint tintingFunction = tintingState();
-    bool doTint = tintingFunction==2;//Always tint if function == 2
-    if (tintingFunction == 1) {//partial tint
-        vec4 tintTest = textureLod(blockModelAtlas, texturePos, 0);
-        if (abs(tintTest.r-tintTest.g) < 0.02f && abs(tintTest.g-tintTest.b) < 0.02f) {
-            doTint = true;
-        }
-    }
-    if (doTint) {
-        colour *= uint2vec4RGBA(interData.z).yzwx;
-    }
-    return (colour * uint2vec4RGBA(interData.y)) + vec4(0,0,0,float(interData.w&0xFFu)/255);
+    return (colour * computeTint(texturePos) * uint2vec4RGBA(interData.y)) + vec4(0,0,0,float(interData.w&0xFFu)/255);
 }
 
 #endif
@@ -490,7 +496,7 @@ void main() {
     #endif
 
     #if defined(VOXY_DEBUG_FLUID_MARKER)
-    //-Dvoxy.debugFluidMarker=true: the fluid mesher set bit 63 on every quad it
+    //-Dvoxy.debugFluidMarker=true: the fluid mesher set bit 45 on every quad it
     //emitted, so this colour comes from the geometry itself. No pass tint is
     //involved: if no mark shows on the water, no water quad was ever emitted.
     //The blue value is 40/255 on purpose: it keeps the mark apart from the debug
@@ -504,19 +510,7 @@ void main() {
     #else
     uint modelId = getModelId();
     BlockModel model = modelData[modelId];
-    uint tintingFunction = tintingState();
-    bool doTint = tintingFunction==2;//Always tint if function == 2
-    if (tintingFunction==1) {//Partial tint
-        vec4 tintTest = texture(blockModelAtlas, texPos, -2);
-        if (abs(tintTest.r-tintTest.g) < 0.02f && abs(tintTest.g-tintTest.b) < 0.02f) {
-            doTint = true;
-        }
-    }
-    vec4 tint = vec4(1);
-    if (doTint) {
-        tint = uint2vec4RGBA(interData.z).yzwx;
-    }
-
+    vec4 tint = computeTint(texPos);
     uint face = getFace();
     face ^= uint((face&1u)!=uint(gl_FrontFacing!=((face>>1)!=0u)));
     voxy_emitFragment(VoxyFragmentParameters(colour, tile, texPos, face, modelId, getLightmapUv(interData.y), tint, model.customId));

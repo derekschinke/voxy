@@ -465,6 +465,8 @@ public class VkTerrainRenderer {
         //the draw receives, which needs a define and a binding the other passes do
         //not carry.
         var translucentVert = VkShaderSource.load("voxy:lod/gl46/quads3.vert", VkShaderSource.defs().props(this.properties)
+                //Drops the translucent faces seen from behind (isDroppedFromBehind in quads3.vert).
+                .def("TRANSLUCENT")
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 .defIf("VOXY_DEBUG_FLUID_QUAD_COUNT", FLUID_MARKER && VoxyDebugFluidStats.enabled())
                 //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.

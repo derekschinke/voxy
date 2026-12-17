@@ -73,7 +73,9 @@ public class MipGen {
         }
     }
 
-    public static void putTextures(boolean darkened, ColourDepthTextureData[] textures, MemoryBuffer into) {
+    //tintBitInjectionMask has bit i set for each face i that is only partly tinted; on those faces the lowest alpha bit
+    // of each level 0 texel says whether the texel takes the tint (read by isTintedFromTexture in lod/gl46/quads.frag)
+    public static void putTextures(boolean darkened, ColourDepthTextureData[] textures, int tintBitInjectionMask, MemoryBuffer into) {
         //if (MODEL_TEXTURE_SIZE != 16) {throw new IllegalStateException("THIS METHOD MUST BE REDONE IF THIS CONST CHANGES");}
 
         //TODO: need to use a write mask to see what pixels must be used to contribute to mipping
@@ -119,6 +121,32 @@ public class MipGen {
                     int C10 = MemoryUtil.memGetInt(bp+4);
                     int C11 = MemoryUtil.memGetInt(bp+sWidth*4+4);
                     MemoryUtil.memPutInt(dAddr + (px+py*width) * 4L, TextureUtils.mipColours(darkened, C00, C01, C10, C11));
+                }
+            }
+        }
+
+        //Done after the mips are built, so the tint bit does not change the mipped colours. Only level 0 carries the bit
+        //TODO: somehow mip the tint bit, probably on like the global average of the texture
+        if (tintBitInjectionMask != 0) {
+            for (int i = 0; i < 6; i++) {
+                if ((tintBitInjectionMask&(1<<i))==0) continue;
+
+                int x = (i>>1)*MODEL_TEXTURE_SIZE;
+                int y = (i&1)*MODEL_TEXTURE_SIZE;
+                int j = 0;
+                for (int depthStencil : textures[i].depth()) {
+                    int o = ((y+(j>>LAYERS))*LENGTH_B + ((j&(MODEL_TEXTURE_SIZE-1))+x))*4; j++;
+                    int colour = MemoryUtil.memGetInt(addr+o);
+                    //The lowest alpha bit is where the tint bit goes
+                    colour &= ~(1<<24);
+                    //A black or fully transparent pixel is never tinted, the same rule as TextureUtils.computeFaceTint
+                    //TODO: FIXME dont use ternary operator, make it into pure int math cause java JIT struggles optimize ternary in a loop
+                    int pixelTinted = ((colour & 0xFFFFFF) == 0 || (colour >>> 24) == 0)?0:1;
+                    //Bit 7 of the depth value is set where the pixel was drawn by a tinted quad
+                    pixelTinted *= (depthStencil>>7)&1;
+                    colour |= pixelTinted<<24;
+
+                    MemoryUtil.memPutInt(addr+o, colour);
                 }
             }
         }
