@@ -243,6 +243,7 @@ public class VkCompositor {
     private void ensureCompositePipeline(int mcColorFormat, int mcDepthFormat) {
         if (this.composite != null && this.compositeColorFormat == mcColorFormat && this.compositeDepthFormat == mcDepthFormat) return;
         if (this.composite != null) this.composite.free();
+        boolean holeTint = VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.HOLE);
         var d = new VkShaderPipeline.GfxDesc();
         d.name = "composite";
         d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", VkShaderSource.defs().props(this.properties).build());
@@ -250,14 +251,25 @@ public class VkCompositor {
                 .def("EMIT_COLOUR")
                 .defIf("HAS_FOG", this.fogMode.hasFog)
                 .defIf("HAS_FADE", this.fogMode.hasFade)
-                .defIf("VOXY_DEBUG_HOLE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.HOLE))
+                .defIf("VOXY_DEBUG_HOLE_TINT", holeTint)
                 .build());
         d.colorFormat = mcColorFormat;
         d.depthFormat = mcDepthFormat;
         d.stencilFormat = VK_FORMAT_UNDEFINED;
         d.depthTest = true;
-        d.depthWrite = true;
-        d.depthCompare = VkCmd.closerEqual(this.properties);
+        if (holeTint) {
+            //-Dvoxy.debugPassTint=hole: the shader paints a pixel with no LOD depth and
+            // returns before it writes gl_FragDepth, so a depth write there would store an
+            // undefined value into Minecraft's depth. With the tint on, every composite
+            // pixel passes and none writes depth: each hole keeps its paint and Minecraft's
+            // depth stays as Minecraft left it. Debug runs therefore hand no LOD depth to
+            // Minecraft: its later passes are depth-tested as if the LOD were not there.
+            d.depthWrite = false;
+            d.depthCompare = VK_COMPARE_OP_ALWAYS;
+        } else {
+            d.depthWrite = true;
+            d.depthCompare = VkCmd.closerEqual(this.properties);
+        }
         d.blend = true;
         d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
         d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1), VkShaderPipeline.sampler(3));

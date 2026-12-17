@@ -322,6 +322,9 @@ public class VkTerrainRenderer {
                 //The magenta water probe must paint the water of EVERY pass, or the capture
                 //shows the water of the one pass it covers as stripes with holes between.
                 .defIf("VOXY_DEBUG_WATER_TINT", Boolean.getBoolean("voxy.debugWaterTint"))
+                //-Dvoxy.debugNoChunkBound=true skips the chunk-bound discard in this pass too.
+                //The temporal pass uses this pipeline unless its own tint is on.
+                .defIf("VOXY_DEBUG_NO_CHUNK_BOUND", Boolean.getBoolean("voxy.debugNoChunkBound"))
                 .build());
         opaque.colorFormat = cf;
         opaque.depthFormat = df;
@@ -332,11 +335,13 @@ public class VkTerrainRenderer {
         opaque.blend = false;
         opaque.stencilTestEqual1 = true;//only render where vanilla terrain is absent
         opaque.bindings = bindings;
-        //-Dvoxy.opaqueNoDepth=true: the opaque pass draws with no depth test and no depth
-        //write, so a depth reject cannot hide a quad that is really there.
+        //-Dvoxy.opaqueNoDepth=true: every opaque fragment passes the depth test, so a depth
+        //reject cannot hide a quad that is really there. The pass still writes depth: the
+        //composite treats a pixel with no LOD depth as empty, so without it the LOD would
+        //vanish. The test stays on with compare ALWAYS because Vulkan writes no depth while
+        //the depth test is off.
         if (Boolean.getBoolean("voxy.opaqueNoDepth")) {
-            opaque.depthTest = false;
-            opaque.depthWrite = false;
+            opaque.depthCompare = VK_COMPARE_OP_ALWAYS;
         }
         this.terrainOpaque = new VkShaderPipeline(this.ctx, opaque);
         VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.OPAQUE);
@@ -354,6 +359,7 @@ public class VkTerrainRenderer {
             temporal.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
                     .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                     .def("VOXY_DEBUG_TEMPORAL_TINT")
+                    .defIf("VOXY_DEBUG_NO_CHUNK_BOUND", Boolean.getBoolean("voxy.debugNoChunkBound"))
                     .build());
             temporal.colorFormat = cf;
             temporal.depthFormat = df;
@@ -382,7 +388,8 @@ public class VkTerrainRenderer {
             translucentDefs.def("VOXY_DEBUG_WATER_INVISIBLE");
         }
         if (Boolean.getBoolean("voxy.debugNoChunkBound")) {
-            //Skips the vanilla chunk-bound discard, in every pass.
+            //Skips the vanilla chunk-bound discard, in every pass: the opaque and temporal
+            //defines above carry the same define.
             translucentDefs.def("VOXY_DEBUG_NO_CHUNK_BOUND");
             Logger.info("Voxy debug: chunk-bound discard off");
         }
@@ -472,9 +479,6 @@ public class VkTerrainRenderer {
                 //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
                 .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
                 .defIf("VOXY_WATER_SCALE_100", Boolean.getBoolean("voxy.waterScale100"))
-                //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
-                .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
-                .defIf("VOXY_WATER_SCALE_100", Boolean.getBoolean("voxy.waterScale100"))
                 .def("NO_SHADE_FACE_TINT", cardinalLight.up())
                 .def("UP_FACE_TINT", cardinalLight.up())
                 .def("DOWN_FACE_TINT", cardinalLight.down())
@@ -491,7 +495,9 @@ public class VkTerrainRenderer {
         translucent.stencilFormat = df;
         //One switch per test, so a probe can name the guilty one instead of guessing:
         //-Dvoxy.debugNoDepthTest drops the depth test, -Dvoxy.debugNoStencil drops the
-        //stencil test, and -Dvoxy.debugWaterNoCull drops both.
+        //stencil test, and -Dvoxy.debugWaterNoCull drops both. They change the translucent
+        //pass only (the flat water below copies its depth test); the opaque and temporal
+        //passes keep both tests.
         final boolean noDepth = DEBUG_WATER_NO_CULL || Boolean.getBoolean("voxy.debugNoDepthTest");
         final boolean noStencil = DEBUG_WATER_NO_CULL || Boolean.getBoolean("voxy.debugNoStencil");
         translucent.depthTest = !noDepth;
@@ -790,7 +796,7 @@ public class VkTerrainRenderer {
         return Math.min(cap, Math.max(0, budget));
     }
 
-    public void renderOpaque(VkViewport viewport, boolean clearTargets) {
+    public void renderOpaque(VkViewport viewport) {
         if ((this.pathCalls++ % 120) == 0) me.cortex.voxy.common.Logger.info("Voxy path: opaque");
         //Build pipelines BEFORE the section-count guard: within a frame geometry is
         // uploaded after this call (nodeManager.tick/buildDrawCalls), so renderTemporal/
@@ -805,7 +811,7 @@ public class VkTerrainRenderer {
         //The flat water draws inside the terrain pass's own scope: a scope of its own let only
         //3.2% of a full-screen quad through, the terrain scope covers the whole image.
         this.flatWaterPending = false;
-        this.renderTerrain(viewport, viewport.colour, this.terrainOpaque, 0, 4 * 3, maxDraw, clearTargets);
+        this.renderTerrain(viewport, viewport.colour, this.terrainOpaque, 0, 4 * 3, maxDraw);
     }
 
     public void renderTemporal(VkViewport viewport) {
@@ -815,7 +821,7 @@ public class VkTerrainRenderer {
         int cap = Math.min(this.geometry.getSectionCount(), VkViewport.TEMPORAL_DRAW_COUNT);
         int maxDraw = this.fixedCountBudget(this.fbTemporalDraws, 256, cap);
         var pipeline = this.terrainTemporal != null ? this.terrainTemporal : this.terrainOpaque;
-        this.renderTerrain(viewport, viewport.colour, pipeline, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, false);
+        this.renderTerrain(viewport, viewport.colour, pipeline, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw);
     }
 
     /**
@@ -846,7 +852,7 @@ public class VkTerrainRenderer {
         //-Dvoxy.directDrawOpaque=true: same six indices, opaque pipeline, to tell a broken
         //pipeline apart from empty geometry.
         var passPipeline = Boolean.getBoolean("voxy.directDrawOpaque") ? this.terrainOpaque : this.terrainTranslucent;
-        this.renderTerrain(viewport, viewport.colourSSAO, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, false);
+        this.renderTerrain(viewport, viewport.colourSSAO, passPipeline, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw);
         this.probeTexel(viewport);
         if (countWater) {
             //The copy is queued right after the draw and before next frame's zeroing, so
@@ -1077,14 +1083,16 @@ public class VkTerrainRenderer {
     }
 
     private void renderTerrain(VkViewport viewport, me.cortex.voxy.client.core.vk.VkImage2D color, VkShaderPipeline pipeline,
-                               long indirectOffset, long drawCountOffset, int maxDrawCount, boolean clear) {
+                               long indirectOffset, long drawCountOffset, int maxDrawCount) {
         var cmd = this.ctx.cmd();
         this.ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
                 VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDEX_READ_BIT);
 
-        this.beginRendering(cmd, viewport, color);//LOAD unless first pass (which cleared via compositor setup)
+        //Always LOAD: the compositor's setup pass clears colour and depth at the start of
+        //the frame, and every terrain pass draws on what the earlier passes left.
+        this.beginRendering(cmd, viewport, color);
         pipeline.bind(cmd);
         VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
         long lightmapView = VkFrameHost.lightmapView();

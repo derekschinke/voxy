@@ -312,7 +312,7 @@ public class VkRenderCore {
             this.boundRenderer.render(viewport, this.visibleSectionStream);
 
             //2. opaque LOD terrain (draw calls generated LAST frame)
-            this.terrainRenderer.renderOpaque(viewport, false);
+            this.terrainRenderer.renderOpaque(viewport);
 
             //3. HiZ + node management + hierarchical traversal
             this.compositor.offscreenToSampled(viewport);
