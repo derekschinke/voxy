@@ -784,8 +784,6 @@ public class VkTerrainRenderer {
     private int pathCalls;
     private String flatVertSrc;
     private String flatFragSrc;
-    /** Set just before the opaque terrain pass: the flat water is drawn inside that pass's scope. */
-    private boolean flatWaterPending;
     private VkShaderPipeline flatWaterPipeline;
     private VkBuffer flatWaterBuffer;
 
@@ -808,9 +806,6 @@ public class VkTerrainRenderer {
         this.uploadUniform(viewport);
         int cap = Math.min((int) (this.geometry.getSectionCount() * 4.4 + 128), VkViewport.OPAQUE_DRAW_COUNT);
         int maxDraw = this.fixedCountBudget(this.fbOpaqueDraws, 1024, cap);
-        //The flat water draws inside the terrain pass's own scope: a scope of its own let only
-        //3.2% of a full-screen quad through, the terrain scope covers the whole image.
-        this.flatWaterPending = false;
         this.renderTerrain(viewport, viewport.colour, this.terrainOpaque, 0, 4 * 3, maxDraw);
     }
 
@@ -1063,25 +1058,6 @@ public class VkTerrainRenderer {
         org.lwjgl.vulkan.VK10.vkCmdDraw(cmd, 6, quads, 0, 0);
     }
 
-    /** Same draw, but inside the terrain pass scope that is already open. */
-    private void renderFlatWaterInScope(VkViewport viewport) {
-        if (!FLAT_WATER_PASS || this.flatWaterPipeline == null || this.flatWaterBuffer == null) return;
-        int bytes = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.byteSize();
-        int quads = bytes / 24;
-        if (quads == 0 || bytes > this.flatWaterBuffer.sizeBytes()) return;
-        long ptr = this.uploadStream.upload(this.flatWaterBuffer, 0, bytes);
-        var src = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.data();
-        for (int i = 0; i < bytes; i++) {
-            MemoryUtil.memPutByte(ptr + i, src.get(i));
-        }
-        this.uploadStream.commit();
-        var cmd = this.ctx.cmd();
-        this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
-                VK_ACCESS_SHADER_READ_BIT);
-        this.drawFlatWater(cmd, viewport, quads);
-    }
-
     private void renderTerrain(VkViewport viewport, me.cortex.voxy.client.core.vk.VkImage2D color, VkShaderPipeline pipeline,
                                long indirectOffset, long drawCountOffset, int maxDrawCount) {
         var cmd = this.ctx.cmd();
@@ -1132,10 +1108,6 @@ public class VkTerrainRenderer {
             // instanceCount=0 (no-op draws); a fixed-count multi-draw over the
             // clamped maxDrawCount is therefore correct, just less tight.
             vkCmdDrawIndexedIndirect(cmd, viewport.drawCallBuffer.buffer, indirectOffset, maxDrawCount, 5 * 4);
-        }
-        if (this.flatWaterPending) {
-            this.flatWaterPending = false;
-            this.renderFlatWaterInScope(viewport);
         }
         this.ctx.passes().end(cmd);
     }

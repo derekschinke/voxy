@@ -118,6 +118,30 @@ public class VkCompositor {
         this.faceDepthRingW = viewport.width;
         this.faceDepthRingH = viewport.height;
         this.faceDepthRingFormat = format;
+        //New images have undefined contents and the UNDEFINED layout, but the setup pass
+        //samples both in SHADER_READ_ONLY_OPTIMAL from the first frame on. Clear them to
+        //the far depth, so an empty ring hides nothing, and leave them ready for sampling.
+        //This records a rendering scope, so callers must call it outside any other scope.
+        var cmd = this.ctx.cmd();
+        for (var ring : this.faceDepthRing) {
+            ring.transition(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                    VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+            this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.DEPTH_CLEAR,
+                    0, VK_FORMAT_UNDEFINED,
+                    ring.view, ring.format,
+                    viewport.width, viewport.height,
+                    0f, 0f, 0f, 0f,
+                    this.properties.clearDepth(), 0);
+            this.ctx.passes().end(cmd);
+            ring.transition(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        }
+        //Outside a frame the commands above went to an immediate buffer: submit them.
+        //Inside a frame they are in Minecraft's frame buffer, and this does nothing.
         this.ctx.flushImmediate();
     }
 
@@ -131,7 +155,10 @@ public class VkCompositor {
         d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", VkShaderSource.defs().props(this.properties).build());
         d.fragGlsl = VkShaderSource.load("voxy:post/copy_depth.frag", VkShaderSource.defs().props(this.properties).build());
         d.pushConstantBytes = 12;
-        d.colorFormat = viewport.colour.format;
+        //Depth only: the copy writes no colour. With a colour attachment the scope would
+        //declare viewport.colour as COLOR_ATTACHMENT_OPTIMAL while SSAO has left it in
+        //SHADER_READ_ONLY_OPTIMAL, and would clear it on every face.
+        d.colorFormat = VK_FORMAT_UNDEFINED;
         d.depthFormat = format;
         d.stencilFormat = format;
         d.depthTest = true;
@@ -141,7 +168,7 @@ public class VkCompositor {
         d.blend = false;
         d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
         d.bindings = List.of(VkShaderPipeline.sampler(0));
-        d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP;
+        d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.DEPTH_CLEAR;
         this.depthCopy = new VkShaderPipeline(this.ctx, d);
         this.depthCopyFormat = format;
     }
@@ -161,8 +188,8 @@ public class VkCompositor {
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-        this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP,
-                viewport.colour.view, viewport.colour.format,
+        this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.DEPTH_CLEAR,
+                0, VK_FORMAT_UNDEFINED,
                 ring.view, ring.format,
                 viewport.width, viewport.height,
                 0f, 0f, 0f, 0f, 0f, 1);
@@ -196,8 +223,8 @@ public class VkCompositor {
     public void pollFaceMaskCount(me.cortex.voxy.client.core.vk.VkDownloadStream download, boolean inUse) {
         if (!inUse && !FACE_MASK_STATS) return;
         if ((this.faceMaskPollFrame++ % 20) != 0) return;
-        this.ctx.barrier(VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-                VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        //No barrier of its own: download() commits at once, and the commit's barrier
+        //orders the setup shader's atomicAdd (FRAGMENT_SHADER, SHADER_WRITE) before the copy.
         download.download(this.faceMaskCounter, 0, 4,
                 (ptr, size) -> me.cortex.voxy.common.Logger.info("Voxy VK face mask: "
                         + org.lwjgl.system.MemoryUtil.memGetInt(ptr) + " fragments rejected by the mask"));
@@ -323,6 +350,21 @@ public class VkCompositor {
         //MC depth -> sample-able
         VkFrameHost.syncMcImageForSampling(cmd, rt.mcDepth, true);
 
+        //The counter is zeroed before every setup pass, so the readback is this pass's.
+        //The fill and its barrier must come before the rendering scope begins: Vulkan
+        //allows no vkCmdFillBuffer inside a render pass instance. On MoltenVK the fill
+        //inside the scope made the scope's clear of depth, stencil and colour never
+        //happen, so Voxy's images kept old contents and the far terrain and sky broke.
+        vkCmdFillBuffer(cmd, this.faceMaskCounter.buffer, 0, 4, 0);
+        this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+
+        //The caller may hand in its own earlier-face depths; otherwise the two ring
+        //images Voxy filled are used. The ring is made, cleared and transitioned here,
+        //before the setup scope begins, for the same reason as the fill above.
+        boolean ringed = mask.faceIndex() > 0 && !mask.masksFaces();
+        if (ringed) this.ensureFaceDepthRing(rt);
+
         this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP,
                 viewport.colour.view, viewport.colour.format,
                 viewport.depthStencil.view, viewport.depthStencil.format,
@@ -333,11 +375,6 @@ public class VkCompositor {
         VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
         //Without a face mask the two extra bindings point at the same depth as
         //binding 0, which keeps the descriptors valid on the path that never reads them.
-        //The caller may hand in its own earlier-face depths; otherwise the two ring
-        //images Voxy filled are used. With no face mask both point at the current depth,
-        //so the descriptors stay valid on the path that never samples them.
-        boolean ringed = mask.faceIndex() > 0 && !mask.masksFaces();
-        if (ringed) this.ensureFaceDepthRing(rt);
         GpuTextureView faceA, faceB;
         long ringA = 0, ringB = 0;
         if (mask.masksFaces()) {
@@ -351,10 +388,6 @@ public class VkCompositor {
             ringA = this.faceDepthRingSampleViews[0];
             ringB = this.faceDepthRingSampleViews[1];
         }
-        //The counter is zeroed before every setup pass, so the readback is this pass's.
-        vkCmdFillBuffer(cmd, this.faceMaskCounter.buffer, 0, 4, 0);
-        this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         try (var b = this.depthSetup.binder()) {
             b.sampler(0, VkFrameHost.vkView(rt.mcDepth), this.depthSampler, MinecraftVkHost.IMAGE_LAYOUT);
             if (ringed) {
