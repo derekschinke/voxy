@@ -83,10 +83,12 @@ public class ModelStore implements IModelStore {
         int X = (modelId&0xFF) * TS*3;
         int Y = ((modelId>>8)&0xFF) * TS*2;
         long cAddr = texture.address;
+        int format = this.textures.getPixelTransferFormat();
+        int type = this.textures.getPixelDataFormat();
         for (int lvl = 0; lvl < ModelFactory.LAYERS; lvl++) {
             org.lwjgl.opengl.ARBDirectStateAccess.nglTextureSubImage2D(this.textures.id, lvl, X >> lvl, Y >> lvl,
                     (TS*3) >> lvl, (TS*2) >> lvl,
-                    org.lwjgl.opengl.GL11.GL_RGBA, org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE, cAddr);
+                    format, type, cAddr);
             cAddr += (TS*TS*3*2*4)>>(lvl<<1);
         }
     }

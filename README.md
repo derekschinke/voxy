@@ -35,7 +35,7 @@ and Sodium 0.9.4. The build uses Iris 1.12.4. If you install Iris,
    of Fabric API and Sodium in your instance’s `mods` folder. Add Iris if you
    want to use shader packs.
 3. **Install Voxy** by copying the JAR from `build/libs/` into the same folder.
-   Its name starts with `voxy-0.2.20-beta`. Keep only one copy of Voxy in `mods`.
+   Its name starts with `voxy-0.2.21-beta`. Keep only one copy of Voxy in `mods`.
 
 ## Configure distant terrain
 

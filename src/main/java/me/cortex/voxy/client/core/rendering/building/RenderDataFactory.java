@@ -2776,6 +2776,11 @@ public class RenderDataFactory {
         int keptQuadCount = 0;
         for (int buffer = 0; buffer < 8; buffer++) {
             if (this.quadCounters[buffer] > SharedIndexBuffer.MAX_QUADS_PER_DRAW) {
+                if (VERIFY_MESHING) {
+                    throw new IllegalStateException("Section " + WorldEngine.pprintPos(sectionKey) + " has "
+                            + this.quadCounters[buffer] + " quads in bucket " + buffer
+                            + ", exceeding the draw limit of " + SharedIndexBuffer.MAX_QUADS_PER_DRAW);
+                }
                 if (LOGGED_QUADS_PAST_DRAW_LIMIT.compareAndSet(false, true)) {
                     Logger.warn("Section " + WorldEngine.pprintPos(sectionKey) + " has " + this.quadCounters[buffer]
                             + " quads in quad bucket " + buffer + ", more than the " + SharedIndexBuffer.MAX_QUADS_PER_DRAW

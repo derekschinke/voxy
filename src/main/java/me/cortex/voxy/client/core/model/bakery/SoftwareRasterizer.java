@@ -302,7 +302,7 @@ public class SoftwareRasterizer {
             return;
         }
 
-        if (this.rasterUV&&!this.doTheBlending) {
+        if (this.rasterUV && !this.doTheBlending) {
             final int MSK = ((1<<16)-1);
             colour = ((int) (Math.clamp(u,0,1)*MSK))|(((int) (Math.clamp(v,0,1)*MSK))<<16);
         }
