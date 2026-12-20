@@ -1,121 +1,81 @@
-# Voxy
+# Voxy for Minecraft 26.4
 
-Voxy is an LoD rendering mod for minecraft.
+Voxy keeps terrain visible beyond Minecraft’s render distance. As you explore,
+it saves simplified versions of chunks at several levels of detail. You can
+still see a mountain after Minecraft unloads its chunks.
 
-Voxy dessine le terrain lointain en niveaux de détail (LoD). Il remplace les chunks
-absents au-delà de la distance de rendu par une grille LoD.
+This unofficial fork of [MCRcortex’s Voxy](https://github.com/MCRcortex/voxy)
+combines OpenGL and Vulkan in one Fabric mod for Minecraft 26.4. It includes
+optional Iris shader support and native libraries for Apple silicon.
 
-## Le portage
+## What this fork changes
 
-Ce dépôt est un fork de Killian (PandaRouxGK). La branche de travail est `port/26.4`.
-Elle porte Voxy de Minecraft 26.3 vers Minecraft 26.4 sur Fabric, avec le backend
-Vulkan de RenderPearl. Rien n'est fusionné dans la branche par défaut (`dev`).
+- **Graphics settings** in Minecraft determine which renderer Voxy uses.
+  On Vulkan, Voxy shares Minecraft’s graphics device. On Macs running
+  OpenGL 4.1, Voxy builds terrain meshes on the CPU.
+- **Distant terrain** retains more detail near the edge of loaded chunks. The
+  renderers adjust foliage, water and lighting to make the transition less
+  visible as you move.
+- **Iris shaders** can apply a compatible pack’s lighting and shadows to distant
+  terrain. Voxy also builds shadows from terrain it has saved, so a ridge beyond
+  Minecraft’s render distance can shade a distant valley.
+- **Nether and End fog** have separate distance controls. Each accepts 1 to 128
+  chunks or **Vanilla** to follow Minecraft’s settings.
 
-## L'amont
+## Build and install
 
-- Mod d'origine : Voxy, par MCRcortex (https://modrinth.com/mod/voxy), licence
-  « Copyright 2025 MCRcortex, all rights reserved » (voir `LICENSE.md`).
-- Base du fork : `PandaRouxGK/vulxy`, lui-même fork de `Flomaster7/vulxy`, branche
-  `vulkan-support`.
-- Code Vulkan repris de `vistaero/Voxyrium` : le cœur `me.cortex.voxy.client.core.vk`,
-  le backend graphique, le model bakery, les buffers et les shaders Vulkan.
-- Ajouté par ce port : `VulkanDevicePatcher`, `MixinVulkanBackend`, le rendu dynamique,
-  le ring de descripteurs, l'adaptation 26.4 et le repli quand le device ne peut pas
-  être étendu.
+Use Java Development Kit (JDK) 25. The [build configuration](gradle.properties)
+targets Minecraft 26.4 with Fabric Loader 0.20.1, Fabric API 0.169.3+26.4
+and Sodium 0.9.4. The build uses Iris 1.12.4. If you install Iris,
+[Voxy requires version 1.12.3 or later](src/main/resources/fabric.mod.json).
 
-## Versions du parc
+1. **Build the mod** from the root of this repository with `./gradlew build`
+   on macOS or Linux, or `.\gradlew.bat build` in Windows PowerShell.
+2. **Set up Minecraft** with Fabric Loader. Put the Minecraft 26.4 versions
+   of Fabric API and Sodium in your instance’s `mods` folder. Add Iris if you
+   want to use shader packs.
+3. **Install Voxy** by copying the JAR from `build/libs/` into the same folder.
+   Its name starts with `voxy-0.2.20-beta`. Keep only one copy of Voxy in `mods`.
 
-Minecraft 26.4, Fabric Loader 0.20.1, Fabric API 0.169.3+26.4, Sodium
-mc26.4-0.9.4-fabric, Java 25, backend Vulkan, GPU Intel Arc A750 (Mesa 26.2.4).
-Ce dépôt déclare Loom 1.20.1 dans `gradle.properties`, et non 1.19.7.
+## Configure distant terrain
 
-## Build
+In **Options > Video Settings > General > Graphics API**, choose **Prefer Vulkan**
+or **Prefer OpenGL**. Select **Apply** and restart Minecraft.
 
-```sh
-export JAVA_HOME=../../tools/jdk-25
-./gradlew build
-```
+Under **Voxy > Rendering**, set **Render distance** higher than Minecraft’s
+render distance. In a new world, explore first so Voxy has terrain to draw.
 
-Le jar sort dans `build/libs/voxy-0.2.20-beta-<sha>.jar`.
+To change **Nether fog distance** or **End fog distance**,
+select **Fog only** or **Fog and fade**. Choose **Vanilla** on either slider to
+restore the game’s fog distance for that dimension.
 
-## Ancien jar du portage initial
+The [Iris integration](docs/VULKAN_PORT.md#iris-on-vulkan-and-mac-opengl-41)
+targets Complementary Unbound and Complementary Reimagined r5.10.1 on Vulkan
+and Mac OpenGL 4.1. Other packs are unverified. If a pack lacks compatible
+Voxy shaders, Voxy uses its own lighting. Voxy reads the pack’s shadow maps
+and draws shadows from distant terrain separately.
 
-- Fichier : `build/libs/voxy-0.2.20-beta-840da57.jar`
-- Taille : 12 869 150 octets
-- SHA-256 : `e526f1d65fac7f1cb0fbadd101d0e61d1fc7acb51cf6f5b25665e19016b960c0`
+## Credits
 
-Pour utiliser Iris, compilez la version actuelle du projet.
+[MCRcortex and the Voxy contributors](https://github.com/MCRcortex/voxy)
+created the original mod. This fork combines work from two lines of Vulkan
+development with the OpenGL renderer.
 
-## Changements du port
+- **[Flomaster7/vulxy](https://github.com/Flomaster7/vulxy)** added
+  [Vulkan drawing inside Minecraft’s render passes](https://github.com/derekschinke/voxy/commit/1f36834294515ff1bcaa23da9ed5096b169aaacf)
+  and shader compilation for Vulkan.
+- **[cochcoder’s Vulkan and Mac port](https://github.com/MCRcortex/voxy/pull/614)**
+  provided the starting point for [vistaero/Voxyrium](https://github.com/vistaero/Voxyrium).
+  Voxyrium contributed the Vulkan renderer, model processing, buffers and shaders.
+- **[PandaRouxGK/vulxy](https://github.com/PandaRouxGK/vulxy)** built on
+  Flomaster7’s fork, integrated Voxyrium’s renderer and ported it to Minecraft
+  26.4. That [Vulkan port](docs/VULKAN_PORT.md#provenance--license) forms the
+  base of this branch.
+- **[Derek Schinke](https://github.com/derekschinke/voxy/commit/f8a33ac323e4dcdf35e90ed5212ae08ab6127c22)**
+  combined the OpenGL and Vulkan ports, added the Mac OpenGL 4.1 renderer
+  and adapted Iris lighting, shadows and fog for both renderers.
 
-- `840da57f` — emprunte le gestionnaire d'état OpenGL du backend OpenGL de Minecraft.
-- `7a03132c` — Voxy garde lui-même le ring de profondeur des faces (masquage des
-  faces cachées de la planète cube).
-- `e33835c5` — journalise le câblage du masque de faces dans la passe de setup.
-- `61e0ec10` — note le résultat de l'eau et expose le masquage des faces de planète.
-- `cc06b259` — agrandit les quads d'eau de deux cellules pour fermer la nappe.
-- `63203161` — ajoute le script de mesure de l'eau, reproductible.
-- `9a70e0e8` — `voxy.debugWaterOnly` peint les quads d'eau.
+## License
 
-## Tests en jeu
-
-Tout est mesuré sur Minecraft 26.4, Vulkan, Intel Arc A750, avec la ligne
-`Voxy VK stats` ou une capture. Détail complet dans `docs/VULKAN_PORT.md`.
-
-- Démarrage : le client annonce `Using graphics backend Vulkan`, Voxy adopte le
-  `VkDevice` de Minecraft, le terrain LoD est dessiné sans erreur.
-- Redimensionnement : 320x240, 1920x1080, 1280x720, 854x480. Chaque capture a la
-  taille demandée et `vramUsedMb` reste à 3439 Mo sur les quatre essais.
-- Vol long : 4500 blocs parcourus. fps 59,6 au départ, 30,0 en vol (plafond 30 Hz
-  mesuré à 150 images en 5 s), 51,8 fps après une reconnexion. La VRAM monte de
-  73 Mo puis revient à 3439 Mo.
-- Aller-retour de monde, deux fois : un seul cœur Vulkan à la fois, aucune exception.
-- Soak de 3,5 min : 15 lignes d'erreur, toutes Realms et authentification hors ligne.
-  Zéro ligne Voxy, zéro erreur de validation.
-- Repli `-Dvoxy.patchVulkanDevice=false` : pas de LoD, un avertissement clair, monde
-  jouable.
-- Eau, aux mêmes caméras, comptée par `tools/voxywater.py` : 0,25 cellule → 109 pixels
-  sombres à hauteur d'œil et 80 du dessus ; 0,5 → 86 et 5 ; 1,0 → 41 et 2 ;
-  2,0 cellules (la valeur livrée) → 2 et 0.
-- Masque de faces : 0 fragment rejeté à l'indice de face 0. Branche forcée :
-  308 410 à 409 920 fragments rejetés par passe, moyenne 335 557 sur 179 passes ;
-  22 655 pixels sur 248 000 changent à hauteur d'œil.
-
-Non vérifié : un vrai redimensionnement par le compositeur (seulement `/voxyresize`),
-le rendu LoD au-delà d'une distance de rendu de 5, et la
-machine du rapport d'eau (Arc B580 sous Windows).
-
-## Iris sous Vulkan
-
-Iris est facultatif. Pour Minecraft 26.4, utilisez [Iris 1.12.3 pour Fabric](https://modrinth.com/mod/iris/version/1.12.3%2B26.4-fabric)
-ou une version ultérieure compatible. Dans Complementary, désactivez **Border Fog**
-pour réduire la bande de brouillard à la limite du terrain proche.
-
-Voxy dessine le terrain distant avec ses propres shaders après la dernière passe d’Iris.
-Le brouillard de Voxy reprend la couleur du ciel du pack. L’éclairage et les ombres
-du pack ne s’appliquent pas au terrain distant. Consultez les
-[notes sur le rendu avec Iris](docs/VULKAN_PORT.md#optional-iris-support-on-vulkan).
-
-## Ce qui reste ouvert
-
-- L'eau : deux quads se recouvrent sur la bande élargie, donc l'eau est mélangée deux
-  fois et la nappe lointaine lit 4/255 plus sombre en rouge. Le vrai correctif est
-  d'émettre les cellules manquantes dans le mesher. Non fait.
-- 2 pixels sombres restent à hauteur d'œil et 0 du dessus ; ils sont sur le terrain,
-  pas sur la nappe.
-- F3 : aucune entrée Voxy dans l'écran de débogage. La ligne de log est le seul relevé.
-- Chunky : aucun hook de pré-génération.
-- Budget mémoire : `vramUsedMb` demande `VK_EXT_memory_budget`.
-
-## Rappel
-
-Rien n'est fusionné dans la branche par défaut. Ce fork vit sur `port/26.4`, et le
-README décrit cet état, pas une version publiée.
-
-## Flat water pass (unfinished)
-
-The flat ocean pass (`me.cortex.voxy.client.core.rendering.building.FlatWaterQuads`, shaders in
-`assets/voxy/shaders/flatwater/`) records four flat quads per cooked water section and draws them into
-`viewport.colourSSAO`. It is **off by default** (`-Dvoxy.flatWaterPass=true` to enable) and it is
-**unfinished**: with 1 304 instances, a cloned pipeline, no depth or stencil test and an unconditional
-fragment, it still paints no pixel. Do not rely on it.
+Copyright 2025 MCRcortex. All rights reserved. Do not redistribute.
+See [LICENSE.md](LICENSE.md) for the full terms.
