@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core;
 
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
+import me.cortex.voxy.client.mixin.iris.IrisRenderingPipelineAccessor;
 import net.irisshaders.iris.gl.sampler.GlSampler;
 import net.irisshaders.iris.gl.texture.TextureAccess;
 import net.irisshaders.iris.pipeline.CustomTextureManager;
@@ -41,6 +42,18 @@ record Gl41PackTextures(Texture noise, Texture water, Texture depth0, Texture de
 
     boolean hasShadows() {
         return depth0 != null && depth1 != null && shadowColor != null && shadowColor.id() != 0;
+    }
+
+    // Complementary reads the End's light level from colortex5 for water reflections.
+    // Resolve the current view at draw time because Iris can swap or recreate it.
+    static Texture gaux2(IrisRenderingPipeline pipeline) {
+        var target = ((IrisRenderingPipelineAccessor) pipeline).getRenderTargets().get(5);
+        if (target == null) return null;
+        var flipped = pipeline.isBeforeTranslucent ? pipeline.getFlippedAfterPrepare() : pipeline.getFlippedAfterTranslucent();
+        boolean alternate = flipped.contains(5);
+        if (!(target.getTextureView(alternate, false) instanceof GlTextureView view) || view.isClosed()) return null;
+        var sampler = alternate ? target.getAltSampler() : target.getMainSampler();
+        return new Texture(view.glId(), sampler.getId());
     }
 
     private static Field field(String name) throws NoSuchFieldException {

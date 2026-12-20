@@ -40,6 +40,7 @@ final class Gl41PackShader {
             flat in int vxMaterial;
             uniform vec2 distanceRange;
             uniform sampler2D noisetex;
+            uniform sampler2D gaux2;
             uniform sampler2D gaux4;
             uniform sampler2D vxDepthTexOpaque;
             uniform sampler2D colortex19;

@@ -24,7 +24,7 @@ final class Gl41PackLighting implements AutoCloseable {
     private static final int FIRST_UNIT = 2;
     private static final String[] SAMPLERS = {
             "noisetex", "vxShadow0", "vxShadow1", "vxShadowColor", "vxTerrainDepth",
-            "vxDepthTexOpaque", "gaux4", "colortex19"
+            "vxDepthTexOpaque", "gaux4", "colortex19", "gaux2"
     };
     private final int[] oldTextures = new int[SAMPLERS.length];
     private final int[] oldSamplers = new int[SAMPLERS.length];
@@ -234,6 +234,11 @@ final class Gl41PackLighting implements AutoCloseable {
     /** Returns zero if the renderer should use its own program for this pass. */
     int bind(boolean translucent, int opaqueColor, int opaqueDepth) {
         if (!enabled || (translucent && (water == 0 || opaqueColor == 0 || opaqueDepth == 0))) return 0;
+        Gl41PackTextures.Texture gaux2 = null;
+        if (translucent && glGetUniformLocation(water, "gaux2") >= 0) {
+            gaux2 = Gl41PackTextures.gaux2((IrisRenderingPipeline) pipeline);
+            if (gaux2 == null) return 0;
+        }
         int program = translucent ? water : opaque;
         oldProgram = glGetInteger(GL_CURRENT_PROGRAM);
         oldBuffer = glGetInteger(GL_UNIFORM_BUFFER_BINDING);
@@ -261,6 +266,7 @@ final class Gl41PackLighting implements AutoCloseable {
                 bindTexture(new Gl41PackTextures.Texture(opaqueDepth, 0));
                 bindTexture(textures.water());
                 bindTexture(new Gl41PackTextures.Texture(opaqueColor, 0));
+                if (gaux2 != null) bindTexture(gaux2);
             }
             return program;
         } catch (RuntimeException failure) {
