@@ -18,6 +18,10 @@ layout(binding = SCENE_UNIFORM_BINDING, std140) uniform SceneUniform {
     uint frameId;
     uint requestQueueSize;
     float renderDistance;
+#ifdef VOXY_VULKAN
+    float detailRadiusSquared;
+    float minBlockArea;
+#endif
 };
 
 #import <voxy:lod/hierarchical/queue.glsl>
@@ -137,8 +141,18 @@ void traverse(in UnpackedNode node) {
     } else {
         //It is visible, TODO: maybe do a more detailed hiz test? (or make it so that )
 
-        //Only decend if not a root node
-        if (node.lodLevel!=0 && shouldDecend()) {
+        bool refine = shouldDecend();
+#ifdef VOXY_VULKAN
+        // A 64-block node still combines each 2x2x2 group of leaves into one cube.
+        // Only refine near the camera while a block spans at least half a pixel.
+        if (!refine && node.lodLevel != 0u) {
+            vec3 nearest = closestPointToCamera(node);
+            float width = float(32u << node.lodLevel);
+            refine = dot(nearest, nearest) < detailRadiusSquared
+                     && _screenSize >= minBlockArea * width * width;
+        }
+#endif
+        if (node.lodLevel!=0 && refine) {
             if (hasChildren(node)) {
                 //printf("A");
                 enqueueChildren(node);

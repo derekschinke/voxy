@@ -16,9 +16,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -35,12 +33,18 @@ import java.util.Optional;
  * <p>The atlas rectangle of the sprite comes from its UV mapping, so the frame
  * can be written straight into Voxy's CPU copy of the atlas before the model is
  * baked again.
+ *
+ * <p>An animation belongs to the atlas it was loaded for: its atlas rectangle and
+ * its uploaded frame are only right for that atlas copy. ModelFactory keeps one per
+ * sprite and starts afresh with every new factory, which a resource reload (F3+T or a
+ * pack change) creates.
  */
 public final class FluidAnimation {
-    private static final Map<Identifier, Optional<FluidAnimation>> CACHE = new HashMap<>();
-
     private final Identifier sprite;
-    private final NativeImage sheet;
+    //The whole sprite sheet in the byte order of the atlas copy: one int per texel,
+    //ABGR, red in the low byte (see writeFrame).
+    private final int[] sheetABGR;
+    private final int sheetWidth;
     private final int frameWidth;
     private final int frameHeight;
     private final int columns;
@@ -56,13 +60,14 @@ public final class FluidAnimation {
 
     private int uploadedFrame = -1;
 
-    private FluidAnimation(Identifier sprite, NativeImage sheet, int frameWidth, int frameHeight,
+    private FluidAnimation(Identifier sprite, int[] sheetABGR, int sheetWidth, int frameWidth, int frameHeight,
                            int[] frames, int[] times, int atlasX, int atlasY, int atlasWidth, int atlasHeight) {
         this.sprite = sprite;
-        this.sheet = sheet;
+        this.sheetABGR = sheetABGR;
+        this.sheetWidth = sheetWidth;
         this.frameWidth = frameWidth;
         this.frameHeight = frameHeight;
-        this.columns = sheet.getWidth() / frameWidth;
+        this.columns = sheetWidth / frameWidth;
         this.frames = frames;
         this.times = times;
         this.atlasX = atlasX;
@@ -75,21 +80,11 @@ public final class FluidAnimation {
     }
 
     /**
-     * The animation of this sprite, or null when it is a single static frame.
-     * {@code atlasWidth}/{@code atlasHeight} are the texel size of the block atlas
-     * this sprite is stitched into.
+     * Reads the animation of this sprite from its own files, or returns null when it
+     * is a single static frame or cannot be read. {@code atlasWidth}/{@code atlasHeight}
+     * are the texel size of the block atlas this sprite is stitched into.
      */
-    public static @Nullable FluidAnimation of(TextureAtlasSprite sprite, int atlasWidth, int atlasHeight) {
-        Identifier id = sprite.contents().name();
-        Optional<FluidAnimation> cached = CACHE.get(id);
-        if (cached == null) {
-            cached = Optional.ofNullable(load(sprite, atlasWidth, atlasHeight));
-            CACHE.put(id, cached);
-        }
-        return cached.orElse(null);
-    }
-
-    private static @Nullable FluidAnimation load(TextureAtlasSprite sprite, int atlasWidth, int atlasHeight) {
+    public static @Nullable FluidAnimation load(TextureAtlasSprite sprite, int atlasWidth, int atlasHeight) {
         Identifier id = sprite.contents().name();
         Identifier file = Identifier.fromNamespaceAndPath(id.getNamespace(), "textures/" + id.getPath() + ".png");
         Identifier meta = Identifier.fromNamespaceAndPath(id.getNamespace(), "textures/" + id.getPath() + ".png.mcmeta");
@@ -100,8 +95,8 @@ public final class FluidAnimation {
 
             int[] frames;
             int[] times;
-            try (var in = resource.get().open()) {
-                NativeImage image = NativeImage.read(in);
+            try (var in = resource.get().open();
+                 NativeImage image = NativeImage.read(in)) {
                 Optional<AnimationMetadataSection> animation = readMetadata(resources, meta);
                 if (animation.isEmpty()) {
                     Logger.warn("Animated texture " + id + " has no animation metadata, the LOD copy stays on one frame");
@@ -144,7 +139,11 @@ public final class FluidAnimation {
                     Logger.warn("Animated texture " + id + " lies outside the block atlas, the LOD copy stays on one frame");
                     return null;
                 }
-                return new FluidAnimation(id, image, frameWidth, frameHeight, frames, times, x, y, atlasWidth, atlasHeight);
+                //getPixel would give ARGB (red in bits 16-23). The atlas copy holds ABGR, and the
+                //swap drew the orange lava_still sprite blue at LOD range; water_still is grey,
+                //so the swap did not show there.
+                return new FluidAnimation(id, image.getPixelsABGR(), image.getWidth(), frameWidth, frameHeight,
+                        frames, times, x, y, atlasWidth, atlasHeight);
             }
         } catch (Exception e) {
             Logger.warn("Could not read the animation of " + id + ", the LOD copy stays on one frame", e);
@@ -189,7 +188,7 @@ public final class FluidAnimation {
         this.uploadedFrame = frame;
     }
 
-    /** Copies one frame of the sheet into a CPU copy of the block atlas. */
+    /** Copies one frame of the sheet into a CPU copy of the block atlas, which holds ABGR ints. */
     public void writeFrame(int frame, int[] atlas) {
         if (atlas.length != this.atlasWidth * this.atlasHeight) {
             throw new IllegalArgumentException("Atlas is " + atlas.length + " texels, expected " + this.atlasWidth * this.atlasHeight);
@@ -198,11 +197,10 @@ public final class FluidAnimation {
         int fy = (frame / this.columns) * this.frameHeight;
         for (int y = 0; y < this.frameHeight; y++) {
             int dst = (this.atlasY + y) * this.atlasWidth + this.atlasX;
-            for (int x = 0; x < this.frameWidth; x++) {
-                //NativeImage packs ARGB (A in the high byte); the atlas reader uses
-                //the same layout, so the texel can be copied as it is.
-                atlas[dst + x] = this.sheet.getPixel(fx + x, fy + y);
-            }
+            int src = (fy + y) * this.sheetWidth + fx;
+            //The atlas copy is read from RGBA8 bytes as little-endian ints (VkAtlasTextureReader),
+            //so each int is ABGR, as the sheet was stored in load().
+            System.arraycopy(this.sheetABGR, src, atlas, dst, this.frameWidth);
         }
     }
 }

@@ -1,6 +1,8 @@
 package me.cortex.voxy.client.core.util;
 
+import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
+import me.cortex.voxy.client.core.backend.VoxyGraphicsBackend;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
@@ -8,7 +10,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.gl.IrisRenderSystem;
-import net.irisshaders.iris.shadows.ShadowRenderer;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 
 import java.io.IOException;
 
@@ -24,22 +26,37 @@ public class IrisUtil {
     public static CapturedViewportParameters CAPTURED_VIEWPORT_PARAMETERS;
 
     public static final boolean IRIS_INSTALLED = FabricLoader.getInstance().isModLoaded("iris");
-    public static final boolean SHADER_SUPPORT = true;//System.getProperty("voxy.enableExperimentalIrisPipeline", "false").equalsIgnoreCase("true");
 
+    public static boolean usesPackFragments() {
+        return IRIS_INSTALLED && (VoxyClient.usesGl41() || VoxyGraphicsBackend.usesNativeVulkanRenderer());
+    }
 
-    private static boolean irisShadowActive0() {
-        return ShadowRenderer.ACTIVE;
+    public static boolean supportsOpenGlShaders() {
+        return IRIS_INSTALLED && VoxyGraphicsBackend.usesNativeOpenGlRenderer() && !VoxyClient.usesGl41();
+    }
+
+    public static float ambientOcclusionLevel() {
+        return supportsOpenGlShaders() ? WorldRenderingSettings.INSTANCE.getAmbientOcclusionLevel() : 1.0f;
+    }
+
+    public static boolean useSeparateAmbientOcclusion() {
+        return supportsOpenGlShaders() && WorldRenderingSettings.INSTANCE.shouldUseSeparateAo();
+    }
+
+    /** A selected pack can fall back to vanilla rendering if it fails to load. */
+    public static boolean irisPipelineActive() {
+        return IRIS_INSTALLED && IrisApi.getInstance().isShaderPackInUse();
     }
 
     public static boolean irisShadowActive() {
-        return IRIS_INSTALLED && irisShadowActive0();
+        return IRIS_INSTALLED && IrisApi.getInstance().isRenderingShadowPass();
     }
 
     public static void clearIrisSamplers() {
-        if (IRIS_INSTALLED) clearIrisSamplers0();
+        if (supportsOpenGlShaders()) clearIrisSamplers0();
     }
     public static void reload() {
-        if (IRIS_INSTALLED) reload0();
+        if (supportsOpenGlShaders()) reload0();
     }
 
     private static void reload0() {
@@ -72,7 +89,7 @@ public class IrisUtil {
         return IRIS_INSTALLED && irisShadersEnabledInConfig0();
     }
     public static void disableIrisShaders() {
-        if(IRIS_INSTALLED) disableIrisShaders0();
+        if (supportsOpenGlShaders()) disableIrisShaders0();
     }
     private static void disableIrisShaders0() {
         IrisApi.getInstance().getConfig().setShadersEnabledAndApply(false);//Disable shaders

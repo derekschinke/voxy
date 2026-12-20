@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.storage.RegionFileVersion;
+import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.lwjgl.system.MemoryUtil;
@@ -467,16 +468,9 @@ public class WorldImporter implements IDataImporter {
             chunk = upChunk.get();
         }
 
-
-        if (!chunk.contains("Status")) {
-            //Its not real so decrement the chunk
-            this.totalChunks.decrementAndGet();
-            return;
-        }
-
-        //Dont process non full chunk sections
-        var status = ChunkStatus.byName(chunk.getStringOr("Status", null));
-        if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY) {//We also import empty since they are from data upgrade
+        // Upgraded chunks can be marked EMPTY. A missing or invalid status is different.
+        var status = chunk.read(SerializableChunkData.STATUS_TAG, ChunkStatus.CODEC).orElse(null);
+        if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY) {
             this.totalChunks.decrementAndGet();
             return;
         }

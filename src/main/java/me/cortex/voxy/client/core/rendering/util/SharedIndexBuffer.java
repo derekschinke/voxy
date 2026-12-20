@@ -5,8 +5,12 @@ import me.cortex.voxy.common.util.MemoryBuffer;
 import org.lwjgl.system.MemoryUtil;
 
 
-//Has a base index buffer of 16380 quads, and also a 1 cube byte index buffer at the end
+//Has a base index buffer of MAX_QUADS_PER_DRAW quads, and also a 1 cube byte index buffer at the end
 public class SharedIndexBuffer {
+    //The quad index pattern covers this many quads, so one indexed draw holds no more. VkTerrainRenderer uploads the same
+    // pattern, and RenderDataFactory caps each quad bucket at this count. It stays a compile-time constant: the compiler
+    // copies the value into the classes that read it, so reading it never loads this GL class
+    public static final int MAX_QUADS_PER_DRAW = 16380;
     public static final int CUBE_INDEX_OFFSET = (1<<16)*6*2;
     //Lazy: creating these does GL work, and this class must never touch the GPU
     // before a context exists (nor load at all when MC is on Vulkan).
@@ -28,7 +32,7 @@ public class SharedIndexBuffer {
 
     public SharedIndexBuffer() {
         this.indexBuffer = new GlBuffer((1<<16)*6*2 + 6*2*3);
-        var quadIndexBuff = generateQuadIndicesShort(16380);
+        var quadIndexBuff = generateQuadIndicesShort(MAX_QUADS_PER_DRAW);
         var cubeBuff = generateCubeIndexBuffer();
 
         long ptr = AbstractUploadStream.INSTANCE().upload(this.indexBuffer, 0, this.indexBuffer.size());

@@ -23,6 +23,11 @@ import java.util.function.Function;
 public class VoxyClient implements ClientModInitializer {
     private static final HashSet<String> FREX = new HashSet<>();
     private static FileLock EXCLUSIVE_LOCK;
+    private static boolean useGl41;
+
+    public static boolean usesGl41() {
+        return useGl41;
+    }
     /** Logs the git commit baked into the jar, so a log names the build it ran. */
     private static void logBuild() {
         String sha = null;
@@ -42,6 +47,7 @@ public class VoxyClient implements ClientModInitializer {
     public static void initVoxyClient(GpuDevice device) {
         logBuild();
         VoxyGraphicsBackend.initialize(device);
+        useGl41 = false;
 
         if (VoxyGraphicsBackend.current() == VoxyGraphicsBackend.VULKAN) {
             //Minecraft has already created its Vulkan device at this point, so the host adapter is
@@ -79,7 +85,17 @@ public class VoxyClient implements ClientModInitializer {
             return;
         }
 
-        VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, true);
+        // The compute probe itself uses OpenGL 4.3 entry points. Select the CPU renderer first.
+        var gl = org.lwjgl.opengl.GL.getCapabilities();
+        if (gl.OpenGL41 && (!gl.OpenGL43 || Boolean.getBoolean("voxy.gl41"))) {
+            if (Boolean.getBoolean("voxy.exclusiveLock") && !acquireExclusiveLock()) return;
+            useGl41 = true;
+            VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, true);
+            VoxyCommon.setInstanceFactory(VoxyClientInstance::new);
+            Logger.info("Voxy initialised on OpenGL 4.1 with CPU terrain meshing");
+            return;
+        }
+
         Capabilities.init();//Ensure clinit is called
 
         if (Capabilities.INSTANCE.hasBrokenDepthSampler) {
@@ -87,8 +103,9 @@ public class VoxyClient implements ClientModInitializer {
         }
 
         boolean systemSupported = Capabilities.INSTANCE.compute && Capabilities.INSTANCE.indirectParameters && !Capabilities.INSTANCE.hasBrokenDepthSampler;
-        if (!systemSupported) {
-             Logger.error("Voxy is unsupported on your system.");
+        if (!Capabilities.INSTANCE.compute || !Capabilities.INSTANCE.indirectParameters) {
+            Logger.warn("Voxy disabled on OpenGL. The driver must support compute shaders and indirect draw counts. "
+                    + "Try Minecraft's Vulkan backend.");
         }
 
         if (systemSupported && System.getProperty("voxy.exclusiveLock", "false").equalsIgnoreCase("true")) {
@@ -108,6 +125,7 @@ public class VoxyClient implements ClientModInitializer {
 
         }
 
+        VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, systemSupported);
         if (systemSupported) {
 
             SharedIndexBuffer.INSTANCE().id();

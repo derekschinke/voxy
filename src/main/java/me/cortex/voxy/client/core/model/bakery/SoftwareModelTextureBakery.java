@@ -3,6 +3,7 @@ package me.cortex.voxy.client.core.model.bakery;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.GpuFormat;
 import me.cortex.voxy.client.core.model.FluidAnimation;
+import me.cortex.voxy.client.core.model.MipGen;
 import me.cortex.voxy.client.core.model.ModelFactory;
 import me.cortex.voxy.common.util.UnsafeUtil;
 import net.minecraft.client.Minecraft;
@@ -32,6 +33,7 @@ import org.joml.Vector3f;
 import org.lwjgl.system.MemoryUtil;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 
@@ -49,12 +51,23 @@ public class SoftwareModelTextureBakery {
     private int atlasWidth;
     private int atlasHeight;
 
+    //The block atlas at mip levels 1 and up: index 0 holds mip level 1
+    private int[][] atlasMipLevels = new int[0][];
+    private int[] atlasMipWidths = new int[0];
+    private int[] atlasMipHeights = new int[0];
+    //Per face, the colour that each pixel of the face shows at mip levels 1 and up, see rasterSpriteMipColours. Null for
+    // a face that has none
+    private final int[][] spriteMipColours = new int[6][];
+    //Vanilla's mip rules for the cutout sprites of the last renderToOutput call (see MipGen.AlphaTestedFaces)
+    private float alphaCoverageCutoff = MipGen.ALPHA_CUTOFF;
+    private float alphaCutoffBias;
+
     private final FluidRenderer fr;
     public SoftwareModelTextureBakery() {
         this.fr = new FluidRenderer(Minecraft.getInstance().getModelManager().getFluidStateModelSet());
     }
 
-    public void setupTexture() {
+    public void setupTexture(boolean readWholeLeafMip) {
         var view = Minecraft.getInstance().getTextureManager()
                 .getTexture(Identifier.fromNamespaceAndPath("minecraft", "textures/atlas/blocks.png"))
                 .textureView();
@@ -72,14 +85,29 @@ public class SoftwareModelTextureBakery {
         //glGetTextureImage or VK vkCmdCopyImageToBuffer). This class is shared
         //and must stay GL-free so it can load when MC is on Vulkan -- the
         //readback lives behind the IAtlasTextureReader seam.
-        var texture = IAtlasTextureReader.INSTANCE().read(tex, width, height);
+        var reader = IAtlasTextureReader.INSTANCE();
+        var texture = reader.read(tex, targetMipLevel, width, height);
         this.rasterizer.setSamplerTexture(texture, width, height);
         this.atlasTexels = texture;
         this.atlasWidth = width;
         this.atlasHeight = height;
+
+        // Vulkan stores the last leaf mip in the model because the atlas ends at 2x2.
+        int maxLevel = readWholeLeafMip ? ModelFactory.LAYERS : ModelFactory.LAYERS - 1;
+        int mipLevelCount = Math.max(0, Math.min(tex.getMipLevels() - 1, maxLevel));
+        this.atlasMipLevels = new int[mipLevelCount][];
+        this.atlasMipWidths = new int[mipLevelCount];
+        this.atlasMipHeights = new int[mipLevelCount];
+        for (int level = 1; level <= mipLevelCount; level++) {
+            int levelWidth = tex.getWidth(level);
+            int levelHeight = tex.getHeight(level);
+            this.atlasMipLevels[level-1] = reader.read(tex, level, levelWidth, levelHeight);
+            this.atlasMipWidths[level-1] = levelWidth;
+            this.atlasMipHeights[level-1] = levelHeight;
+        }
     }
 
-    /** The CPU copy of the block atlas, null before {@link #setupTexture()}. */
+    /** The CPU copy of the block atlas, null before {@link #setupTexture(boolean)}. */
     public int[] atlasTexels() {
         return this.atlasTexels;
     }
@@ -98,9 +126,15 @@ public class SoftwareModelTextureBakery {
         animation.writeFrame(frame, this.atlasTexels);
     }
 
-    private void bakeBlockModel(BlockState state) {
+    //Returns whether a part of the model uses ambient occlusion
+    private boolean bakeBlockModel(BlockState state) {
+        return this.bakeBlockModel(state, null);
+    }
+
+    //Quads with leftOutCullface as their cullface are not baked
+    private boolean bakeBlockModel(BlockState state, @Nullable Direction leftOutCullface) {
         if (state.getRenderShape() == RenderShape.INVISIBLE) {
-            return;//Dont bake if invisible
+            return false;//Dont bake if invisible
         }
         var model = Minecraft.getInstance()
                 .getModelManager()
@@ -109,8 +143,13 @@ public class SoftwareModelTextureBakery {
 
         List<BlockStateModelPart> out = new ArrayList<>();
         model.collectParts(new SingleThreadedRandomSource(42L), out);
+        boolean usesAmbientOcclusion = false;
         for (var part : out) {
+            usesAmbientOcclusion |= part.useAmbientOcclusion();
             for (Direction direction : new Direction[]{Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, null}) {
+                if (direction != null && direction == leftOutCullface) {
+                    continue;
+                }
                 var quads = part.getQuads(direction);
                 for (var quad : quads) {
                     (quad.materialInfo().layer()==ChunkSectionLayer.TRANSLUCENT?this.translucentVC:this.opaqueVC)
@@ -118,6 +157,7 @@ public class SoftwareModelTextureBakery {
                 }
             }
         }
+        return usesAmbientOcclusion;
     }
 
 
@@ -247,14 +287,26 @@ public class SoftwareModelTextureBakery {
         boolean isAnyDarkend = false;
         boolean anyTranslucent = false;
         boolean anyDiscard = false;
+        boolean translucentLayerShows = false;
+        boolean usesAmbientOcclusion = false;
+        Arrays.fill(this.spriteMipColours, null);
+        this.alphaCoverageCutoff = MipGen.ALPHA_CUTOFF;
+        this.alphaCutoffBias = 0;
         if (isBlock) {
             this.opaqueVC.reset();
             this.translucentVC.reset();
-            this.bakeBlockModel(state);
+            usesAmbientOcclusion = this.bakeBlockModel(state);
             isAnyShaded |= this.opaqueVC.anyShaded|this.translucentVC.anyShaded;
             isAnyDarkend |= this.opaqueVC.anyDarkendTex|this.translucentVC.anyDarkendTex;
             anyTranslucent |= !this.translucentVC.isEmpty();
             anyDiscard |= this.opaqueVC.anyDiscard;
+            //Only the quads of the opaque consumer take the cutout test
+            this.alphaCoverageCutoff = this.opaqueVC.anyStrictCutoutTex?MipGen.STRICT_COVERAGE_CUTOFF:MipGen.ALPHA_CUTOFF;
+            this.alphaCutoffBias = this.opaqueVC.largestAlphaCutoffBias;
+            //Translucent layers blend into each other in the face texture, which the colours per mip level do not repeat
+            boolean bakeSpriteMipColours = !rasterAsUV && this.translucentVC.isEmpty() && this.atlasMipLevels.length != 0;
+            int mipCount = this.atlasMipLevels.length;
+            if (mipCount == ModelFactory.LAYERS && !state.is(BlockTags.LEAVES)) mipCount--;
             if (!(this.opaqueVC.isEmpty()&&this.translucentVC.isEmpty())) {//only render if there... is shit to render
                 for (int i = 0; i < VIEWS.length; i++) {
                     this.rasterizer.setFaceCull(i==1||i==2||i==4);
@@ -263,8 +315,11 @@ public class SoftwareModelTextureBakery {
                     this.rasterizer.setBlending(false);
                     this.rasterizer.raster(VIEWS[i], this.opaqueVC);
                     this.rasterizer.setBlending(!rasterAsUV);
-                    this.rasterizer.rasterTranslucentLayers(VIEWS[i], this.translucentVC);
+                    translucentLayerShows |= this.rasterizer.rasterTranslucentLayers(VIEWS[i], this.translucentVC) != 0;
                     UnsafeUtil.memcpy(this.rasterizer.getRawFramebuffer(), outputBuffer+(SINGLE_FACE_OUTPUT_SIZE*i));
+                    if (bakeSpriteMipColours) {
+                        this.spriteMipColours[i] = this.rasterSpriteMipColours(VIEWS[i], mipCount, !usesAmbientOcclusion && anyDiscard);
+                    }
                 }
             }
         } else {//Is fluid, slow path :(
@@ -293,8 +348,108 @@ public class SoftwareModelTextureBakery {
             }
         }
 
-        return (isAnyShaded?1:0)|(isAnyDarkend?2:0)|(anyTranslucent?4:0)|(anyDiscard?8:0);
+        return (isAnyShaded?1:0)|(isAnyDarkend?2:0)|(anyTranslucent?4:0)|(anyDiscard?8:0)
+                |(translucentLayerShows?TRANSLUCENT_LAYER_SHOWS:0)|(usesAmbientOcclusion?USES_AMBIENT_OCCLUSION:0);
     }
+
+    //A flag of renderToOutput: a part of the block's model uses ambient occlusion (the model's "ambientocclusion",
+    // true unless the model turns it off, as iron bars, panes, plants and rails do). The bit PKG-17 planned for it
+    public static final int USES_AMBIENT_OCCLUSION = 16;
+
+    //A flag of renderToOutput: some quad of Minecraft's translucent layer drew a pixel that no opaque quad of the model
+    // hides. Glass and glass panes set force_translucent, so their quads are in that layer though their texels are only
+    // fully opaque or fully transparent, and ModelFactory keeps such a model translucent as loaded chunks do.
+    public static final int TRANSLUCENT_LAYER_SHOWS = 32;
+
+    //Bakes one face of the model again without the quads whose cullface is that face, into the face's place in
+    // outputBuffer. See ModelFactory.processModelResult for why
+    public void renderFaceWithoutItsCullfaceQuads(BlockState state, int face, long outputBuffer) {
+        this.opaqueVC.reset();
+        this.translucentVC.reset();
+        this.bakeBlockModel(state, Direction.from3DDataValue(face));
+        this.rasterizer.setFaceCull(face==1||face==2||face==4);
+        this.rasterizer.clear();
+        this.rasterizer.setUVRaster(false);
+        this.rasterizer.setBlending(false);
+        this.rasterizer.raster(VIEWS[face], this.opaqueVC);
+        this.rasterizer.setBlending(true);
+        this.rasterizer.rasterTranslucentLayers(VIEWS[face], this.translucentVC);
+        UnsafeUtil.memcpy(this.rasterizer.getRawFramebuffer(), outputBuffer+(SINGLE_FACE_OUTPUT_SIZE*face));
+        //The colours per mip level belong to the face as renderToOutput baked it
+        this.spriteMipColours[face] = null;
+    }
+
+    //The alpha at which the share of an alpha tested face that passes is measured, for the last renderToOutput call
+    public float getAlphaCoverageCutoff() {
+        return this.alphaCoverageCutoff;
+    }
+
+    //The largest alpha_cutoff_bias of the cutout sprites of the last renderToOutput call
+    public float getAlphaCutoffBias() {
+        return this.alphaCutoffBias;
+    }
+
+    //Per face, the colours of the last renderToOutput call at mip levels 1 and up, or null for a face that has none.
+    // Each array holds 16x16 pixels per mip level, mip level 1 first. A pixel where no quad was drawn is 0
+    public int[][] getSpriteMipColours() {
+        return this.spriteMipColours;
+    }
+
+    //Vanilla makes the mip levels of each sprite on its own, so from far away a face shows the mean colour of each
+    // sprite it uses, even of the sprite parts that the model leaves out, and the quads mix only by the share of the
+    // screen they cover. Mipping the baked face as a whole instead mixes the quads in linear colour, which makes a face
+    // of a bright and a dark part, such as the chorus flower's top, much brighter from far away than in loaded chunks.
+    // So this records which sprite texel each pixel of the face shows at every mip level, for MipGen to mix.
+    //Atlas level L matches Voxy level L only where one sprite texel covers at most one face pixel. Where a quad packs
+    // more texels into a pixel, as resource packs above 16x do, the face returns null and keeps the mip of the whole
+    // face
+    private int[] rasterSpriteMipColours(Matrix4f view, int mipCount, boolean cutout) {
+        this.rasterizer.clear();
+        // Record UVs through cutout holes. The atlas at the sampled level decides
+        // how much of a plant remains visible, even where level zero is transparent.
+        this.rasterizer.setUVRaster(true, cutout && this.atlasMipLevels.length == ModelFactory.LAYERS);
+        this.rasterizer.setBlending(false);
+        this.rasterizer.raster(view, this.opaqueVC);
+        this.rasterizer.setUVRaster(false);
+        if (this.rasterizer.mostTexelsPerPixel() > MOST_TEXELS_PER_PIXEL_FOR_SPRITE_MIPS) {
+            return null;
+        }
+
+        long[] framebuffer = this.rasterizer.getRawFramebuffer();
+        int facePixels = framebuffer.length;
+        int[] colours = new int[mipCount * facePixels];
+        int wholeFaceTexel = -1;
+        for (int pixel = 0; pixel < facePixels; pixel++) {
+            if ((framebuffer[pixel]&SoftwareRasterizer.STENCIL_MASK) == 0) {
+                if (mipCount == ModelFactory.LAYERS) mipCount--;
+                continue;//No quad drawn here
+            }
+            int packedUv = (int) framebuffer[pixel];
+            float u = (packedUv&0xFFFF)/(float)0xFFFF;
+            float v = (packedUv>>>16)/(float)0xFFFF;
+            for (int level = 0; level < mipCount; level++) {
+                int width = this.atlasMipWidths[level];
+                int height = this.atlasMipHeights[level];
+                int pu = Math.clamp(Math.round(u*width-0.5f), 0, width-1);
+                int pv = Math.clamp(Math.round(v*height-0.5f), 0, height-1);
+                int texel = width * pv + pu;
+                if (level == ModelFactory.LAYERS - 1) {
+                    // Composite faces can sample two different sprites with the same colour.
+                    if (pixel == 0) wholeFaceTexel = texel;
+                    if (texel != wholeFaceTexel) {
+                        mipCount--;
+                        break;
+                    }
+                }
+                colours[level*facePixels + pixel] = this.atlasMipLevels[level][texel];
+            }
+        }
+        return colours.length == mipCount * facePixels ? colours : Arrays.copyOf(colours, mipCount * facePixels);
+    }
+
+    //One sprite texel per face pixel, as every 16x sprite on a full face has. The slack covers float rounding of the
+    // atlas UVs; the densest vanilla faces that reach the rule (beacon obsidian, about 1.03) stay above it
+    private static final float MOST_TEXELS_PER_PIXEL_FOR_SPRITE_MIPS = 1.001f;
 
 
 

@@ -174,11 +174,15 @@ public final class VkImage2D {
     }
 
     /** Simple sampler factory (nearest/clamped or nearest-mipmap for HiZ etc).
-     *  Cached by (mipmapNearest, linear) so the ~9 call sites across the renderer
-     *  share ~4 sampler handles instead of creating one each. */
-    private static final java.util.Map<Long, Long> SAMPLER_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+     *  Cached by (device, mipmapNearest, linear) so the ~9 call sites across the renderer
+     *  share ~4 sampler handles instead of creating one each. The handles live until
+     *  Minecraft closes the device (destroyCachedSamplers); callers never destroy them. */
+    private static final java.util.Map<SamplerKey, Long> SAMPLER_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record SamplerKey(long device, boolean mipmapNearest, boolean linear) {}
+
     public static long createSampler(VulkanContext ctx, boolean mipmapNearest, boolean linear) {
-        long key = ctx.device.address() ^ (mipmapNearest ? 1L : 0L) ^ (linear ? 2L : 0L);
+        var key = new SamplerKey(ctx.device.address(), mipmapNearest, linear);
         Long cached = SAMPLER_CACHE.get(key);
         if (cached != null) return cached;
         try (MemoryStack stack = stackPush()) {
@@ -195,6 +199,20 @@ public final class VkImage2D {
             long handle = pSampler.get(0);
             SAMPLER_CACHE.put(key, handle);
             return handle;
+        }
+    }
+
+    /**
+     * Destroys the shared samplers of {@code device}. Called only while Minecraft closes that
+     * device, after every frame that sampled with them has finished.
+     */
+    public static void destroyCachedSamplers(org.lwjgl.vulkan.VkDevice device) {
+        var entries = SAMPLER_CACHE.entrySet().iterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            if (entry.getKey().device() != device.address()) continue;
+            vkDestroySampler(device, entry.getValue(), null);
+            entries.remove();
         }
     }
 }

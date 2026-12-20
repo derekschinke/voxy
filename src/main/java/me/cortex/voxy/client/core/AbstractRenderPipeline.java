@@ -250,6 +250,10 @@ public abstract class AbstractRenderPipeline extends TrackedObject {
     public abstract void setupAndBindOpaque(Viewport<?> viewport);
     public abstract void setupAndBindTranslucent(Viewport<?> viewport);
 
+    public boolean drawsTranslucentDepthSeparately() {
+        return true;
+    }
+
 
     public void bindUniforms() {
         this.bindUniforms(-1);

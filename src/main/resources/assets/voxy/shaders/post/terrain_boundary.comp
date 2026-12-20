@@ -1,0 +1,108 @@
+#version 460 core
+#import <voxy:util/depthutils.glsl>
+
+// Each workgroup estimates the colors on both sides of one 48 pixel tile.
+// The stencil setup encoded nearby geometry as NEAR and uncovered sky as FAR.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding=0) uniform sampler2D depthTex;
+layout(binding=1, std140) uniform CompositeParams {
+    mat4 invProjMat;
+    mat4 projMat;
+    vec4 endParams;
+    vec4 fogColour;
+    vec4 fadeParams;
+    vec4 boundary;
+    mat4 invVanilla;
+    mat4 previousView;
+    vec2 history;
+    vec2 atmosphere;
+};
+#import <voxy:post/terrain_air.glsl>
+layout(binding=2) uniform sampler2D sceneTex;
+layout(binding=3) uniform sampler2D terrainTex;
+layout(binding=4) uniform sampler2D sceneDepth;
+layout(binding=5, std430) writeonly buffer TileColors { vec4 tiles[]; };
+shared vec4 nearby[64];
+shared vec4 distant[64];
+shared vec4 contrast[64];
+
+vec3 positionAt(mat4 inverseMatrix, vec2 uv, float depth) {
+    vec4 p = inverseMatrix * vec4(SCREEN2NDC(vec3(uv, depth)), 1.0);
+    return p.xyz / p.w;
+}
+
+// Estimate the same final color that the composite produces, including
+// environmental fog and the pack's sky at this pixel.
+vec3 compositeColor(vec4 terrain, vec3 scene, vec3 point) {
+    float distanceToCamera = length(point);
+    float fog = clamp(distanceToCamera * endParams.x + endParams.y, 0.0, endParams.z) * fogColour.a;
+    vec3 lit = mix(terrain.rgb / terrain.a, fogColour.rgb, fog);
+    return mix(scene, lit, terrain.a * terrainTransmission(point));
+}
+
+float detail(vec3 a, vec3 b) {
+    return min(0.15, abs(dot(a - b, vec3(0.2126, 0.7152, 0.0722))));
+}
+
+void main() {
+    uint lane = gl_LocalInvocationIndex;
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) * 6 + 3;
+    ivec2 size = textureSize(depthTex, 0);
+    nearby[lane] = vec4(0.0);
+    distant[lane] = vec4(0.0);
+    contrast[lane] = vec4(0.0);
+    if (all(lessThan(pixel, size))) {
+        float depth = texelFetch(depthTex, pixel, 0).r;
+        vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+        vec3 scene = textureLod(sceneTex, uv, 0.0).rgb;
+        // Alternate axes so horizontal and vertical leaf edges have equal weight.
+        ivec2 other = pixel - ((lane & 1u) == 0u ? ivec2(1, 0) : ivec2(0, 1));
+        vec2 uvOther = (vec2(other) + 0.5) / vec2(size);
+        float adjacent = texelFetch(depthTex, other, 0).r;
+        if (depth == NEAR) {
+            float z = textureLod(sceneDepth, uv, 0.0).r;
+            float d = length(positionAt(invVanilla, uv, z).xz);
+            // Exclude the hand and foreground objects crossing the horizon.
+            if (z != FAR && d > boundary.x * 0.64 && d < boundary.x * 1.5) {
+                nearby[lane] = vec4(scene, 1.0);
+                if (adjacent == NEAR)
+                    contrast[lane].xy = vec2(detail(scene, textureLod(sceneTex, uvOther, 0.0).rgb), 1.0);
+            }
+        } else if (depth != FAR) {
+            vec3 p = positionAt(invProjMat, uv, depth);
+            vec4 terrain = texelFetch(terrainTex, pixel, 0);
+            if (length(p.xz) < boundary.x * 1.55 && terrain.a > 0.95) {
+                distant[lane] = vec4(compositeColor(terrain, scene, p), 1.0);
+                if (adjacent != FAR && adjacent != NEAR) {
+                    vec4 neighbor = texelFetch(terrainTex, other, 0);
+                    if (neighbor.a > 0.95) {
+                        vec3 adjacentColor = compositeColor(neighbor, textureLod(sceneTex, uvOther, 0.0).rgb, p);
+                        contrast[lane].zw = vec2(detail(distant[lane].rgb, adjacentColor), 1.0);
+                    }
+                }
+            }
+        }
+    }
+    // The sign distinguishes loaded terrain from distant opaque surfaces.
+    // Zero excludes sky, the hand, nearby objects and transparent samples.
+    if (boundary.w > 0.0) {
+        uint start = 5u * gl_NumWorkGroups.x * gl_NumWorkGroups.y;
+        uint index = gl_GlobalInvocationID.y * (gl_NumWorkGroups.x * 8u) + gl_GlobalInvocationID.x;
+        tiles[start + index] = nearby[lane] - distant[lane];
+    }
+    barrier();
+    for (uint stepSize = 32u; stepSize > 0u; stepSize >>= 1u) {
+        if (lane < stepSize) {
+            nearby[lane] += nearby[lane + stepSize];
+            distant[lane] += distant[lane + stepSize];
+            contrast[lane] += contrast[lane + stepSize];
+        }
+        barrier();
+    }
+    if (lane == 0u) {
+        uint index = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+        tiles[3u * index] = nearby[0];
+        tiles[3u * index + 1u] = distant[0];
+        tiles[3u * index + 2u] = contrast[0];
+    }
+}

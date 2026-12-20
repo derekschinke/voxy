@@ -3,7 +3,8 @@ struct BlockModel {
     uint flagsA;
     uint colourTint;
     uint customId;
-    uint _pad[7];
+    uint cutoutMip[6];
+    uint cutoutMipMask;
 };
 
 //TODO: FIXME: this isnt actually correct cause depending on the face (i think) it could be 1/64 th of a position off
@@ -45,4 +46,9 @@ bool modelIsShaded(BlockModel model) {
 
 bool modelIsFluid(BlockModel model) {
     return ((model.flagsA)&16u) != 0;
+}
+
+//Whether Sodium lights the block smoothly, which is also whether loaded chunks draw ambient occlusion on it, see ModelFactory
+bool modelUsesSmoothLighting(BlockModel model) {
+    return ((model.flagsA)&64u) != 0;
 }

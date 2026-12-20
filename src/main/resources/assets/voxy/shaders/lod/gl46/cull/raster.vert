@@ -22,6 +22,29 @@
 flat out uint id;
 flat out uint value;
 
+#ifdef SODIUM_COVERAGE
+flat out float farDepth;
+
+// The front of the box can lie inside Sodium while the back extends past it.
+// With positive w the projected depth reaches its extremes at the corners.
+float farthestDepth(vec3 origin, vec3 extent) {
+    vec2 base = (MVP * vec4(origin, 1)).zw;
+    vec2 dx = MVP[0].zw * extent.x;
+    vec2 dy = MVP[1].zw * extent.y;
+    vec2 dz = MVP[2].zw * extent.z;
+    float depth = NEAR;
+    for (int i = 0; i < 8; i++) {
+        vec2 clip = base + dx * (i & 1) + dy * ((i >> 1) & 1) + dz * (i >> 2);
+        if (clip.y <= 0.0) return FAR;
+        float corner = NDC2SCREEN_DEPTH(clip.x / clip.y);
+        // Clipping the front face can leave only the back face for the depth test.
+        if (DEPTH_SCALAR_COMPARE_EQUAL(corner + CLOSER_SIGN * 0.000001, NEAR)) return FAR;
+        depth = REDUCTION(depth, corner);
+    }
+    // Round away from the camera so a depth tie keeps the section.
+    return depth - CLOSER_SIGN * 0.000001;
+}
+#endif
 
 #ifdef TAA
 vec2 getTAA();
@@ -40,10 +63,20 @@ void main() {
     //Transform ipos with respect to the vertex corner
     ivec3 pos = (((ipos<<detail)-baseSectionPos)<<5);
 
-    //A fluid quad is drawn this many cells past the cells that the AABB counts (lod/quad_util.glsl).
-    // Every section is grown: its metadata has no mark for fluids, and lava counts among the
-    // opaque quads, so no quad count can rule a fluid out.
+    //A translucent fluid quad (water) is drawn this many cells past the cells that the AABB counts
+    // (lod/quad_util.glsl). Every section is grown: its metadata has no mark for fluids. Lava and
+    // other opaque fluids keep their exact cells, so for them the growth only costs a larger box.
     const float EXPANSION = FLUID_EDGE_EPSILON;
+
+#ifdef SODIUM_COVERAGE
+    // A water surface can test a different depth along the ray (chunkBoundClipDepth).
+    // Leave mixed and translucent sections to the existing per-pixel test.
+    farDepth = FAR;
+    if ((section.b.x & 0xffffu) == 0u) {
+        farDepth = farthestDepth(vec3(pos) + (aabbOffset - EXPANSION) * (1 << detail),
+                                 (size + 2 * EXPANSION) * (1 << detail));
+    }
+#endif
 
     vec3 offset = aabbOffset-EXPANSION;
     offset += vec3(VERT_ID&1, (VERT_ID>>2)&1, (VERT_ID>>1)&1)*(size+2*EXPANSION);

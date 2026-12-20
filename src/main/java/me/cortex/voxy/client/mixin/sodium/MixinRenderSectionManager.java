@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.mixin.sodium;
 
 import me.cortex.voxy.client.ICheekyClientChunkCache;
+import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
@@ -19,6 +20,8 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import org.lwjgl.opengl.GL31C;
+import org.lwjgl.system.Platform;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -34,6 +37,27 @@ public class MixinRenderSectionManager {
     private static final boolean BOBBY_INSTALLED = FabricLoader.getInstance().isModLoaded("bobby");
 
     @Shadow @Final private ClientLevel level;
+
+    // Iris can leave a buffer texture bound to several units. If Sodium releases
+    // its backing buffer first, Apple's OpenGL driver can crash on the next
+    // buffer allocation. Detach only buffer textures before teardown starts.
+    @Inject(method = "destroy", at = @At("HEAD"), order = 900)
+    private void voxy$unbindBufferTextures(CallbackInfo ci) {
+        if (!VoxyClient.usesGl41() || Platform.get() != Platform.MACOSX || !IrisUtil.IRIS_INSTALLED) return;
+
+        int active = GL31C.glGetInteger(GL31C.GL_ACTIVE_TEXTURE);
+        int units = GL31C.glGetInteger(GL31C.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+        try {
+            for (int unit = 0; unit < units; unit++) {
+                GL31C.glActiveTexture(GL31C.GL_TEXTURE0 + unit);
+                if (GL31C.glGetInteger(GL31C.GL_TEXTURE_BINDING_BUFFER) != 0) {
+                    GL31C.glBindTexture(GL31C.GL_TEXTURE_BUFFER, 0);
+                }
+            }
+        } finally {
+            GL31C.glActiveTexture(active);
+        }
+    }
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void voxy$resetChunkTracker(ClientLevel level, int renderDistance, SortBehavior sortBehavior, CallbackInfo ci) {
@@ -58,6 +82,10 @@ public class MixinRenderSectionManager {
 
     @Inject(method = "onChunkRemoved", at = @At("HEAD"))
     private void voxy$injectIngest(int x, int z, CallbackInfo ci) {
+        var renderer = IVoxyRenderSystemHolder.getNullable();
+        if (renderer != null && renderer.visbleSectionStream != null) {
+            renderer.visbleSectionStream.removeColumn(x, z);
+        }
         //TODO: Am not quite sure if this is right
         if (VoxyConfig.CONFIG.ingestEnabled && !BOBBY_INSTALLED) {
             var cccm = (ICheekyClientChunkCache)this.level.getChunkSource();

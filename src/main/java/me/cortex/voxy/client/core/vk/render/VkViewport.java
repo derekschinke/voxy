@@ -37,7 +37,16 @@ public class VkViewport extends Viewport<VkViewport> {
     // result (alpha sanitized to 1/0) here; translucents then draw onto it and the
     // compositor samples it — mirroring the GL colourTex/colourSSAOTex pair.
     public VkImage2D colourSSAO;
+    //Copy of the opaque LOD depth, taken before the translucent passes (VkTerrainRenderer.copyOpaqueDepth). The
+    // translucent pass that draws the faces behind a water surface writes the water depth into depthStencil first,
+    // so it reads the opaque depth from here. Made on first use, see opaqueDepthCopy().
+    private VkImage2D opaqueDepthCopy;
     public final VkHiZ hiZ;
+    //How much VkRenderCore.stretchClearAirFog stretched the clear-air fog in fogParameters
+    // this frame; 1 means no stretch, which is the value in every fog except clear air.
+    // fogParameters already hold the stretched distances, the same ones loaded chunks use, so
+    // the compositor stretches only its cap distance with this.
+    public float fogStretch = 1.0f;
 
     public VkViewport(VkFrameCtx ctx, RenderProperties properties, int maxSectionCount) {
         super(properties);
@@ -49,6 +58,11 @@ public class VkViewport extends Viewport<VkViewport> {
         this.visibilityBuffer = new VkBuffer(ctx, maxSectionCount * 4L).zero();
         this.hiZ = new VkHiZ(ctx, properties);
         ctx.flushImmediate();
+    }
+
+    public VkViewport setFogStretch(float fogStretch) {
+        this.fogStretch = fogStretch;
+        return this;
     }
 
     @Override
@@ -66,6 +80,7 @@ public class VkViewport extends Viewport<VkViewport> {
             this.depthStencil.free();
             this.depthBound.free();
         }
+        this.freeOpaqueDepthCopy();
         this.colour = new VkImage2D(this.ctx, this.width, this.height, 1,
                 VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -99,6 +114,27 @@ public class VkViewport extends Viewport<VkViewport> {
         return true;
     }
 
+    /**
+     * The copy of the opaque LOD depth, one float per pixel, the size of the targets. It is made on first use, so a
+     * frame that never draws faces behind water costs no memory, and made again after a resize.
+     */
+    public VkImage2D opaqueDepthCopy() {
+        if (this.opaqueDepthCopy == null) {
+            this.opaqueDepthCopy = new VkImage2D(this.ctx, this.width, this.height, 1,
+                    VK_FORMAT_R32_SFLOAT,
+                    VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                    VK_IMAGE_ASPECT_COLOR_BIT, false);
+        }
+        return this.opaqueDepthCopy;
+    }
+
+    private void freeOpaqueDepthCopy() {
+        if (this.opaqueDepthCopy != null) {
+            this.opaqueDepthCopy.free();
+            this.opaqueDepthCopy = null;
+        }
+    }
+
     @Override
     protected void delete0() {
         super.delete0();
@@ -108,6 +144,7 @@ public class VkViewport extends Viewport<VkViewport> {
             this.depthStencil.free();
             this.depthBound.free();
         }
+        this.freeOpaqueDepthCopy();
         this.hiZ.free();
         this.visibilityBuffer.free();
         this.indirectLookupBuffer.free();

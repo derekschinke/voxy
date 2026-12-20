@@ -219,6 +219,13 @@ public class SodiumConfigBuilder {
             }
         }
 
+        private TYPE defaultValue;
+
+        public OPTION setDefaultValue(TYPE value) {
+            this.defaultValue = value;
+            return (OPTION) this;
+        }
+
         public OPTION setTooltipSupplier(Function<TYPE, Component> supplier) {
             this.tooltipSupplier = supplier;
             return (OPTION) this;
@@ -275,7 +282,7 @@ public class SodiumConfigBuilder {
 
             option.setStorageHandler(ctx.saveHandler);
 
-            option.setDefaultValue(this.getter.get());
+            option.setDefaultValue(this.defaultValue != null ? this.defaultValue : this.getter.get());
 
             if (this.tooltipSupplier != null) {
                 option.setTooltip(this.tooltipSupplier);

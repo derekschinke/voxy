@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core.vk;
 
+import com.mojang.renderpearl.api.commands.GpuFence;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkInstance;
@@ -25,4 +26,11 @@ public interface IVkHost {
 
     /** Command buffer currently recording for this frame's world rendering, at the LOD injection point. */
     VkCommandBuffer frameCommandBuffer();
+
+    /**
+     * A fence that completes once the GPU has finished the submit Minecraft is building now, the
+     * one that will carry the commands recorded into {@link #frameCommandBuffer()}. It records
+     * no command. Poll it with {@code awaitCompletion(0)}; close it when done with it.
+     */
+    GpuFence fenceForCurrentSubmit();
 }

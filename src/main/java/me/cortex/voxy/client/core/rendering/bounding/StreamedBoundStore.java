@@ -1,19 +1,19 @@
 package me.cortex.voxy.client.core.rendering.bounding;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
 import me.cortex.voxy.client.core.rendering.util.IDeviceBuffer;
 import me.cortex.voxy.common.util.UnsafeUtil;
+import net.minecraft.core.SectionPos;
 
 import java.util.Arrays;
 import java.util.function.LongFunction;
 
-//This is a render subsystem, its very simple in what it does
-// it renders an AABB around loaded chunks, thats it
-//Backend-neutral: the device buffer comes from the injected allocator
-// (GlBuffer::new on the GL path, VkBuffer on the VK path) so the Sodium
-// visibility mixins can feed this store on both backends.
+/** Supplies the same visible Sodium sections to the depth mask and the visibility test. */
 public final class StreamedBoundStore implements IBoundStore {
+    public static final boolean CULL_COVERED = Boolean.parseBoolean(System.getProperty("voxy.sodiumCoverage", "true"));
+    private final LongOpenHashSet removedColumns = new LongOpenHashSet();
     private static final int INIT_MAX_CHUNK_COUNT = 1<<12;
     private final LongFunction<IDeviceBuffer> allocator;
     private IDeviceBuffer chunkPosBuffer;//Stored as ivec2
@@ -28,6 +28,7 @@ public final class StreamedBoundStore implements IBoundStore {
     //Bind and render, changing as little gl state as possible so that the caller may configure how it wants to render
     @Override
     public void preRender(Viewport<?> viewport) {
+        if (!this.removedColumns.isEmpty()) this.removeUnloadedSections();
         if (this.count == 0 || !this.didChange) return;
         if (this.count*4L>this.chunkPosBuffer.sizeBytes()) {
             this.chunkPosBuffer.free();
@@ -40,11 +41,33 @@ public final class StreamedBoundStore implements IBoundStore {
     }
 
     public void reset() {
+        this.removedColumns.clear();
         this.count = 0;
         this.didChange = true;
     }
 
+    // Sodium can reuse a visibility list. Batch unloads so we scan it at most once per frame.
+    public void removeColumn(int x, int z) {
+        if (CULL_COVERED && this.count != 0) {
+            removedColumns.add(IBoundStore.transformBeforeStore(SectionPos.asLong(x, 0, z)) >>> 20);
+        }
+    }
+
+    private void removeUnloadedSections() {
+        int kept = 0;
+        for (int i = 0; i < count; i += 2) {
+            long position = ((long) visibleSections[i + 1] << 32) | Integer.toUnsignedLong(visibleSections[i]);
+            if (removedColumns.contains(position >>> 20)) continue;
+            visibleSections[kept++] = visibleSections[i];
+            visibleSections[kept++] = visibleSections[i + 1];
+        }
+        removedColumns.clear();
+        didChange |= count != kept;
+        count = kept;
+    }
+
     public void put(long pos) {
+        this.didChange = true;
         pos = IBoundStore.transformBeforeStore(pos);
         this.visibleSections[this.count++] = (int)(pos&0xFFFFFFFFL);
         this.visibleSections[this.count++] = (int)((pos>>>32)&0xFFFFFFFFL);

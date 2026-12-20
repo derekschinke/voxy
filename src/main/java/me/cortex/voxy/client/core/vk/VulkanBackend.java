@@ -1,6 +1,9 @@
 package me.cortex.voxy.client.core.vk;
 
 import me.cortex.voxy.common.Logger;
+import org.lwjgl.vulkan.VkDevice;
+
+import static org.lwjgl.vulkan.VK10.vkDeviceWaitIdle;
 
 //Capability detection + lifecycle for the Vulkan backend.
 //Voxy follows Minecraft's own graphics API: when MC runs on its 26.2 Vulkan
@@ -65,6 +68,26 @@ public final class VulkanBackend {
         //Host-adopted: do not destroy MC's device (VulkanContext.destroy handles this)
         if (context != null) { context.destroy(); context = null; }
         supported = null;
+    }
+
+    /**
+     * Destroys what Voxy keeps for the whole life of Minecraft's Vulkan device: the shared
+     * descriptor set layouts and samplers, and the command pool of the adopted context. Called by
+     * MixinVulkanDevice as Minecraft starts to close the device; without it the validation layer
+     * reports these objects as leaked at vkDestroyDevice.
+     *
+     * <p>It also forgets the host, so a render core that shuts down after this point leaves the
+     * device alone (VkRenderCore.shutdown checks MinecraftVkHost.get()).
+     */
+    public static synchronized void releaseDeviceLifetimeObjects(VkDevice device) {
+        //Nothing of Voxy's may still run on the GPU when its layouts and samplers go.
+        vkDeviceWaitIdle(device);
+        VkShaderPipeline.destroyCachedLayouts(device);
+        VkImage2D.destroyCachedSamplers(device);
+        if (context != null && context.device.address() == device.address()) {
+            shutdown();
+        }
+        MinecraftVkHost.clear();
     }
 
     private VulkanBackend() {}

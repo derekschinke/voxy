@@ -1,0 +1,58 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding=1, std140) uniform CompositeParams {
+    mat4 invProjMat;
+    mat4 projMat;
+    vec4 endParams;
+    vec4 fogColour;
+    vec4 fadeParams;
+    vec4 boundary;
+    mat4 invVanilla;
+};
+// Each invocation reads the measurements and writes its own fitted colors.
+layout(binding=5, std430) buffer TileColors { vec4 tiles[]; };
+
+void main() {
+    ivec2 grid = ivec2(boundary.yz);
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, grid))) return;
+
+    // Fit a broad, smoothly decaying field instead of cutting the correction off
+    // where the last nearby pixel leaves a small neighborhood.
+    vec4 nearby = vec4(0.0), distant = vec4(0.0), contrasts = vec4(0.0);
+    for (int y = -6; y <= 6; ++y) for (int x = -6; x <= 6; ++x) {
+        ivec2 tile = cell + ivec2(x, y);
+        if (any(lessThan(tile, ivec2(0))) || any(greaterThanEqual(tile, grid))) continue;
+        float r2 = float(x*x + y*y);
+        float weight = (1.0 - smoothstep(16.0, 42.25, r2)) / (1.0 + 0.4 * r2);
+        weight *= weight;
+        int index = 3 * (tile.y * grid.x + tile.x);
+        nearby += tiles[index] * weight;
+        distant += tiles[index + 1] * weight;
+        contrasts += tiles[index + 2] * weight;
+    }
+    float confidence = smoothstep(2.0, 52.0, min(nearby.a, distant.a));
+    vec3 source = distant.rgb / max(distant.a, 0.001);
+    vec3 target = nearby.rgb / max(nearby.a, 0.001);
+    vec3 change = target - source;
+    float luminance = dot(change, vec3(0.2126, 0.7152, 0.0722));
+    // Bound the color shift across material changes such as a snowy shoreline.
+    vec3 tint = clamp(change - luminance, vec3(-0.055), vec3(0.055));
+    float limit = 0.025 + 0.34 * dot(source, vec3(0.333333));
+    vec3 offset = clamp(luminance * 0.84, -limit, limit) + tint;
+
+    // Iris resolves foliage over time. Only smooth extra contrast on the distant
+    // side, keeping a small noise floor for dark scenes.
+    float nearDetail = contrasts.x / max(contrasts.y, 1.0);
+    float farDetail = contrasts.z / max(contrasts.w, 1.0);
+    float excess = (farDetail - nearDetail) / max(farDetail, 0.01);
+    float reliable = smoothstep(6.0, 64.0, min(contrasts.y, contrasts.w));
+    float smoothing = mix(0.6, clamp(2.0 * excess, 0.12, 0.86), reliable);
+    tiles[3 * grid.x * grid.y + cell.y * grid.x + cell.x] = vec4(offset * confidence, smoothing);
+    // Estimate the local background away from the brightest edge pixels.
+    // The composite cannot sample Iris's color attachment while writing it.
+    float agreement = 1.0 - smoothstep(0.09, 0.30, length(change));
+    tiles[4 * grid.x * grid.y + cell.y * grid.x + cell.x] =
+            vec4(mix(source, target, 0.5), agreement * smoothstep(1.0, 18.0, min(nearby.a, distant.a)));
+}

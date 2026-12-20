@@ -12,8 +12,10 @@ ivec2 extractSize(uint64_t quad) {
     return ivec2(Eu32(quad, 4, 3), Eu32(quad, 4, 7)) + ivec2(1);//the + 1 is cause you cant actually have a 0 size quad
 }
 
+//The size bits of a fluid quad. The value tells fluid quads apart and feeds a debug probe; it no longer reads
+// bits 42 to 45, which carry the inward-copy flags and the debug fluid marker.
 uint extractFluidCornerHeights(uint64_t quad) {
-    return Eu32(quad, 8, 3)|(Eu32(quad, 4, 42)<<8);
+    return Eu32(quad, 8, 3);
 }
 
 uint extractFace(uint64_t quad) {
@@ -32,18 +34,35 @@ uint extractLightId(uint64_t quad) {
     return Eu32(quad, 8, 55);
 }
 
+//How much the block the face looks into darkens it with smooth lighting (ice, slime, leaves): 0 not at all, 1 to 3
+// more and more, from the blocks around that block (RenderDataFactory.withAdjacentShadeLevel). Bit 63 is the high bit
+// and bit 44 the low one. On a side face of an opaque fluid such as lava, bit 44 is the same-fluid-above mark instead;
+// such a fluid is lit flat, so computeAdjacentBlockShade in quad_util.glsl never reads its level.
+uint extractAdjacentShadeLevel(uint64_t quad) {
+    return (Eu32(quad, 1, 63)<<1)|Eu32(quad, 1, 44);
+}
+
 //Set on the inward copy of a fluid face, a copy that is drawn only where the camera is behind the face (see
-// isDroppedFromBehind in gl46/quads3.vert). The mesher does not emit inward copies yet, so the bit is always 0.
+// isDroppedFromBehind in gl46/quads3.vert). RenderDataFactory writes it as IS_INWARD_COPY.
 bool isInwardCopy(uint64_t quad) {
     return Eu32(quad, 1, 42) != 0u;
 }
 
-//Bits 42 to 45 and 63 carry no mesh data. 42 and 43 are kept for the inward
-//copies of fluid faces and 63 for the flag of a face darkened by the block in
-//front of it, so the debug fluid marker takes bit 45. extractFluidCornerHeights
-//also reads bits 42 to 45, but its value is used only to tell fluid quads apart
-//and in a debug probe. The fluid mesher sets the marker on every quad it emits
-//(-Dvoxy.debugFluidMarker), so the marker is baked into the geometry at
+//Set on a side face of an opaque fluid, such as lava, whose block above holds the same fluid. The fluid fills its
+// block to the top there, as in vanilla, so getQuadCornerPos keeps the top edge of the face at the top of its cell.
+// RenderDataFactory writes it as SAME_FLUID_ABOVE. Read it only on opaque fluids: elsewhere bit 44 is part of the
+// adjacent shade level.
+bool hasSameFluidAbove(uint64_t quad) {
+    return Eu32(quad, 1, 44) != 0u;
+}
+
+//Bit 42 marks the inward copy of a fluid face (isInwardCopy). Bit 43 marks a
+//face that needs one while meshing. After sorting, both renderers reuse bit 43
+//for translucent water tint references (gl46/quads3.vert). Bit 44 marks
+//a side face of an opaque fluid with the same fluid above (hasSameFluidAbove),
+//and on every other quad it is the low bit of the adjacent shade level, whose
+//high bit is 63 (extractAdjacentShadeLevel). So the debug fluid marker takes bit 45. The fluid mesher sets the marker on every quad it
+//emits (-Dvoxy.debugFluidMarker), so the marker is baked into the geometry at
 //emission and needs no pass shader to be switched on.
 bool isFluidMarkerQuad(uint64_t quad) {
     return ((quad>>45)&1u)!=0u;
@@ -77,8 +96,9 @@ ivec2 extractSize(ivec2 quad) {
     return ivec2(Eu32v(quad, 4, 3), Eu32v(quad, 4, 7)) + ivec2(1);//the + 1 is cause you cant actually have a 0 size quad
 }
 
+//See the 64-bit form above.
 uint extractFluidCornerHeights(ivec2 quad) {
-    return Eu32v(quad, 8, 3)|(Eu32v(quad, 4, 42)<<8);
+    return Eu32v(quad, 8, 3);
 }
 
 uint extractFace(ivec2 quad) {
@@ -98,10 +118,20 @@ uint extractLightId(ivec2 quad) {
     return Eu32v(quad, 8, 55);
 }
 
+//See the 64-bit form above.
+uint extractAdjacentShadeLevel(ivec2 quad) {
+    return (Eu32v(quad, 1, 63)<<1)|Eu32v(quad, 1, 44);
+}
+
 //Set on the inward copy of a fluid face, a copy that is drawn only where the camera is behind the face (see
-// isDroppedFromBehind in gl46/quads3.vert). The mesher does not emit inward copies yet, so the bit is always 0.
+// isDroppedFromBehind in gl46/quads3.vert). RenderDataFactory writes it as IS_INWARD_COPY.
 bool isInwardCopy(ivec2 quad) {
     return Eu32v(quad, 1, 42) != 0u;
+}
+
+//See the 64-bit form above.
+bool hasSameFluidAbove(ivec2 quad) {
+    return Eu32v(quad, 1, 44) != 0u;
 }
 
 //Bit 45 of the quad, bit 13 of its upper word. See the 64-bit form above for
@@ -112,5 +142,17 @@ bool isFluidMarkerQuad(ivec2 quad) {
 
 bool isQuadEmpty(ivec2 quad) {
     return all(equal(quad, ivec2(0)));
+}
+#endif
+
+#if defined(VOXY_VULKAN) && !defined(TRANSLUCENT) && !defined(PATCHED_SHADER)
+// Full-resolution solid and leaf faces reuse the fluid flags. Bit 42 marks baked
+// lighting. Bit 43 repurposes the size byte on a single block face.
+uint cornerLightFlags(Quad quad) {
+    #ifdef QUAD_DATA_USE_64_BIT
+    return Eu32(quad, 3, 42);
+    #else
+    return Eu32v(quad, 3, 42);
+    #endif
 }
 #endif

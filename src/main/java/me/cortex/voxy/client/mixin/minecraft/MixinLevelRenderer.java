@@ -4,6 +4,7 @@ import me.cortex.voxy.client.VoxyClientInstance;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
+import me.cortex.voxy.client.core.backend.VoxyGraphicsBackend;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.world.WorldEngine;
@@ -91,11 +92,9 @@ public abstract class MixinLevelRenderer implements IVoxyRenderSystemHolder {
     private void voxy$createEngineDirect(WorldEngine world) {
         //No Voxy renderer on a Vulkan device that the native Vulkan core cannot use:
         //the OpenGL core would call GL entry points with no context.
-        if (me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.current()
-                == me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.VULKAN
-                && !me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.usesNativeVulkanRenderer()) {
-            Logger.warn("Not creating the Voxy renderer: "
-                    + me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.vulkanUnavailableReason());
+        var backend = VoxyGraphicsBackend.current();
+        if (backend == VoxyGraphicsBackend.VULKAN && !VoxyGraphicsBackend.usesNativeVulkanRenderer()) {
+            Logger.warn("Not creating the Voxy renderer: " + VoxyGraphicsBackend.vulkanUnavailableReason());
             return;
         }
         var instance = world.instanceIn;
@@ -103,7 +102,7 @@ public abstract class MixinLevelRenderer implements IVoxyRenderSystemHolder {
         try {
             this.renderer = new VoxyRenderSystem(world, instance.getServiceManager());
         } catch (RuntimeException e) {
-            if (IrisUtil.irisShaderPackEnabled()) {
+            if (backend == VoxyGraphicsBackend.OPENGL && IrisUtil.irisShaderPackEnabled()) {
                 IrisUtil.disableIrisShaders();
             } else {
                 throw e;

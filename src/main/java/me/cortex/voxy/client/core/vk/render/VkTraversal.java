@@ -3,6 +3,7 @@ package me.cortex.voxy.client.core.vk.render;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.RenderProperties;
+import me.cortex.voxy.client.core.VoxyRenderSystem;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.rendering.building.RenderGenerationService;
 import me.cortex.voxy.client.core.rendering.hierachical.AsyncNodeManager;
@@ -172,7 +173,12 @@ public class VkTraversal {
             final int requestSize = (int) Math.ceil(iFillness * MAX_REQUEST_QUEUE_SIZE);
             MemoryUtil.memPutInt(ptr, Math.max(0, Math.min(MAX_REQUEST_QUEUE_SIZE, requestSize))); ptr += 4;
         }
-        MemoryUtil.memPutFloat(ptr, (float) Math.pow(VoxyConfig.CONFIG.sectionRenderDistance * 16 * 32, 2));
+        MemoryUtil.memPutFloat(ptr, (float) Math.pow(VoxyConfig.CONFIG.sectionRenderDistance * 16 * 32, 2)); ptr += 4;
+        // Keep one-block canopies for up to eight chunks beyond the vanilla boundary.
+        // Cap the extra work at 24 chunks even when Minecraft draws farther.
+        float detailRadius = Math.min(VoxyRenderSystem.getVanillaRenderDistance() + 8 * 16, 24 * 16);
+        MemoryUtil.memPutFloat(ptr, detailRadius * detailRadius); ptr += 4;
+        MemoryUtil.memPutFloat(ptr, 0.25f / (viewport.width * viewport.height));
     }
 
     public void doTraversal(VkViewport viewport) {
@@ -201,9 +207,11 @@ public class VkTraversal {
         //The upload commit just issued a scoped TRANSFER -> COMPUTE/VERTEX/etc
         // barrier; this one orders the queueMetaBuffer upload + the
         // indirectLookupBuffer vkCmdFillBuffer (TRANSFER writes) ahead of the
-        // traversal compute reads. Scoped to TRANSFER -> COMPUTE.
+        // traversal compute reads. vkCmdDispatchIndirect reads queueMetaBuffer in the
+        // DRAW_INDIRECT stage, not in COMPUTE, so that stage must wait as well.
         this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
 
         this.traversal.bind(cmd);
         for (int iter = 0; iter < MAX_ITERATIONS; iter++) {

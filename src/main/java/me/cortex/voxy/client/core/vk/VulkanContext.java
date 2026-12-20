@@ -24,6 +24,8 @@ import static org.lwjgl.vulkan.VK11.*;
 // MC owns (and destroys) the device/instance, so destroy() tears down only the
 // command pool Voxy created here.
 public final class VulkanContext {
+    /** Minecraft's device as Voxy adopted it; VkFrameCtx takes its frame fences from here. */
+    public final IVkHost host;
     public final VkInstance instance;
     public final VkPhysicalDevice physicalDevice;
     public final VkDevice device;
@@ -76,6 +78,7 @@ public final class VulkanContext {
     public static VulkanContext adopt(IVkHost host) { return new VulkanContext(host); }
 
     private VulkanContext(IVkHost host) {
+        this.host = host;
         this.instance = host.instance();
         this.physicalDevice = host.physicalDevice();
         this.device = host.device();

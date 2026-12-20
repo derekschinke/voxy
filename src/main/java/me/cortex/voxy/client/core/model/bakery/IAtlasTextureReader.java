@@ -13,8 +13,12 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 // GL class — and any GL classload — never happens on the VK path. Mirrors the
 // AbstractUploadStream/AbstractDownloadStream seam pattern.
 public abstract class IAtlasTextureReader {
-    /** Reads mip 0 of the given RGBA8 atlas into a fresh {@code int[width*height]}. */
-    public abstract int[] read(GpuTexture atlas, int width, int height);
+    /**
+     * Reads one mip level of the given RGBA8 atlas into a fresh {@code int[width*height]}.
+     * {@code width} and {@code height} are the size of that level, {@code atlas.getWidth(mipLevel)}
+     * and {@code atlas.getHeight(mipLevel)}.
+     */
+    public abstract int[] read(GpuTexture atlas, int mipLevel, int width, int height);
 
     private static IAtlasTextureReader INSTANCE;
 

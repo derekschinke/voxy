@@ -1,8 +1,11 @@
 package me.cortex.voxy.client.core.vk.render;
 
 import me.cortex.voxy.client.core.model.IModelStore;
+import me.cortex.voxy.client.core.model.MipGen;
 import me.cortex.voxy.client.core.model.ModelFactory;
+import me.cortex.voxy.client.core.model.TextureUtils;
 import me.cortex.voxy.client.core.rendering.util.IDeviceBuffer;
+import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkImage2D;
@@ -30,7 +33,13 @@ public class VkModelStore implements IModelStore {
     final VkBuffer modelColourBuffer;
     final VkImage2D atlas;
     public final long atlasSampler;
+    private final boolean useWholeLeafMip;
     private boolean inUploadBatch;
+
+    @Override
+    public boolean supportsCutoutLeaves() {
+        return true;
+    }
 
     public VkModelStore(VkFrameCtx ctx, VkUploadStream uploadStream) {
         this.ctx = ctx;
@@ -54,6 +63,7 @@ public class VkModelStore implements IModelStore {
         // Levels option below its maximum, far textures are not blurrier than loaded chunks. The value is read once,
         // when the store is built. The image keeps all LAYERS levels; only the sampler stops at this level.
         int vanillaMaxMipLevel = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).maxMipLevel;
+        this.useWholeLeafMip = vanillaMaxMipLevel >= ModelFactory.LAYERS;
         int maxMipLevel = Math.min(ModelFactory.LAYERS - 1, vanillaMaxMipLevel);
 
         try (MemoryStack stack = stackPush()) {
@@ -69,6 +79,81 @@ public class VkModelStore implements IModelStore {
             var pSampler = stack.mallocLong(1);
             check(vkCreateSampler(ctx.vk().device, sci, null, pSampler), "vkCreateSampler(modelAtlas)");
             this.atlasSampler = pSampler.get(0);
+        }
+    }
+
+    @Override
+    public boolean needsWholeLeafMip() {
+        return useWholeLeafMip && !IrisUtil.IRIS_INSTALLED;
+    }
+
+    @Override
+    public void applyWholeLeafMip(MemoryBuffer model, int[][] spriteMips) {
+        int size = ModelFactory.MODEL_TEXTURE_SIZE;
+        int start = (ModelFactory.LAYERS - 1) * size * size;
+        int validFaces = 0;
+        for (int face = 0; face < 6; face++) {
+            int[] samples = spriteMips[face];
+            if (samples == null || samples.length < start + size * size) continue;
+            if (!oneSpriteTexel(samples, start, size, size)) continue;
+            MemoryUtil.memPutInt(model.address + 36L + face * 4L, samples[start]);
+            validFaces |= 1 << face;
+        }
+        // Transparent black is a valid atlas sample. Zero otherwise means no mip.
+        MemoryUtil.memPutInt(model.address + 60L, validFaces);
+    }
+
+    @Override
+    public void prepareLeafMips(MemoryBuffer texture, int[][] spriteMips) {
+        // An Iris pack can be switched without rebuilding this store. Keep the
+        // pack's coverage chain for its entire lifetime if Iris is present.
+        if (IrisUtil.IRIS_INSTALLED) return;
+        int size = ModelFactory.MODEL_TEXTURE_SIZE;
+        for (int face = 0; face < 6; face++) {
+            int[] samples = spriteMips[face];
+            if (samples == null) continue;
+            long mip = texture.address;
+            for (int level = 1; level < ModelFactory.LAYERS && level * size * size <= samples.length; level++) {
+                int width = size >> level;
+                mip += 6L * (2 * width) * (2 * width) * Integer.BYTES;
+                for (int y = 0; y < width; y++) for (int x = 0; x < width; x++) {
+                    int start = (level - 1) * size * size + ((y * size + x) << level);
+                    // On a regular leaf cube all samples in this area map to
+                    // the same sprite texel, including its cutout alpha. Keep
+                    // the generated mip on rotated or composite UV layouts.
+                    if (!oneSpriteTexel(samples, start, size, 1 << level)) continue;
+                    int column = (face >> 1) * width + x;
+                    int row = (face & 1) * width + y;
+                    MemoryUtil.memPutInt(mip + (row * 3L * width + column) * Integer.BYTES, samples[start]);
+                }
+            }
+        }
+    }
+
+    private static boolean oneSpriteTexel(int[] samples, int start, int stride, int span) {
+        for (int y = 0; y < span; y++) for (int x = 0; x < span; x++) {
+            if (samples[start + y * stride + x] != samples[start]) return false;
+        }
+        return true;
+    }
+
+    @Override
+    public void stageModelData(int modelId, MemoryBuffer model, int biomeUploadIndex,
+                               MemoryBuffer biomeUpload, MemoryBuffer texture) {
+        if (!useWholeLeafMip || (MemoryUtil.memGetInt(model.address + 24) & (128 | 256)) == 0) return;
+        // The six atlas faces end at 2x2. Store one more color per cutout face
+        // in the unused tail of BlockModel, without changing the other materials.
+        long mip = texture.address;
+        for (int width = ModelFactory.MODEL_TEXTURE_SIZE; width > 2; width >>= 1) {
+            mip += 6L * width * width * Integer.BYTES;
+        }
+        int stride = 3 * 2 * Integer.BYTES;
+        for (int face = 0; face < 6; face++) {
+            long p = mip + 2L * ((face >> 1) * Integer.BYTES + (face & 1) * stride);
+            int a = MemoryUtil.memGetInt(p), b = MemoryUtil.memGetInt(p + 4);
+            int c = MemoryUtil.memGetInt(p + stride), d = MemoryUtil.memGetInt(p + stride + 4);
+            int color = MipGen.withLeafCoverage(TextureUtils.mipColours(false, a, b, c, d), a, b, c, d);
+            MemoryUtil.memPutInt(model.address + 36 + (long) face * Integer.BYTES, color);
         }
     }
 
@@ -133,7 +218,10 @@ public class VkModelStore implements IModelStore {
 
     @Override
     public void free() {
-        vkDestroySampler(this.ctx.vk().device, this.atlasSampler, null);
+        //Deferred like the atlas image it samples: a frame in flight may still use it.
+        var device = this.ctx.vk().device;
+        long sampler = this.atlasSampler;
+        this.ctx.deferDestroy(() -> vkDestroySampler(device, sampler, null));
         this.modelBuffer.free();
         this.modelColourBuffer.free();
         this.atlas.free();

@@ -49,11 +49,17 @@ public class SoftwareRasterizer {
     private boolean cullBackFace;
     private boolean doTheBlending;
     private boolean rasterUV;
+    private boolean includeTransparentUV;
     private boolean drawingTranslucentLayers;
 
     private int samplerWidth;
     private int samplerHeight;
     private int[] samplerTexture;
+
+    //Pixels that passed the depth test since clear(), so rasterQuad can tell whether a quad drew any
+    private int pixelsDrawn;
+    //See mostTexelsPerPixel
+    private float mostTexelsPerPixel;
 
     public SoftwareRasterizer(int targetSize) {
         int testExpect = targetSize*targetSize;
@@ -75,7 +81,12 @@ public class SoftwareRasterizer {
     }
 
     public void setUVRaster(boolean rasterUV) {
+        setUVRaster(rasterUV, false);
+    }
+
+    void setUVRaster(boolean rasterUV, boolean includeTransparentUV) {
         this.rasterUV = rasterUV;
+        this.includeTransparentUV = rasterUV && includeTransparentUV;
     }
 
     public void setSamplerTexture(int[] texture, int width, int height) {
@@ -93,6 +104,14 @@ public class SoftwareRasterizer {
 
     public void clear() {
         Arrays.fill(this.framebuffer, CLEAR_VALUE);
+        this.pixelsDrawn = 0;
+        this.mostTexelsPerPixel = 0;
+    }
+
+    //The most sampler texels that one framebuffer pixel spans along an edge of a quad, over the quads that drew at
+    // least one pixel since clear(). Above 1 the sampler texture is denser than the framebuffer on some drawn quad
+    public float mostTexelsPerPixel() {
+        return this.mostTexelsPerPixel;
     }
 
     public void raster(Matrix4f mvp, ReuseVertexConsumer vertices) {
@@ -117,9 +136,10 @@ public class SoftwareRasterizer {
     // quads of the same view. A translucent pixel is tested only against the opaque depth, the quads are drawn far to
     // near and blended with the "over" rule, and each pixel keeps the nearest depth, so the face depth stays at the
     // front layer.
-    public void rasterTranslucentLayers(Matrix4f mvp, ReuseVertexConsumer vertices) {
+    //Returns the number of translucent pixels drawn that no opaque pixel of the model hides.
+    public int rasterTranslucentLayers(Matrix4f mvp, ReuseVertexConsumer vertices) {
         int quadCount = vertices.quadCount();
-        if (quadCount == 0) return;
+        if (quadCount == 0) return 0;
 
         if (this.doTheBlending&&this.rasterUV) {
             throw new IllegalStateException("Blending and UV raster both enabled");
@@ -139,6 +159,7 @@ public class SoftwareRasterizer {
         //A larger depth is farther away. The sort is stable, so quads at equal depth keep the order of the model.
         Arrays.sort(farToNear, (a, b) -> Float.compare(meanDepth[b], meanDepth[a]));
 
+        int pixelsDrawnBefore = this.pixelsDrawn;
         this.drawingTranslucentLayers = true;
         try {
             for (int quad : farToNear) {
@@ -147,6 +168,7 @@ public class SoftwareRasterizer {
         } finally {
             this.drawingTranslucentLayers = false;
         }
+        return this.pixelsDrawn - pixelsDrawnBefore;
     }
 
     private float meanTransformedDepth(Matrix4f transform, long quadAddr) {
@@ -164,6 +186,7 @@ public class SoftwareRasterizer {
         loadTransformPos(transform, addr, 1, this.scratch2, this.qmuv2);
         loadTransformPos(transform, addr, 2, this.scratch3, this.qmuv3);
         loadTransformPos(transform, addr, 3, this.scratch4, this.qmuv4);
+        int pixelsDrawnBefore = this.pixelsDrawn;
 
 
         //0,1,2 | 2,3,0
@@ -181,6 +204,28 @@ public class SoftwareRasterizer {
         this.a2.set(this.qmuv4);
         this.a3.set(this.qmuv1);
         this.rasterTriangle(true);
+
+        if (this.pixelsDrawn != pixelsDrawnBefore) {
+            float texelsPerPixel = Math.max(
+                    this.texelsPerPixelAlongEdge(this.scratch1, this.qmuv1, this.scratch2, this.qmuv2),
+                    this.texelsPerPixelAlongEdge(this.scratch1, this.qmuv1, this.scratch4, this.qmuv4));
+            this.mostTexelsPerPixel = Math.max(this.mostTexelsPerPixel, texelsPerPixel);
+        }
+    }
+
+    //The edge's length in sampler texels over its length in framebuffer pixels. The positions are in framebuffer
+    // pixels, the attributes hold (meta, u, v)
+    private float texelsPerPixelAlongEdge(Vector3f fromPos, Vector3f fromAttributes, Vector3f toPos, Vector3f toAttributes) {
+        float dx = toPos.x-fromPos.x;
+        float dy = toPos.y-fromPos.y;
+        float du = (toAttributes.y-fromAttributes.y)*this.samplerWidth;
+        float dv = (toAttributes.z-fromAttributes.z)*this.samplerHeight;
+        float pixels = (float) Math.sqrt(dx*dx + dy*dy);
+        float texels = (float) Math.sqrt(du*du + dv*dv);
+        //Only an edge seen end-on has no length in pixels, and its quad has no area to draw, so this only avoids a
+        // division by zero
+        if (pixels < 1e-6f) return 0;
+        return texels/pixels;
     }
 
     private void rasterTriangle(boolean orZero) {
@@ -253,13 +298,13 @@ public class SoftwareRasterizer {
 
         final int ALPHA_CUTOFF_THRESHOLD = 0;
         //TODO: meta&1 OR if we are blending
-        if ((meta&1)!=0 && (colour>>>24)<=ALPHA_CUTOFF_THRESHOLD) {//Discard on small alpha
+        if (!this.includeTransparentUV && (meta&1)!=0 && (colour>>>24)<=ALPHA_CUTOFF_THRESHOLD) {//Discard on small alpha
             return;
         }
 
         if (this.rasterUV&&!this.doTheBlending) {
             final int MSK = ((1<<16)-1);
-            colour = ((int) (u*MSK))|(((int) (v*MSK))<<16);
+            colour = ((int) (Math.clamp(u,0,1)*MSK))|(((int) (Math.clamp(v,0,1)*MSK))<<16);
         }
 
         //Stencil increment first
@@ -285,6 +330,7 @@ public class SoftwareRasterizer {
             this.framebuffer[index] &= ~DEPTH_MASK;
             this.framebuffer[index] |= depthVal;
         }
+        this.pixelsDrawn++;
 
         //set the metadata bit
         this.framebuffer[index] &= ~(1L<<39);

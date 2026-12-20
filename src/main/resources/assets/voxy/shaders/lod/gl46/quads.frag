@@ -12,6 +12,13 @@
 #ifdef VOXY_VULKAN
 layout(binding = 8) uniform sampler2D blockModelAtlas;
 layout(binding = 10) uniform sampler2D depthTex;
+#ifdef TRANSLUCENT_BEHIND_WATER
+//The pass that draws the non-fluid translucent faces behind a water surface (VkTerrainRenderer.renderTranslucent)
+// runs after the fluid depth pass has written the nearest water depth into the depth buffer. Its depth test keeps the
+// faces behind that water; this copy of the opaque LOD depth, taken before the translucent passes, drops the faces
+// that the opaque terrain hides.
+layout(binding = 12) uniform sampler2D opaqueDepthCopy;
+#endif
 #else
 layout(binding = 0) uniform sampler2D blockModelAtlas;
 layout(binding = 2) uniform sampler2D depthTex;
@@ -28,6 +35,16 @@ layout(location = 1) in vec2 uv;
 #endif
 //View-axis distance in blocks, sent by the vertex shader.
 layout(location = 2) in float viewDistance;
+#if defined(VOXY_VULKAN) && !defined(TRANSLUCENT) && !defined(PATCHED_SHADER)
+layout(location = 3) in vec3 cornerLight;
+#endif
+#if defined(VOXY_VULKAN) && defined(TRANSLUCENT)
+//Clip-space z and w of this fragment, for the chunk-bound test (see main).
+layout(location = 3) in vec2 clipDepth;
+#endif
+#ifdef TRANSLUCENT
+layout(location = 4) in vec3 waterTint;
+#endif
 
 //Width of the band behind the vanilla border over which the water colour becomes the
 //vanilla water colour. -Dvoxy.waterBand sets it, 64 by default.
@@ -54,8 +71,9 @@ layout(location = 7) in flat uint quadDebug;
 
 #ifndef PATCHED_SHADER
 layout(location = 0) out vec4 outColour;
-#else
+#endif
 
+#if defined(PATCHED_SHADER) || (defined(VOXY_VULKAN) && !defined(TRANSLUCENT))
 //Bind the model buffer and import the model system as we need it
 #define MODEL_BUFFER_BINDING 3
 #import <voxy:lod/block_model.glsl>
@@ -141,6 +159,12 @@ vec4 computeTint(vec2 uv) {
     if (tintingFunction == 1) {//Partial tint
         tint = isTintedFromTexture(uv);
     }
+    #ifdef TRANSLUCENT
+    //A negative value selects the original flat tint. Water gets its alpha from the sprite.
+    if (tint && waterTint.r >= 0.0) {
+        return vec4(waterTint, 1.0);
+    }
+    #endif
     return mix(vec4(1), uint2vec4RGBA(interData.z).yzwx, bvec4(tint));
 }
 
@@ -228,13 +252,58 @@ void main() {
     }
     vec4 colour;
     vec2 texPos = uv2 + getBaseUV();
+#if defined(VOXY_VULKAN) && !defined(TRANSLUCENT)
+    bool cutoutLeaf = (interData.x & 2u) != 0u;
+#endif
 //This is deprecated, TODO: remove the non mip code path
     //if (useMipmaps())
     {
         vec2 uvSmol = uv*(1.0/(vec2(3.0,2.0)*256.0));
         vec2 dx = dFdx(uvSmol);//vec2(lDx, dDx);
         vec2 dy = dFdy(uvSmol);//vec2(lDy, dDy);
+#if defined(VOXY_VULKAN) && !defined(TRANSLUCENT)
+        if (cutoutLeaf) {
+            // The quad extends slightly past its face. Keep those fragments inside
+            // the leaf sprite so a neighbouring atlas tile cannot flash at the edge.
+            vec2 inset = 0.0625 / vec2(textureSize(blockModelAtlas, 0));
+            vec2 origin = getBaseUV();
+            vec2 extent = 1.0 / (vec2(3.0, 2.0) * 256.0);
+            vec2 scale = 1.0 - 2.0 * inset / extent;
+            texPos = origin + inset + clamp(uv2, vec2(0.0), extent) * scale;
+            dx *= scale;
+            dy *= scale;
+        }
+#endif
         colour = textureGrad(blockModelAtlas, texPos, dx, dy);
+#if defined(VOXY_VULKAN) && !defined(TRANSLUCENT)
+        bool otherCutout = (interData.w & (1u << 16)) != 0u;
+        if (cutoutLeaf || otherCutout) {
+            // The sampler stops at 2x2. Continue its mip blend to the full
+            // sprite average when an oblique pixel covers over half a face.
+            vec2 faceDx = dx * (vec2(3.0, 2.0) * 256.0);
+            vec2 faceDy = dy * (vec2(3.0, 2.0) * 256.0);
+            float span2 = max(dot(faceDx, faceDx), dot(faceDy, faceDy));
+            if (span2 > 0.25) {
+                uint last = modelData[getModelId()].cutoutMip[getFace()];
+                if (otherCutout || last != 0u || (modelData[getModelId()].cutoutMipMask & (1u << getFace())) != 0u) {
+                    float weight = min(1.0, 0.5 * log2(4.0 * span2));
+                    colour = mix(colour, unpackUnorm4x8(last), weight);
+                }
+            }
+        }
+        // Full-resolution leaves have real interior faces behind the cutouts.
+        // Reserve the wider coverage approximation for coarse canopy shells.
+        if (cutoutLeaf && ((interData.w >> 13u) & 7u) != 0u && colour.a < 0.5) {
+            // Keep the fine colour. A gap that vanishes one mip farther away
+            // can expose a bright sky pixel as the camera crosses a texel.
+            // Weight that wider footprint for coverage only, keeping large gaps.
+            vec4 wider = textureGrad(blockModelAtlas, texPos, dx * 2.0, dy * 2.0);
+            // An empty fine texel has no reliable color. Use the surrounding
+            // leaves when the wider sample fills that gap.
+            colour.rgb = mix(wider.rgb, colour.rgb, smoothstep(0.0, 0.5, colour.a));
+            colour.a = mix(colour.a, wider.a, 0.75);
+        }
+#endif
     }// else {
     //    colour = textureLod(blockModelAtlas, texPos, 0);
     //}
@@ -254,9 +323,6 @@ void main() {
         VOXY_DISCARD_FRAGMENT();
     }
 
-    //The minimum bounding texture holds the depth of the vanilla world behind this
-    //pixel (it is FAR where vanilla drew nothing). The water below reads it too.
-    //Check the minimum bounding texture and ensure we are greater than it
     //Runtime form of the water test switch: the shader needs a value even when the
     //define is absent, or the module does not compile.
     #ifdef VOXY_WATER_NO_REJECT
@@ -265,28 +331,70 @@ void main() {
     #define WATER_NO_REJECT false
     #endif
 
+    //The chunk-bound image holds, per pixel, the farthest depth of the boxes of the loaded chunk sections that
+    // Minecraft draws (VkBoundRenderer). A fragment nearer than that lies inside those sections, where Minecraft draws
+    // the same world, so it is dropped. Every kind of quad takes the test, translucent ones included: a LOD water or
+    // glass face kept there blends under Minecraft's own face, a second layer that reads as a light band on the water
+    // along the loaded edge. Far water is not lost to it: a fragment past the loaded edge lies beyond every box on its
+    // line of sight, so it passes, as the opaque terrain there does.
+    #if defined(VOXY_VULKAN) && defined(TRANSLUCENT)
+    //The translucent passes test the depth the vertex shader computed, not gl_FragCoord.z. The nearest water pass
+    // moves its fragments closer with a depth bias, and a driver may include that bias in gl_FragCoord.z. Near the
+    // loaded edge the water depth pass could then keep a water fragment that the nearest water pass drops, leaving
+    // the stored water depth with no water colour (a hole). This depth carries no bias, so every pass keeps and drops
+    // the same fragments. For a fluid top face it is the depth where the pixel's ray meets the vanilla water surface,
+    // which lies a little above the LOD surface (chunkBoundClipDepth in quads3.vert says why).
+    float depthForChunkBound = clipDepth.x / clipDepth.y;
+    #else
+    float depthForChunkBound = gl_FragCoord.z;
+    #endif
+    //-Dvoxy.translucentSkipBound=water or =all: fluid quads, or every translucent quad, skip the test, as they did
+    // before. For comparison only.
+    #if defined(TRANSLUCENT) && defined(VOXY_TRANSLUCENT_SKIP_BOUND_ALL)
+    bool skipsChunkBound = true;
+    #elif defined(TRANSLUCENT) && defined(VOXY_TRANSLUCENT_SKIP_BOUND_FLUID)
+    bool skipsChunkBound = isFluidQuad;
+    #else
+    bool skipsChunkBound = false;
+    #endif
     #ifndef VOXY_DEBUG_NO_CHUNK_BOUND
     //-Dvoxy.debugNoChunkBound=true: this test is skipped, so the frame shows which
     //fragments the vanilla chunk bounds throw away. Never on by default.
-    #if !(defined(TRANSLUCENT) && defined(VOXY_WATER_SKIP_BOUND))
-    if (DEPTH_SCALAR_COMPARE(gl_FragCoord.z, texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).r)) {
+    if (!skipsChunkBound
+            && DEPTH_SCALAR_COMPARE(depthForChunkBound, texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).r)) {
         VOXY_DISCARD_FRAGMENT();
     }
     #endif
+
+    #ifdef TRANSLUCENT_BEHIND_WATER
+    //Strictly closer than the opaque terrain, the same test the other translucent pass gets from the depth buffer.
+    if (!DEPTH_SCALAR_COMPARE(gl_FragCoord.z, texelFetch(opaqueDepthCopy, ivec2(gl_FragCoord.xy), 0).r)) {
+        VOXY_DISCARD_FRAGMENT();
+    }
     #endif
 
 
-    //Also, small quad is really fking over the mipping level somehow
+    //The alpha tests read the mipped colour, as vanilla and Sodium do. A test on the level 0 texel under the pixel
+    // centre kept a far face opaque wherever that one texel was, so iron bars, plants and glass turned into a pattern of
+    // lines. MipGen keeps the alpha of an alpha tested face (the cutout ones) at the coverage of level 0, so the 0.5
+    // cutoff of loaded chunks neither thins nor fills them with distance.
     #ifndef TRANSLUCENT
-    colour.a = 1.0f;
-    if (useDiscard() && (textureLod(blockModelAtlas, texPos, 0).a <= 0.1f)) {
-    //if (useDiscard() && (colour.a <= 0.1f)) {
-    #else
-    //-Dvoxy.waterNoFragmentReject=true: a water quad is never dropped by the atlas sample.
-    if (!(isFluidQuad && WATER_NO_REJECT) && textureLod(blockModelAtlas, texPos, 0).a == 0.0f) {
+    bool dropsFragment = useDiscard() && colour.a < 0.5f;
+    #if defined(VOXY_VULKAN) && !defined(PATCHED_SHADER)
+    // A surviving cutout can still cover only part of its pixel. Pass its
+    // coverage to SSAO before replacing alpha with opaque surface metadata.
+    float leafCoverage = colour.a;
     #endif
-        //This is stupidly stupidly bad for divergence
-        //TODO: FIXME, basicly what this do is sample the exact pixel (no lod) for discarding, this stops mipmapping fucking it over
+    colour.a = 1.0f;
+    #else
+    //Other translucent faces keep Sodium's translucent cutoff on the mipped alpha: far glass is a faint blend of its
+    // border, not the border alone. A fluid keeps its test on the level 0 texel, which the water passes rely on.
+    //-Dvoxy.waterNoFragmentReject=true: a water quad is never dropped by the atlas sample.
+    bool dropsFragment = isFluidQuad
+            ? (!WATER_NO_REJECT && textureLod(blockModelAtlas, texPos, 0).a == 0.0f)
+            : colour.a < 0.01f;
+    #endif
+    if (dropsFragment) {
         #ifndef DEBUG_RENDER
         VOXY_DISCARD_FRAGMENT();
         #endif
@@ -331,7 +439,7 @@ void main() {
         colour = vec4(1.0f, 0.0f, 1.0f, 1.0f);
         return;
 #endif
-#ifdef VOXY_WATER_VANILLA
+#if !defined(VOXY_VULKAN) || defined(VOXY_WATER_VANILLA)
         //-Dvoxy.waterVanilla=true: reference build. The sheet keeps the colour and the
         //alpha the sprite and the vertex carry, the way the vanilla water path draws it:
         //no synthetic alpha, no depth tint, no border colour, no water colour of its own.
@@ -388,6 +496,21 @@ void main() {
 
     #ifndef PATCHED_SHADER
     colour = computeColour(texPos, colour);
+    #if defined(VOXY_VULKAN) && !defined(TRANSLUCENT)
+    if ((cutoutLeaf || (interData.w & (1u << 12)) != 0u) && (interData.w & 64u) != 0u) {
+        // Bit 7 marks an occluder with explicit coverage. Reuse the three LOD bits for opacity here,
+        // keeping the face and occlusion flag intact.
+        uint coverage = cutoutLeaf ? uint(round(clamp(leafCoverage, 0.0, 1.0) * 7.0)) : 7u;
+        uint metadata = 128u | (coverage << 3u) | (interData.w & 71u);
+        if ((interData.w & (1u << 12)) != 0u) {
+            // Keep this face as an occluder for other surfaces. Its own
+            // corners already include the shade from adjacent blocks.
+            colour.rgb *= cornerLight;
+            metadata &= ~64u;
+        }
+        colour.a = float(metadata) / 255.0;
+    }
+    #endif
 #ifdef VOXY_WATER_FLAT_LIGHT
     //-Dvoxy.waterFlatLight=true: a water quad takes no per-cell light. Water is a flat
     //surface in the sun, so one light for all of it removes the per-quad steps.
@@ -454,6 +577,19 @@ void main() {
     //capture says where that water starts and where it stops.
     if (isFluidQuad) {
         outColour = vec4(1.0, 0.0, 1.0, 1.0);
+        #ifdef VOXY_DEBUG_WATER_TINT_BY_LEVEL
+        //-Dvoxy.debugWaterTintByLevel=true as well: the colour says the LOD level, because where the far water
+        // surface sits against Minecraft's depends on it (lod/fluid.glsl). Level 0 stays magenta, level 1 is yellow,
+        // level 2 cyan, and level 3 or more red.
+        uint level = (interData.w>>13)&7u;
+        if (level == 1u) {
+            outColour = vec4(1.0, 1.0, 0.0, 1.0);
+        } else if (level == 2u) {
+            outColour = vec4(0.0, 1.0, 1.0, 1.0);
+        } else if (level >= 3u) {
+            outColour = vec4(1.0, 0.0, 0.0, 1.0);
+        }
+        #endif
     }
     #endif
 
@@ -511,8 +647,20 @@ void main() {
     uint modelId = getModelId();
     BlockModel model = modelData[modelId];
     vec4 tint = computeTint(texPos);
+    #ifdef ADJACENT_BLOCK_SHADE
+    float adjacentBlockShade = float(interData.w & 0xFFu) / 255.0;
+    #ifdef VOXY_SEPARATE_AO
+    tint.a *= adjacentBlockShade;
+    #else
+    tint.rgb *= adjacentBlockShade;
+    #endif
+    #endif
     uint face = getFace();
+    // The Vulkan mesh already encodes the outward normal, including inward
+    // fluid copies. OpenGL's winding test reverses it in the Vulkan viewport.
+    #ifndef VOXY_VULKAN
     face ^= uint((face&1u)!=uint(gl_FrontFacing!=((face>>1)!=0u)));
+    #endif
     voxy_emitFragment(VoxyFragmentParameters(colour, tile, texPos, face, modelId, getLightmapUv(interData.y), tint, model.customId));
 
     #endif

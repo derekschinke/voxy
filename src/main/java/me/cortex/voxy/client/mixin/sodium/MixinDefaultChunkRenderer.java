@@ -54,17 +54,13 @@ public abstract class MixinDefaultChunkRenderer extends ShaderChunkRenderer {
     }
 
     /**
-     * Records Voxy's frame right after the CUTOUT layer closes its render pass and before
-     * Minecraft draws the translucent layer.
+     * Tries to record Voxy's frame right after Sodium's CUTOUT layer, before any translucent
+     * terrain is drawn. With Sodium 0.9.4 on Minecraft 26.4 this never records anything.
      *
-     * <p>Minecraft draws water and ice in that translucent layer, and they write depth. Voxy
-     * copies Minecraft's depth to decide which pixels the vanilla world covers, so when the
-     * copy was taken after the whole terrain pass, every water and ice pixel said "vanilla
-     * here" and the LOD behind them was dropped: the LOD could be seen through glass, which
-     * is drawn later without writing depth there, but not through water or ice. Each terrain
-     * layer opens and closes its own pass, so the depth after the CUTOUT layer holds only the
-     * opaque and cutout world. Recording the frame here puts the LOD under the water instead
-     * of behind it.
+     * <p>Sodium's {@code ShaderChunkRenderer.end()} clears the bound pipeline and leaves
+     * Minecraft's main pass open. {@link VoxyTerrainRendering#renderOpaqueFromCutout()}
+     * then defers to {@code MixinTerrainRenderPasses}, which draws Voxy after the main
+     * pass closes. An active Iris pack draws its final image before Voxy runs.
      */
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/ShaderChunkRenderer;end()V", shift = At.Shift.AFTER))
     private void voxy$renderBeforeTranslucent(ChunkRenderMatrices matrices, ChunkRenderListIterable renderLists, TerrainRenderPass renderPass, CameraTransform camera, FogParameters parameters, boolean indexedRenderingEnabled, RenderPass pass, GpuBufferSlice uniformData, GpuBuffer sectionTimeInfo, OitStage stage, boolean translucentSorting, CallbackInfo ci) {
@@ -77,7 +73,7 @@ public abstract class MixinDefaultChunkRenderer extends ShaderChunkRenderer {
     @Inject(method = "prepare", at = @At(value = "TAIL"))
     private void voxy$forceOpaque(ChunkRenderListIterable renderLists, CameraTransform cameraTransform, boolean indexedRenderingEnabled, CallbackInfo ci) {
         var renderer = IVoxyRenderSystemHolder.getNullable();
-        if (renderer != null) {
+        if (renderer != null && !IrisUtil.irisShadowActive()) {
             this.shouldDraw[DefaultTerrainRenderPasses.getPassIndex(DefaultTerrainRenderPasses.CUTOUT)] = true;
         }
     }
@@ -86,10 +82,15 @@ public abstract class MixinDefaultChunkRenderer extends ShaderChunkRenderer {
     private void doRender(ChunkRenderMatrices matrices, TerrainRenderPass renderPass, CameraTransform camera, FogParameters fogParameters) {
         if (renderPass == DefaultTerrainRenderPasses.CUTOUT) {
             var renderer = IVoxyRenderSystemHolder.getNullable();
-            if (renderer != null) {
-                //On Vulkan the frame is recorded once Minecraft closes the terrain pass.
-                VoxyTerrainRendering.capture(matrices, camera.x, camera.y, camera.z);
-                if (renderer.isVulkanBackend()) return;
+            if (renderer != null && !IrisUtil.irisShadowActive()) {
+                if (renderer.isVulkanBackend()) {
+                    VoxyTerrainRendering.capture(matrices, camera.x, camera.y, camera.z);
+                    return;
+                }
+                if (renderer.gl41 != null) {
+                    renderer.gl41.render(matrices, camera, fogParameters);
+                    return;
+                }
                 Viewport<?> viewport = null;
                 var target = renderPass.getTarget();
                 if (IrisUtil.USED_IRIS_VIEWPORT) {

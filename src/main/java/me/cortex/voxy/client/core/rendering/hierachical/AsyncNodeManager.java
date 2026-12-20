@@ -71,6 +71,7 @@ public class AsyncNodeManager {
     private final BasicAsyncGeometryManager geometryManager;
     private final IGeometryData geometryData;
     private final SectionUpdateRouter router;
+    private final boolean blendsWater;
 
     private final GeometryCache geometryCache = new GeometryCache(1L<<32);
 
@@ -89,6 +90,7 @@ public class AsyncNodeManager {
 
     public AsyncNodeManager(int maxNodeCount, IGeometryData geometryData, RenderGenerationService renderService, INodeGpuOps gpuOps) {
         this.gpuOps = gpuOps;
+        this.blendsWater = renderService.blendsWater();
         //Note the current implmentation of ISectionWatcher is threadsafe
         //Note: geometry data is the data store/source, not the management, it is just a raw store of data
         // it MUST ONLY be accessed on the render thread
@@ -763,6 +765,15 @@ public class AsyncNodeManager {
             if ((neighborMask&0b001000)!=0) this.router.triggerRemesh(WorldEngine.getWorldSectionId(section.lvl, section.x+1, section.y, section.z));//+x
             if ((neighborMask&0b010000)!=0) this.router.triggerRemesh(WorldEngine.getWorldSectionId(section.lvl, section.x, section.y, section.z-1));//-z
             if ((neighborMask&0b100000)!=0) this.router.triggerRemesh(WorldEngine.getWorldSectionId(section.lvl, section.x, section.y, section.z+1));//+z
+            // A water corner also samples the section diagonally across the updated chunk.
+            if (this.blendsWater) {
+                int dx = ((neighborMask >> 3) & 1) - ((neighborMask >> 2) & 1);
+                int dz = ((neighborMask >> 5) & 1) - ((neighborMask >> 4) & 1);
+                if (dx != 0 && dz != 0) {
+                    this.router.triggerRemesh(WorldEngine.getWorldSectionId(
+                            section.lvl, section.x + dx, section.y, section.z + dz));
+                }
+            }
         }
     }
 

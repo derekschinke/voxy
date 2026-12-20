@@ -1,0 +1,24 @@
+#version 460 core
+//Copies the opaque LOD depth, one float per pixel, before the translucent passes begin.
+//
+//The translucent passes then draw the faces that lie behind a water surface before the water itself
+// (VkTerrainRenderer.renderTranslucent). To find those faces, the fluid depth pass first writes the nearest water
+// depth into the depth buffer, which replaces the opaque depth there. The pass that draws the faces behind the water
+// tests them against the water depth in the depth buffer and against the opaque depth in this copy.
+//
+//A copy by vkCmdCopyImage would need the depth aspect of the D32_SFLOAT_S8_UINT image copied into a colour image,
+// which Vulkan does not allow before VK_KHR_maintenance8. The depth is sampled through the depth-aspect view that the
+// SSAO and HiZ passes already read.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D opaqueDepth;
+layout(binding = 1, r32f) uniform restrict writeonly image2D opaqueDepthCopy;
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, imageSize(opaqueDepthCopy)))) {
+        return;
+    }
+    imageStore(opaqueDepthCopy, pixel, vec4(texelFetch(opaqueDepth, pixel, 0).r));
+}

@@ -20,6 +20,10 @@ public final class ReuseVertexConsumer implements VertexConsumer {
     public boolean anyShaded;
     public boolean anyDarkendTex;
     public boolean anyDiscard;
+    //Vanilla's mip rules of the sprites drawn: whether one asks for strict_cutout, and the largest alpha_cutoff_bias
+    // (see MipGen.AlphaTestedFaces)
+    public boolean anyStrictCutoutTex;
+    public float largestAlphaCutoffBias;
 
     private final int globalOrMetadata;
     public ReuseVertexConsumer() {
@@ -119,6 +123,10 @@ public final class ReuseVertexConsumer implements VertexConsumer {
             this.anyShaded |= materialInfo.shadeDirectionOverride() == null;
             var sprite = materialInfo.sprite();
             this.anyDarkendTex |= sprite != null && sprite.contents().mipmapStrategy == MipmapStrategy.DARK_CUTOUT;
+            if (sprite != null) {
+                this.anyStrictCutoutTex |= sprite.contents().mipmapStrategy == MipmapStrategy.STRICT_CUTOUT;
+                this.largestAlphaCutoffBias = Math.max(this.largestAlphaCutoffBias, sprite.contents().alphaCutoffBias);
+            }
         }
         this.ensureCanPut();
         for (int i = 0; i < 4; i++) {
@@ -161,6 +169,8 @@ public final class ReuseVertexConsumer implements VertexConsumer {
         this.anyShaded = false;
         this.anyDarkendTex = false;
         this.anyDiscard = false;
+        this.anyStrictCutoutTex = false;
+        this.largestAlphaCutoffBias = 0;
         this.defaultMeta = 0;//RESET THE DEFAULT META
         this.count = 0;
         this.ptr = this.buffer.address - VERTEX_FORMAT_SIZE;//the thing is first time this gets incremented by FORMAT_STRIDE

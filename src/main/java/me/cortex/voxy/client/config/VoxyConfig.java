@@ -19,10 +19,12 @@ import java.nio.file.Path;
 import java.util.Locale;
 
 public class VoxyConfig {
+    public static final int MAX_FOG_DISTANCE = 128;
+
     private static final Gson GSON = new GsonBuilder()
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .setPrettyPrinting()
-            .excludeFieldsWithModifiers(Modifier.PRIVATE)
+            .excludeFieldsWithModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .create();
 
     public static VoxyConfig CONFIG = loadOrCreate();
@@ -34,6 +36,9 @@ public class VoxyConfig {
     public int serviceThreads = (int) Math.max(CpuLayout.getCoreCount()/1.5, 1);
     public float subDivisionSize = 64;
     public String fogMode;
+    // Distances are in chunks. Zero keeps Minecraft's fog distance.
+    public int netherFogDistance = 0;
+    public int endFogDistance = 0;
     public boolean dontUseSodiumBuilderThreads = false;
     public String ssaoMode;
 
@@ -70,6 +75,8 @@ public class VoxyConfig {
                 try (FileReader reader = new FileReader(path.toFile())) {
                     var conf = GSON.fromJson(reader, VoxyConfig.class);
                     if (conf != null) {
+                        conf.netherFogDistance = Math.clamp(conf.netherFogDistance, 0, MAX_FOG_DISTANCE);
+                        conf.endFogDistance = Math.clamp(conf.endFogDistance, 0, MAX_FOG_DISTANCE);
                         conf.save();
                         return conf;
                     } else {

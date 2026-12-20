@@ -82,6 +82,10 @@ public class RenderGenerationService {
         }, 10, "Section mesh generation service");
     }
 
+    public boolean blendsWater() {
+        return this.modelBakery.factory.waterBlendRadius > 0;
+    }
+
     public void setResultConsumer(Consumer<BuiltSection> consumer) {
         this.resultConsumer = consumer;
     }

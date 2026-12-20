@@ -7,7 +7,7 @@ import java.util.Arrays;
 
 //Texturing utils to manipulate data from the model bakery
 public class TextureUtils {
-    //Returns the number of non pixels not written to
+    //Returns the number of written pixels
     public static int getWrittenPixelCount(ColourDepthTextureData texture, int checkMode) {
         int count = 0;
         for (int i = 0; i < texture.colour().length; i++) {
@@ -50,6 +50,15 @@ public class TextureUtils {
                 if (alpha!=0&&alpha!=255) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasTransparentPixelWhereDrawn(ColourDepthTextureData data) {
+        for (int i = 0; i < data.colour().length; i++) {
+            if ((data.depth()[i]&0xFF)!=0 && (data.colour()[i]>>>24)==0) {//only check on written pixels
+                return true;
             }
         }
         return false;

@@ -47,6 +47,14 @@ vec3 rev3d(mat4 matrix, vec3 clip) {
 ivec2 size;
 vec2 scale;
 
+// Faces with baked corner lighting cast shade but do not receive it twice.
+float occluderCoverage(uint metadata) {
+#ifdef VOXY_VULKAN
+    if ((metadata & 128u) != 0u) return float((metadata >> 3u) & 7u) / 7.0;
+#endif
+    return 1.0;
+}
+
 #ifndef BETTER_SSAO
 vec4 reDeProject(vec3 pos) {
     vec4 view = MVP * vec4(pos, 1.0);
@@ -78,7 +86,7 @@ vec4 reDeProject(vec3 pos) {
     view.z = SCREEN2NDC_DEPTH(depth);
     view.w = 1.0;
     view = invMVP * view;
-    return vec4(view.xyz/view.w, 1.0f);
+    return vec4(view.xyz/view.w, occluderCoverage(meta));
 }
 
 float computeAO(vec3 uvDepth, vec3 normal) {
@@ -102,7 +110,7 @@ float computeAO(vec3 uvDepth, vec3 normal) {
     }
 
 
-    ao = pow(ao,0.15f);
+    ao = pow(ao,0.15f) * reproData.w;
 
     return clamp(((1.0f-ao)/3.0f+(2.0f/3.0f)), 0,1);
 }
@@ -215,6 +223,7 @@ float computeAO(vec3 uvDepth, vec3 worldNorm)
             continue;
         }
         vec3 offset_view;// = rev3d(invProj, vec3(sample_uv, depth));
+        float coverage = 1.0;
         if (depth == NEAR) {//Assume vanilla
             depth = texture(sourceDepthTex, sample_uv).x;
             if (depth == FAR) {
@@ -223,9 +232,10 @@ float computeAO(vec3 uvDepth, vec3 worldNorm)
             offset_view = rev3d(sourceInvProj, vec3(sample_uv, depth));
         } else {
             uint meta = uint(255.0f*texture(colourTex, sample_uv).w);
-            if ((meta&(1<<6))==0) {
+            if ((meta >> 6) == 0u) {
                 continue;
             }
+            coverage = occluderCoverage(meta);
             offset_view = rev3d(invProj, vec3(sample_uv, depth));
         }
         offset_view -= position_view;
@@ -241,7 +251,7 @@ float computeAO(vec3 uvDepth, vec3 worldNorm)
         float cos_theta = clamp(angle, 0, 1);
         float distance_falloff = 1.0f/(1.0 + (1.0f/rlen) * (1.0f/(float(SSAO_RADIUS))));
 
-        ao += cos_theta * distance_falloff;
+        ao += coverage * cos_theta * distance_falloff;
     }
 
     return pow(clamp(1.0 - ao * (1.0f/(float(SSAO_STEPS))),0,1),2.5f);

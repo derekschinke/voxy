@@ -12,17 +12,19 @@ import org.lwjgl.vulkan.VkImageMemoryBarrier;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.vulkan.VK10.*;
 
-//Vulkan block-atlas readback: copies MC's stitched atlas image (mip 0) into a
-// host-visible staging buffer via vkCmdCopyImageToBuffer and reads it into an
-// int[] in the same RGBA8 byte order (R,G,B,A) the GL path produced. The atlas
+//Vulkan block-atlas readback: copies one mip level of MC's stitched atlas image
+// into a host-visible staging buffer via vkCmdCopyImageToBuffer and reads it into
+// an int[] in the same RGBA8 byte order (R,G,B,A) the GL path produced. The atlas
 // is VK_FORMAT_R8G8B8A8_UNORM, so the raw texel bytes match GL RGBA/UNSIGNED_BYTE
 // one-for-one and the software rasterizer sees identical data.
 //
-//Runs once at model-bakery construction, outside any frame, through the frame
-// ctx's immediate command buffer (submitted + waited synchronously). Assumes
-// MC creates the atlas with TRANSFER_SRC usage. MC keeps the atlas in GENERAL
-// (MinecraftVkHost.IMAGE_LAYOUT), which is a legal copy source, so the read
-// changes no layout.
+//Runs at model-bakery construction, once per mip level the bakery needs, outside
+// any frame, through the frame ctx's immediate command buffer (submitted + waited
+// synchronously). That command buffer never holds a render pass or a
+// dynamic-rendering scope, where Vulkan forbids copies and pipeline barriers.
+// Assumes MC creates the atlas with TRANSFER_SRC usage. MC keeps the atlas in
+// GENERAL (MinecraftVkHost.IMAGE_LAYOUT), which is a legal copy source, so the
+// read changes no layout.
 public final class VkAtlasTextureReader extends IAtlasTextureReader {
     private final VkFrameCtx frameCtx;
 
@@ -31,7 +33,16 @@ public final class VkAtlasTextureReader extends IAtlasTextureReader {
     }
 
     @Override
-    public int[] read(GpuTexture atlas, int width, int height) {
+    public int[] read(GpuTexture atlas, int mipLevel, int width, int height) {
+        //A copy outside the image's levels or extent is invalid usage, which MoltenVK does not always catch
+        if (mipLevel < 0 || mipLevel >= atlas.getMipLevels()) {
+            throw new IllegalArgumentException("Atlas mip level " + mipLevel + " is outside the atlas' "
+                    + atlas.getMipLevels() + " levels");
+        }
+        if (width != atlas.getWidth(mipLevel) || height != atlas.getHeight(mipLevel)) {
+            throw new IllegalArgumentException("Atlas mip level " + mipLevel + " is " + atlas.getWidth(mipLevel)
+                    + "x" + atlas.getHeight(mipLevel) + ", but " + width + "x" + height + " was asked for");
+        }
         long image = ((VulkanGpuTexture) atlas).vkImage();
         long size = (long) width * height * 4;
         var staging = new VkBuffer(this.frameCtx, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
@@ -42,7 +53,7 @@ public final class VkAtlasTextureReader extends IAtlasTextureReader {
                 var region = VkBufferImageCopy.calloc(1, stack)
                         .bufferOffset(0).bufferRowLength(0).bufferImageHeight(0);
                 region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                        .mipLevel(0).baseArrayLayer(0).layerCount(1);
+                        .mipLevel(mipLevel).baseArrayLayer(0).layerCount(1);
                 region.imageOffset().set(0, 0, 0);
                 region.imageExtent().set(width, height, 1);
                 vkCmdCopyImageToBuffer(cmd, image, MinecraftVkHost.IMAGE_LAYOUT, staging.buffer, region);
@@ -64,8 +75,8 @@ public final class VkAtlasTextureReader extends IAtlasTextureReader {
         }
     }
 
-    //Orders the copy after every earlier write to the atlas. Both layouts are MC's one
-    // layout, so the barrier changes none.
+    //Orders the copy after every earlier write to the atlas, at every mip level. Both
+    // layouts are MC's one layout, so the barrier changes none.
     private static void waitForAtlasWrites(VkCommandBuffer cmd, long image) {
         try (MemoryStack stack = stackPush()) {
             var imb = VkImageMemoryBarrier.calloc(1, stack).sType$Default()

@@ -1,0 +1,154 @@
+#version 460 core
+#import <voxy:util/depthutils.glsl>
+
+layout(local_size_x=8, local_size_y=8) in;
+layout(binding=0) uniform sampler2D depthTex;
+layout(binding=1, std140) uniform CompositeParams {
+    mat4 invProjMat;
+    mat4 projMat;
+    vec4 endParams;
+    vec4 fogColour;
+    vec4 fadeParams;
+    vec4 boundary;
+    mat4 invVanilla;
+    mat4 previousView;
+    vec2 history;
+};
+layout(binding=2) uniform sampler2D sceneTex;
+layout(binding=3) uniform sampler2D terrainTex;
+layout(binding=4) uniform sampler2D sceneDepth;
+layout(binding=5) uniform sampler2D opaqueTerrain;
+layout(binding=6, std430) writeonly buffer CurrentFrame { uvec2 current[]; };
+layout(binding=7, std430) readonly buffer PreviousFrame { uvec2 previous[]; };
+
+vec3 stabilize(ivec2 pixel, ivec2 size, vec3 point, vec3 color, bool leaf);
+
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+const ivec2 OFFSETS[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+
+// A leaf opening can span a whole projected block. Search outward only
+// for peaks that lack an immediate opaque terrain neighbor.
+bool nearCanopy(ivec2 pixel, ivec2 size) {
+    for (int i = 0; i < 8; i++) {
+        ivec2 offset = i < 4 ? 2 * OFFSETS[i] : ivec2((i & 1) * 2 - 1, (i & 2) - 1);
+        ivec2 p = clamp(pixel + offset, ivec2(0), size - 1);
+        float z = texelFetch(depthTex, p, 0).r;
+        if (z != NEAR && z != FAR && texelFetch(terrainTex, p, 0).a >= 0.95) return true;
+    }
+    for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
+        if (abs(x) + abs(y) <= 2 || x*x + y*y > 10) continue;
+        ivec2 p = clamp(pixel + ivec2(x,y), ivec2(0), size - 1);
+        float z = texelFetch(depthTex, p, 0).r;
+        if (z != NEAR && z != FAR && texelFetch(opaqueTerrain, p, 0).a > 0.5
+                && texelFetch(terrainTex, p, 0).a >= 0.95) return true;
+    }
+    return false;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = textureSize(depthTex, 0);
+    if (any(greaterThanEqual(pixel, size))) return;
+    int index = pixel.y * size.x + pixel.x;
+    current[index] = uvec2(0u);
+    float depth = texelFetch(depthTex, pixel, 0).r;
+    bool distant = depth != NEAR && depth != FAR;
+    if (distant && texelFetch(terrainTex, pixel, 0).a < 0.95) return;
+
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    vec4 view = invProjMat * vec4(SCREEN2NDC(vec3(uv, depth)), 1.0);
+    if (depth == NEAR) {
+        // Leave the hand, nearby geometry and the player's interface alone.
+        float z = texelFetch(sceneDepth, pixel, 0).r;
+        vec4 pos = invVanilla * vec4(SCREEN2NDC(vec3(uv, z)), 1.0);
+        if (z == FAR || length(pos.xz) < 0.64 * boundary.x * abs(pos.w)) return;
+    }
+    vec3 around = vec3(0.0);
+    int neighbors = 0, covered = 0;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 p = clamp(pixel + OFFSETS[i], ivec2(0), size - 1);
+        float z = texelFetch(depthTex, p, 0).r;
+        if (z == FAR) continue;
+        if (z != NEAR) {
+            if (texelFetch(terrainTex, p, 0).a < 0.95) continue;
+            neighbors++;
+        }
+        around += texelFetch(sceneTex, p, 0).rgb;
+        covered++;
+    }
+    // Only an enclosed gap near Voxy may change a sky or loaded pixel.
+    if (!distant && covered < 4) return;
+    vec4 scene = texelFetch(sceneTex, pixel, 0);
+    if (any(greaterThan(scene.rgb, vec3(1.0)))) return;
+    vec3 color = scene.rgb;
+    bool leaf = distant && texelFetch(opaqueTerrain, pixel, 0).a > 0.5;
+    if (distant && history.y > 0.0) color = stabilize(pixel, size, view.xyz / view.w, color, leaf);
+    if (covered == 4) {
+        around *= 0.25;
+        float peak = dot(color - around, LUMA);
+        if (!distant && neighbors == 0 && (peak <= 0.06 || !nearCanopy(pixel, size))) return;
+        float daylight = smoothstep(0.09, 0.26, dot(around, LUMA));
+        // Limit a single sample's share of a high-contrast edge. Keep a
+        // shoulder so the detail remains visible as the pixel moves.
+        if (peak > 0.06) {
+            float shoulder = 0.06 + 0.038 * (1.0 - exp((0.06 - peak) / 0.038));
+            color = mix(color, around, daylight * (1.0 - shoulder / peak));
+        } else if (peak < -0.09 && neighbors < 4) {
+            color = mix(color, around, 0.55 * daylight * smoothstep(0.09, 0.22, -peak));
+        } else if (!distant) return;
+    }
+    // A negative distance draws a corrected edge without reusing it as terrain.
+    // Store the material in the lowest mantissa bit, leaving scene alpha intact.
+    uint distanceBits = floatBitsToUint(distant ? 1.0 / view.w : -1.0);
+    current[index] = uvec2(packUnorm4x8(vec4(color, scene.a)), (distanceBits & ~1u) | uint(leaf));
+}
+
+vec3 stabilize(ivec2 pixel, ivec2 size, vec3 point, vec3 color, bool leaf) {
+    vec4 clip = previousView * vec4(point, 1.0);
+    if (clip.w <= 0.0) return color;
+    vec2 uv = NDC2SCREEN(clip.xyz / clip.w).xy;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return color;
+    vec2 pos = uv * vec2(size) - 0.5;
+    ivec2 base = ivec2(floor(pos));
+    // Preserve fractional camera travel. Easing these weights moves the
+    // reprojected sample toward a texel center on every frame.
+    vec2 f = fract(pos);
+    vec4 sum = vec4(0.0);
+    float leafCoverage = 0.0;
+    for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
+        ivec2 q = clamp(base + ivec2(x, y), ivec2(0), size - 1);
+        uvec2 old = previous[q.y * size.x + q.x];
+        float d = uintBitsToFloat(old.y & ~1u);
+        if (d <= 0.0) continue;
+        vec2 weights = mix(1.0 - f, f, vec2(x, y));
+        // A minified crown spans several blocks in depth. Keep its adjacent
+        // leaf layers together while rejecting surfaces beyond the crown.
+        bool sameCanopy = leaf && (old.y & 1u) != 0u;
+        float tolerance = sameCanopy ? clamp(clip.w * 0.016, 0.65, 3.0) : max(0.65, clip.w * 0.005);
+        float sameSurface = 1.0 - smoothstep(tolerance, 3.0 * tolerance, abs(d - clip.w));
+        float coverage = weights.x * weights.y * sameSurface;
+        if (sameCanopy) leafCoverage += coverage;
+        sum += vec4(unpackUnorm4x8(old.x).rgb, 1.0) * coverage;
+    }
+    if (sum.a < 0.05) return color;
+    vec3 low = color, high = color;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 q = clamp(pixel + OFFSETS[i], ivec2(0), size - 1);
+        vec3 tap = texelFetch(sceneTex, q, 0).rgb;
+        low = min(low, tap);
+        high = max(high, tap);
+    }
+    vec3 prior = clamp(sum.rgb / sum.a, low - 0.01, high + 0.01);
+    // Keep partial coverage when a cutout moves across the pixel. The
+    // bilinear taps already fade out at the silhouette of the crown.
+    float canopy = smoothstep(0.05, 0.50, leafCoverage);
+    // A turn can move a leaf past several texels between frames. Reduce the
+    // extra persistence as the camera approaches a pixel of travel, before
+    // the history can smear one cutout over another.
+    float travel = length(pos - vec2(pixel));
+    // A bilinear sample is least sharp halfway between texel centers.
+    // Retain a little more of the current leaf at those offsets.
+    float persistence = mix(0.76 - 0.015 * dot(f, 1.0 - f), 0.74, smoothstep(0.5, 2.0, travel));
+    float weight = mix(0.70 * smoothstep(0.05, 0.65, sum.a), persistence, canopy);
+    return mix(color, prior, weight);
+}

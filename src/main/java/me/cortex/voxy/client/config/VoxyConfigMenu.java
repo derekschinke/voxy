@@ -5,6 +5,7 @@ import me.cortex.voxy.client.config.SodiumConfigBuilder.*;
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
 import me.cortex.voxy.client.core.NormalRenderPipeline;
 import me.cortex.voxy.client.core.SSAO;
+import me.cortex.voxy.client.core.backend.VoxyGraphicsBackend;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.common.util.cpu.CpuLayout;
 import me.cortex.voxy.commonImpl.VoxyCommon;
@@ -37,7 +38,10 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                         if (instance != null) {
                             instance.updateDedicatedThreads();
                         }
-                    }, "voxy:enabled").register("voxy:iris_reload", ()->IrisUtil.reload());
+                    }, "voxy:enabled").register("voxy:iris_reload", () -> {
+                        // The Vulkan compositor runs independently of the pack's shaders.
+                        if (!VoxyGraphicsBackend.usesNativeVulkanRenderer()) IrisUtil.reload();
+                    });
                 },
                 new Page(Component.translatable("voxy.config.general"),
                         new Group(
@@ -122,6 +126,21 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         }, "voxy:rendering", RENDER_RELOAD)
                                         .setImpact(OptionImpact.MEDIUM)
                         ), new Group(
+                                new IntOption(
+                                        "voxy:nether_fog_distance",
+                                        Component.translatable("voxy.config.general.netherFogDistance"),
+                                        () -> CFG.netherFogDistance, v -> CFG.netherFogDistance = v,
+                                        new Range(0, VoxyConfig.MAX_FOG_DISTANCE, 1))
+                                        .setDefaultValue(0)
+                                        .setFormatter(VoxyConfigMenu::formatFogDistance),
+                                new IntOption(
+                                        "voxy:end_fog_distance",
+                                        Component.translatable("voxy.config.general.endFogDistance"),
+                                        () -> CFG.endFogDistance, v -> CFG.endFogDistance = v,
+                                        new Range(0, VoxyConfig.MAX_FOG_DISTANCE, 1))
+                                        .setDefaultValue(0)
+                                        .setFormatter(VoxyConfigMenu::formatFogDistance)
+                        ), new Group(
                                 new EnumOption<>(
                                         "voxy:eviromental_fog",
                                         NormalRenderPipeline.FogMode.class,
@@ -136,11 +155,20 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         .setNameProvider(c->Component.translatable("voxy.config.general.ssao_mode."+c.name().toLowerCase(Locale.ROOT)))
                                         .setImpact(OptionImpact.MEDIUM)//TODO make it on igpus this is high
                                         .setPostChangeFlags(RENDER_RELOAD)
-                        ).setEnablerInherit(s->!IrisUtil.irisShadersEnabledInConfig(), ConfigState.UPDATE_ON_REBUILD)
+                        ).setEnablerInherit(s -> VoxyGraphicsBackend.usesNativeVulkanRenderer()
+                                || !IrisUtil.irisShadersEnabledInConfig(), ConfigState.UPDATE_ON_REBUILD)
                 ).setEnablerAND("voxy:enabled", "voxy:rendering"));
 
     }
 
+
+    private static Component formatFogDistance(int chunks) {
+        return switch (chunks) {
+            case 0 -> Component.translatable("voxy.config.general.fogDistance.vanilla");
+            case 1 -> Component.translatable("voxy.config.general.fogDistance.chunk");
+            default -> Component.translatable("voxy.config.general.fogDistance.chunks", chunks);
+        };
+    }
 
     private static final int SUBDIV_IN_MAX = 100;
     private static final double SUBDIV_MIN = 28;

@@ -8,21 +8,26 @@ import it.unimi.dsi.fastutil.objects.ObjectSet;
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.gl.GlTexture;
 import me.cortex.voxy.client.core.model.bakery.SoftwareModelTextureBakery;
+import me.cortex.voxy.client.mixin.minecraft.AccessorBlockBehaviour;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.MemoryBuffer;
 import me.cortex.voxy.common.util.Pair;
 import me.cortex.voxy.common.world.other.Mapper;
+import net.fabricmc.fabric.api.client.render.fluid.v1.FluidRenderingRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ColorResolver;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -38,8 +43,12 @@ import org.lwjgl.system.MemoryUtil;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.ReentrantLock;
 
 import static me.cortex.voxy.client.core.model.IModelStore.MODEL_SIZE;
@@ -104,6 +113,9 @@ public class ModelFactory {
 
     // this has an issue with scaffolding i believe tho, so maybe make it a probability to render??? idk
     private final long[] metadataCache;
+    //Per model and face, how far the face plane lies inside the block from the face's own side, in 64ths of a block.
+    // RenderDataFactory sorts translucent quads far to near by it
+    private final byte[] faceDepthCache;
     private final int[] fluidStateLUT;
 
     //Provides a map from id -> model id as multiple ids might have the same internal model id
@@ -116,6 +128,8 @@ public class ModelFactory {
     private final ReentrantLock blockStatesInFlightLock = new ReentrantLock();
 
     private final List<Biome> biomes = new ArrayList<>();
+    public final int waterBlendRadius;
+    private final AtomicReferenceArray<int[]> waterTints = new AtomicReferenceArray<>(1 << 16);
     private final List<Pair<Integer, BlockState>> modelsRequiringBiomeColours = new ArrayList<>();
     //-Dvoxy.debugBiomeTint=true prints the per-biome tint row of every fluid, so the
     //biome id to colour mapping can be checked in game for a shifted row.
@@ -126,12 +140,20 @@ public class ModelFactory {
     private final Mapper mapper;
     private final IModelStore storage;
 
+    //Read once, as Sodium's BlockRenderer does: changing the option calls LevelExtractor.allChanged, which recreates
+    // Voxy's renderer and this factory with it, so every model is baked with the value in use
+    private final boolean cutoutLeaves = Minecraft.getInstance().options.cutoutLeaves().get();
+
     private final ConcurrentLinkedDeque<BlockBake> bakeQueue = new ConcurrentLinkedDeque<>();
 
     //A baked fluid texture holds one frame of its animated sprite, so it would look
     //dead next to the near water. Every fluid model that uses an animated sprite is
     //kept here and re-baked when the frame of that sprite changes.
     private final List<AnimatedFluid> animatedFluids = new ArrayList<>();
+    //The animation of each animated fluid sprite, empty for a static one. It belongs to this factory and its atlas
+    // copy: a static map outlived the factory, so after F3+T or a pack change the next factory wrote frames at the
+    // old atlas position and skipped the first bake when the old uploaded frame matched the current one
+    private final Map<Identifier, Optional<FluidAnimation>> fluidAnimationsBySprite = new HashMap<>();
     //The client tick the render thread last saw; read by the bake thread.
     private volatile long clientTick;
 
@@ -149,10 +171,13 @@ public class ModelFactory {
     public ModelFactory(Mapper mapper, IModelStore storage) {
         this.mapper = mapper;
         this.storage = storage;
+        // Minecraft rebuilds the renderer when Biome Blend changes. Every worker uses the same radius.
+        this.waterBlendRadius = Minecraft.getInstance().options.biomeBlendRadius().get();
         this.bakery2 = new SoftwareModelTextureBakery();
-        this.bakery2.setupTexture();
+        this.bakery2.setupTexture(this.cutoutLeaves && storage.needsWholeLeafMip());
 
         this.metadataCache = new long[1<<16];
+        this.faceDepthCache = new byte[6<<16];
         this.fluidStateLUT = new int[1<<16];
         this.idMappings = new int[1<<20];//Max of 1 million blockstates mapping to 65k model states
         Arrays.fill(this.idMappings, -1);
@@ -242,41 +267,26 @@ public class ModelFactory {
         int flags = this.bakery2.renderToOutput(bake.state, this.bakeScratchBuffer);
 
 
-        {//Create texture data
-            long ptr = this.bakeScratchBuffer;
-            //long ptr = result.rawData.address;
-            final int FACE_SIZE = MODEL_TEXTURE_SIZE * MODEL_TEXTURE_SIZE;
-            for (int face = 0; face < 6; face++) {
-                long faceDataPtr = ptr + (FACE_SIZE * 4) * face * 2;
-                int[] colour = new int[FACE_SIZE];
-                int[] depth = new int[FACE_SIZE];
-
-                //Copy out colour
-                for (int i = 0; i < FACE_SIZE; i++) {
-                    ////De-interpolate results
-                    //colour[i] = MemoryUtil.memGetInt(faceDataPtr + (i * 4 * 2));
-                    //depth[i] = MemoryUtil.memGetInt(faceDataPtr + (i * 4 * 2) + 4);
-
-                    long value = MemoryUtil.memGetLong(faceDataPtr+i*8);
-                    colour[i] = (int)value;
-                    depth[i] = (int) (value>>>32);
-                }
-                textureData[face] = new ColourDepthTextureData(colour, depth, MODEL_TEXTURE_SIZE, MODEL_TEXTURE_SIZE);
-            }
+        for (int face = 0; face < 6; face++) {//Create texture data
+            textureData[face] = readBakedFace(this.bakeScratchBuffer, face);
         }
 
 
         boolean hasDarkenedTextures = (flags&2)!=0;
         boolean isShaded = (flags&1)!=0;
+        boolean usesAmbientOcclusion = (flags&SoftwareModelTextureBakery.USES_AMBIENT_OCCLUSION)!=0;
         ChunkSectionLayer layer = null;
         if (layer==null && (flags&4)!=0) {
             //we do an extra check here to be sure texture is translucent
 
-            //TODO: check this is right
-            boolean anyTranslucent = false;
+            //A model whose translucent-layer quads show stays translucent even when every texel it draws is fully
+            // opaque. Glass and panes are like that: in the solid layer their faces were drawn opaque wherever the
+            // border texels of the glass landed, a pattern of bright lines from far away, where loaded chunks show
+            // faint glass
+            boolean anyTranslucent = (flags&SoftwareModelTextureBakery.TRANSLUCENT_LAYER_SHOWS)!=0;
             for (var face : textureData) {
-                anyTranslucent|=TextureUtils.hasTranslucentPixel(face);
                 if (anyTranslucent) break;
+                anyTranslucent|=TextureUtils.hasTranslucentPixel(face);
             }
             if (anyTranslucent) {
                 layer = ChunkSectionLayer.TRANSLUCENT;
@@ -296,15 +306,56 @@ public class ModelFactory {
         if (layer==null && (flags&8)!=0) {
             layer = ChunkSectionLayer.CUTOUT;
         }
-        if (bake.state.is(BlockTags.LEAVES)) {
-            layer = ChunkSectionLayer.SOLID;
+        boolean leaves = bake.state.is(BlockTags.LEAVES);
+        if (leaves) {
+            // The bakery keeps the sprite's alpha even when it writes every texel to the stencil.
+            layer = this.cutoutLeaves && this.storage.supportsCutoutLeaves()
+                    ? ChunkSectionLayer.CUTOUT : ChunkSectionLayer.SOLID;
         }
         if (layer == null) {
             layer = ChunkSectionLayer.SOLID;
         }
 
 
-        var bakeResult = this.processTextureBakeResult(bake.blockId, bake.state, textureData, isShaded, hasDarkenedTextures, layer);
+        //Only a model that culls itself on all six sides is marked to hide its faces next to an equal block
+        // (ModelQueries.cullsSame). Panes and iron bars do so only when they connect on all four sides; a straight
+        // pane wall never hides the faces between its panes. Between two such equal blocks, Sodium leaves out only the
+        // quads whose cullface is the shared face; a quad without a cullface is always drawn. Two kinds of such quads
+        // show at LOD range, and a face that has them is also meshed there (ModelQueries.faceShowsNextToEqualBlock):
+        // - pixels deeper than 1/16 inside the block, like the glass sheet that a connected pane shows to its neighbour
+        // - quads that lie on the face itself: the top and bottom edges of panes and iron bars connected on all four
+        //   sides, which loaded chunks draw between stacked ones, as at the crossings of pane walls and inside a block
+        //   of panes or bars
+        //Such a face is baked without the quads whose cullface is that face, such as the 2 pixel edge at the end of a
+        // connected pane's arm. Sodium also leaves those quads out next to a block with a full occluding face and next to
+        // two blocks in BlockTags.BARS, but draws them next to glass, ice, slime, walls and panes of another colour;
+        // there the face lacks them.
+        //Quads without a cullface that lie inside the block and that the first bake hides, such as the inner cube of
+        // slime and honey, are left out: those blocks keep one flat picture per face. Solid-layer models are left out:
+        // no vanilla solid-layer block that culls itself has quads without a cullface on its faces.
+        boolean[] facesShowNextToEqualBlock = new boolean[6];
+        if (!leaves && layer != ChunkSectionLayer.SOLID && !(bake.state.getBlock() instanceof LiquidBlock) && cullsItselfOnAllSides(bake.state)) {
+            var deepestDepths = computeModelDepth(textureData, TextureUtils.WRITE_CHECK_ALPHA, TextureUtils.DEPTH_MODE_MAX);
+            for (int face = 0; face < 6; face++) {
+                boolean hasDeepPixels = deepestDepths[face] > DEEP_PIXEL_DEPTH;
+                //The second bake drops the face's colours per mip level, which belong to the face as first baked
+                int[] mipColoursOfFirstBake = this.bakery2.getSpriteMipColours()[face];
+                this.bakery2.renderFaceWithoutItsCullfaceQuads(bake.state, face, this.bakeScratchBuffer);
+                var faceWithoutCullfaceQuads = readBakedFace(this.bakeScratchBuffer, face);
+                boolean hasQuadsWithoutCullface = TextureUtils.getWrittenPixelCount(faceWithoutCullfaceQuads, TextureUtils.WRITE_CHECK_ALPHA) != 0;
+                boolean quadsWithoutCullfaceLieOnFace = hasQuadsWithoutCullface
+                        && TextureUtils.computeDepth(faceWithoutCullfaceQuads, TextureUtils.DEPTH_MODE_MAX, TextureUtils.WRITE_CHECK_ALPHA) < ON_FACE_DEPTH;
+                facesShowNextToEqualBlock[face] = hasDeepPixels || quadsWithoutCullfaceLieOnFace;
+                if (facesShowNextToEqualBlock[face] && hasQuadsWithoutCullface) {
+                    textureData[face] = faceWithoutCullfaceQuads;
+                } else {
+                    this.bakery2.getSpriteMipColours()[face] = mipColoursOfFirstBake;
+                }
+            }
+        }
+
+        var bakeResult = this.processTextureBakeResult(bake.blockId, bake.state, textureData, isShaded, usesAmbientOcclusion,
+                hasDarkenedTextures, layer, facesShowNextToEqualBlock);
         if (bakeResult!=null) {
             this.uploadResults.add(bakeResult);
         }
@@ -382,7 +433,7 @@ public class ModelFactory {
     private static final int FLUID_ALPHA_OVERRIDE = Math.clamp(Integer.getInteger("voxy.debugWaterAlpha", -1), -1, 255);
     private static final java.util.concurrent.atomic.AtomicBoolean FLUID_ALPHA_LOGGED = new java.util.concurrent.atomic.AtomicBoolean();
 
-    private ModelBakeResultUpload processTextureBakeResult(int blockId, BlockState blockState, ColourDepthTextureData[] textureData, boolean isShaded, boolean darkenedTinting, ChunkSectionLayer layer) {
+    private ModelBakeResultUpload processTextureBakeResult(int blockId, BlockState blockState, ColourDepthTextureData[] textureData, boolean isShaded, boolean usesAmbientOcclusion, boolean darkenedTinting, ChunkSectionLayer layer, boolean[] facesShowNextToEqualBlock) {
         if (this.idMappings[blockId] != -1) {
             //This should be impossible to reach as it means that multiple bakes for the same blockId happened and where inflight at the same time!
             throw new IllegalStateException("Block id already added: " + blockId + " for state: " + blockState);
@@ -484,31 +535,10 @@ public class ModelFactory {
         boolean needsDoubleSidedQuads = (depths[0] < -0.1 && depths[1] < -0.1) || (depths[2] < -0.1 && depths[3] < -0.1) || (depths[4] < -0.1 && depths[5] < -0.1);
 
 
-        boolean cullsSame = false;
-
-        {
-            //TODO: Could also move this into the RenderDataFactory and do it on the actual blockstates instead of a guestimation
-            boolean allTrue = true;
-            boolean allFalse = true;
-            //Guestimation test for if the block culls itself
-            for (var dir : Direction.values()) {
-                if (blockState.skipRendering(blockState, dir)) {
-                    allFalse = false;
-                } else {
-                    allTrue = false;
-                }
-            }
-
-            if (allFalse == allTrue) {//If only some sides where self culled then abort
-                cullsSame = false;
-                //if (LOGGED_SELF_CULLING_WARNING.add(blockState))
-                //    Logger.info("Warning! blockstate: " + blockState + " only culled against its self some of the time");
-            }
-
-            if (allTrue) {
-                cullsSame = true;
-            }
-        }
+        // Coarse meshes need only the canopy surface. The one-block mesh
+        // keeps the layers visible through holes in a cutout leaf.
+        boolean cutoutLeaves = layer == ChunkSectionLayer.CUTOUT && blockState.is(BlockTags.LEAVES);
+        boolean cullsSame = cutoutLeaves || cullsItselfOnAllSides(blockState);
 
 
         //Each face gets 1 byte, with the top 2 bytes being for whatever
@@ -527,12 +557,14 @@ public class ModelFactory {
 
         //TODO: add a bunch of control config options for overriding/setting options of metadata for each face of each type
         int injectTintBitMask = 0;
+        int alphaTestedFaceMask = 0;
         for (int face = 5; face != -1; face--) {//In reverse order to make indexing into the metadata long easier
             long faceUploadPtr = uploadPtr + 4L * face;//Each face gets 4 bytes worth of data
             metadata <<= 8;
             float offset = depths[face];
             if (offset < -0.1) {//Face is empty, so ignore
                 metadata |= 0xFF;//Mark the face as non-existent
+                this.faceDepthCache[modelId*6+face] = 0;
                 //Set to -1 as safepoint
                 MemoryUtil.memPutInt(faceUploadPtr, -1);
 
@@ -552,6 +584,11 @@ public class ModelFactory {
             //TODO: add alot of config options for the following
             boolean occludesFace = true;
             occludesFace &= layer != ChunkSectionLayer.TRANSLUCENT;//If its translucent, it doesnt occlude
+            //A fluid occludes nothing, as in vanilla. The LOD draws its surface below the top of its cell (the surface
+            // drop in lod/fluid.glsl), so a stone face culled against lava left an open band above the lava at a pool rim
+            occludesFace &= !isFluid;
+            // Even dense leaves can reveal a branch through a few transparent texels.
+            occludesFace &= !cutoutLeaves;
 
             //TODO: make this an option, basicly if the face is really close, it occludes otherwise it doesnt
             occludesFace &= offset < 0.1;//If the face is rendered far away from the other face, then it doesnt occlude
@@ -570,8 +607,13 @@ public class ModelFactory {
 
             metadata |= canBeOccluded?4:0;
 
-            //Face uses its own lighting if its not flat against the adjacent block & isnt traslucent
-            metadata |= (offset > 0.01 || layer == ChunkSectionLayer.TRANSLUCENT)?0b1000:0;
+            //Only a face set back from the block border takes the light of its own block. A flat face, translucent ones
+            // included (ice, honey, slime, stained glass), takes the light of the block it looks into, as Sodium lights
+            // it. Its own cell holds less light: ice and honey tops came out about 10 luma darker than loaded chunks
+            metadata |= (offset > 0.01)?0b1000:0;
+
+            //Sodium draws some of the face's quads even against an equal neighbour, see processModelResult
+            metadata |= facesShowNextToEqualBlock[face]?0b10000:0;
 
 
 
@@ -588,6 +630,7 @@ public class ModelFactory {
             // this is cursed also warning stuff at 63 (i.e half a pixel from the end will be clamped to the end)
             int enc = Math.round(offset*64);
             faceModelData |= Math.min(enc,62)<<16;
+            this.faceDepthCache[modelId*6+face] = (byte) Math.max(0, Math.min(enc, 62));
             //Still have 11 bits free
 
             //Stuff like fences are solid, however they have extra side piece that mean it needs to have discard on
@@ -598,7 +641,14 @@ public class ModelFactory {
             needsAlphaDiscard &= layer != ChunkSectionLayer.TRANSLUCENT;//Translucent doesnt have alpha discard
             faceModelData |= needsAlphaDiscard?1<<22:0;
 
-            faceModelData |= ((!faceCoversFullBlock)&&layer != ChunkSectionLayer.TRANSLUCENT)?1<<23:0;//Alpha discard override, translucency doesnt have alpha discard
+            boolean alphaDiscardOnMergedQuads = (!faceCoversFullBlock)&&layer != ChunkSectionLayer.TRANSLUCENT;
+            faceModelData |= alphaDiscardOnMergedQuads?1<<23:0;//Alpha discard override, translucency doesnt have alpha discard
+
+            //quads.frag drops a pixel of these faces where the mipped alpha is below one half, so their mip levels must
+            // keep the share of the face that passes that test (MipGen.putTextures)
+            if ((needsAlphaDiscard || alphaDiscardOnMergedQuads) && !isFluid) {
+                alphaTestedFaceMask |= 1<<face;
+            }
 
             //Bits 24,25 are tint metadata
             if (tintSources!=null) {//We have a tint
@@ -616,12 +666,37 @@ public class ModelFactory {
 
         metadata |= fullyOpaque?(1L<<(48+6)):0;
 
+        //Sodium's smooth lighting darkens a face that looks into a block whose shade brightness is below 1 (ice, slime,
+        // leaves: BlockBehaviour.getShadeBrightness gives 0.2 for any full collision shape; glass and honey give 1).
+        // Bit 59 is for blocks that are not fully opaque; a face that looks into an opaque block is culled. Leaves are
+        // baked fully opaque, so they carry only bit 62, which the faces behind their holes read
+        // Read the block directly so an Iris pack cannot scale the shade twice.
+        boolean hasShadeBrightnessBelowOne = ((AccessorBlockBehaviour) blockState.getBlock())
+                .voxy$getShadeBrightness(blockState, EmptyBlockGetter.INSTANCE, BlockPos.ZERO) < 1.0f;
+        metadata |= (!fullyOpaque && hasShadeBrightnessBelowOne)?(1L<<(48+11)):0;
+        metadata |= hasShadeBrightnessBelowOne?(1L<<(48+14)):0;
+
         boolean canBeCorrectlyRendered = true;//This represents if a model can be correctly (perfectly) represented
         // i.e. no gaps
 
         //block emission
         metadata |= ((long)getBlockLightEmission(blockState))<<(48+7);
 
+        //Sodium asks the Fabric API registry whether a fluid face against this block shows the overlay texture
+        // (glass, ice, leaves), and leaves out the inward copy of such a face (RenderDataFactory.inwardCopyOfFace)
+        metadata |= FluidRenderingRegistry.isBlockTransparent(blockState.getBlock())?(1L<<(48+12)):0;
+
+        // A solid bake can hide faces behind gaps that Minecraft leaves open.
+        // Cutout leaves already expose those faces through the ordinary mesh path.
+        boolean hasHolesDrawnOpaque = false;
+        if (layer == ChunkSectionLayer.SOLID && !ModelBlockRenderer.forceOpaque(this.cutoutLeaves, blockState)) {
+            for (var face : textureData) {
+                hasHolesDrawnOpaque |= TextureUtils.hasTransparentPixelWhereDrawn(face);
+            }
+        }
+        metadata |= hasHolesDrawnOpaque?(1L<<(48+13)):0;
+
+        if (cutoutLeaves) metadata |= ModelQueries.CUTOUT_LEAVES;
         this.metadataCache[modelId] = metadata;
 
         uploadPtr += 4*6;
@@ -637,6 +712,20 @@ public class ModelFactory {
         modelFlags |= isShaded?8:0;//model has AO and shade
         modelFlags |= isFluid?16:0;//fluid side faces need their geometry snapped to block boundaries
         modelFlags |= needsDoubleSidedQuads?32:0;//keep crossed/partial models when rejecting rear-facing quads
+        //Whether Sodium lights the block smoothly, which is also when loaded chunks draw ambient occlusion on it: models
+        // that turn ambient occlusion off (iron bars, panes, plants, rails, ladders) and blocks that give light have none.
+        // Sodium lights water smoothly too and every other fluid flat (DefaultFluidRenderer), as the OpenGL port does
+        // with its flag 32. The SSAO pass reads the flag (quad_util.glsl), so dense bar fields are not darkened by an
+        // occlusion that loaded chunks never draw; water is translucent and never reaches that pass. The shade of the
+        // block in front (computeAdjacentBlockShade) also applies only to models with the flag
+        boolean usesSmoothLighting = isFluid?blockState.getFluidState().is(FluidTags.WATER)
+                :(usesAmbientOcclusion && blockState.getLightEmission() == 0);
+        modelFlags |= usesSmoothLighting?64:0;
+        modelFlags |= cutoutLeaves ? 128 : 0;
+        // At grazing angles a pixel can cover a whole flower or grass face.
+        if (!cutoutLeaves && layer == ChunkSectionLayer.CUTOUT && !isFluid && this.storage.needsWholeLeafMip()) {
+            modelFlags |= 256;
+        }
 
         //modelFlags |= blockRenderLayer == RenderLayer.getSolid()?0:1;// should discard alpha
         MemoryUtil.memPutInt(uploadPtr, modelFlags); uploadPtr += 4;
@@ -690,9 +779,7 @@ public class ModelFactory {
             if (!this.biomes.isEmpty()) {
                 uploadResult.biomeUploadIndex = biomeIndex;
                 long clrUploadPtr = (uploadResult.biomeUpload = new MemoryBuffer(4L * this.biomes.size())).address;
-                for (var biome : this.biomes) {
-                    MemoryUtil.memPutInt(clrUploadPtr, this.biomeTintColour(tintSources, blockState, biome)); clrUploadPtr += 4;
-                }
+                this.writeBiomeColours(clrUploadPtr, modelId, tintSources, blockState);
             }
         }
         uploadPtr += 4;
@@ -717,13 +804,22 @@ public class ModelFactory {
         //TODO callback to inject extra data into the model data
 
 
-        MipGen.putTextures(darkenedTinting, textureData, injectTintBitMask, uploadResult.texture);
+        var alphaTestedFaces = new MipGen.AlphaTestedFaces(alphaTestedFaceMask, this.bakery2.getAlphaCoverageCutoff(),
+                this.bakery2.getAlphaCutoffBias(), cutoutLeaves);
+        MipGen.putTextures(darkenedTinting, textureData, this.bakery2.getSpriteMipColours(), injectTintBitMask,
+                alphaTestedFaces, uploadResult.texture);
+        if (cutoutLeaves || ((modelFlags & 256) != 0 && !usesAmbientOcclusion)) {
+            this.storage.prepareLeafMips(uploadResult.texture, this.bakery2.getSpriteMipColours());
+        }
 
         //glGenerateTextureMipmap(this.textures.id);
 
         // Publish the complete CPU model before exposing the mapping to RenderDataFactory.
         this.storage.stageModelData(modelId, uploadResult.model, uploadResult.biomeUploadIndex,
                 uploadResult.biomeUpload, uploadResult.texture);
+        if (cutoutLeaves && this.storage.needsWholeLeafMip()) {
+            this.storage.applyWholeLeafMip(uploadResult.model, this.bakery2.getSpriteMipColours());
+        }
 
         //Set the mapping at the very end
         this.idMappings[blockId] = modelId;
@@ -746,7 +842,9 @@ public class ModelFactory {
                 .get(state.getFluidState())
                 .stillMaterial()
                 .sprite();
-        FluidAnimation animation = FluidAnimation.of(sprite, this.bakery2.atlasWidth(), this.bakery2.atlasHeight());
+        FluidAnimation animation = this.fluidAnimationsBySprite.computeIfAbsent(sprite.contents().name(),
+                id -> Optional.ofNullable(FluidAnimation.load(sprite, this.bakery2.atlasWidth(), this.bakery2.atlasHeight())))
+                .orElse(null);
         if (animation == null) return;//Static fluid texture, nothing to animate
         this.animatedFluids.add(new AnimatedFluid(modelId, state, darkened, textureData, tintBitInjectionMask, animation));
     }
@@ -794,7 +892,9 @@ public class ModelFactory {
             }
         }
         var upload = new ModelTextureUpload(fluid.modelId, new MemoryBuffer((2L*3*computeSizeWithMips(MODEL_TEXTURE_SIZE))*4));
-        MipGen.putTextures(fluid.darkened, fluid.textureData, fluid.tintBitInjectionMask, upload.texture);
+        //A fluid bake records no colours per mip level
+        MipGen.putTextures(fluid.darkened, fluid.textureData, null, fluid.tintBitInjectionMask, MipGen.AlphaTestedFaces.NONE,
+                upload.texture);
         this.uploadResults.add(upload);
     }
 
@@ -878,14 +978,7 @@ public class ModelFactory {
             int biomeIndex = (i++) * this.biomes.size();
             MemoryUtil.memPutLong(modelUpPtr, Integer.toUnsignedLong(entry.left())|(Integer.toUnsignedLong(biomeIndex)<<32));modelUpPtr+=8;
             long clrUploadPtr = result.biomeColourBuffer.address + biomeIndex * 4L;
-            for (var biomeE : this.biomes) {
-                //Every slot must be written and the pointer must always advance. The row is
-                //indexed by biome id, so skipping the write of a null slot (which is what this
-                //used to do, together with the advance) moves every later biome one slot to the
-                //left: water then takes the colour of its neighbouring biome and shows hard
-                //bands at biome borders. This held the whole table at the wrong ids.
-                MemoryUtil.memPutInt(clrUploadPtr, this.biomeTintColour(colourProvider, entry.right(), biomeE)); clrUploadPtr += 4;
-            }
+            this.writeBiomeColours(clrUploadPtr, entry.left(), colourProvider, entry.right());
             if (DEBUG_BIOME_TINT && entry.right().getBlock() instanceof LiquidBlock) {
                 long ptr = result.biomeColourBuffer.address + biomeIndex * 4L;
                 var parts = new StringBuilder();
@@ -904,6 +997,23 @@ public class ModelFactory {
 
         this.storage.stageBiomeData(result.biomeColourBuffer, result.modelBiomeIndexPairs);
         return result;
+    }
+
+    /** Mesh workers read immutable rows so a biome upload cannot change a blend halfway through a face. */
+    public int[] getWaterTints(int modelId) {
+        return this.waterTints.get(modelId);
+    }
+
+    private void writeBiomeColours(long address, int modelId, List<BlockTintSource> sources, BlockState state) {
+        boolean water = this.waterBlendRadius > 0 && state.getBlock() instanceof LiquidBlock
+                && state.getFluidState().is(FluidTags.WATER);
+        int[] row = water ? new int[this.biomes.size()] : null;
+        for (int i = 0; i < this.biomes.size(); i++) {
+            int colour = this.biomeTintColour(sources, state, this.biomes.get(i));
+            MemoryUtil.memPutInt(address + i * 4L, colour);
+            if (water) row[i] = colour;
+        }
+        if (water) this.waterTints.set(modelId, row);
     }
 
     //The colour table is indexed by biome id, so one id is one slot. A biome id the
@@ -1052,6 +1162,37 @@ public class ModelFactory {
         return biomeDependent[0];
     }
 
+    //A face whose written pixels reach deeper than this into the block, in blocks, has deep pixels (see processModelResult)
+    private static final float DEEP_PIXEL_DEPTH = 1f/16;
+    //Pixels closer to the face than this, in blocks (half a texel), lie on the face. The edges of panes lie on it and
+    // those of iron bars 0.001 texels inside; the inner cube of honey lies one texel inside and stays out
+    private static final float ON_FACE_DEPTH = 0.5f/16;
+
+    private static ColourDepthTextureData readBakedFace(long bakeBuffer, int face) {
+        final int FACE_SIZE = MODEL_TEXTURE_SIZE * MODEL_TEXTURE_SIZE;
+        long faceDataPtr = bakeBuffer + (FACE_SIZE * 4L) * face * 2;
+        int[] colour = new int[FACE_SIZE];
+        int[] depth = new int[FACE_SIZE];
+        for (int i = 0; i < FACE_SIZE; i++) {
+            long value = MemoryUtil.memGetLong(faceDataPtr+i*8L);
+            colour[i] = (int)value;
+            depth[i] = (int) (value>>>32);
+        }
+        return new ColourDepthTextureData(colour, depth, MODEL_TEXTURE_SIZE, MODEL_TEXTURE_SIZE);
+    }
+
+    //TODO: Could also move this into the RenderDataFactory and do it on the actual blockstates instead of a guestimation
+    //Guestimation test for if the block culls itself. A block that culls itself on only some sides counts as not
+    // culling itself
+    private static boolean cullsItselfOnAllSides(BlockState blockState) {
+        for (var dir : Direction.values()) {
+            if (!blockState.skipRendering(blockState, dir)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static float[] computeModelDepth(ColourDepthTextureData[] textures, int checkMode) {
         return computeModelDepth(textures, checkMode, TextureUtils.DEPTH_MODE_AVG);
     }
@@ -1098,6 +1239,11 @@ public class ModelFactory {
 
     public final long getModelMetadataFromClientId(int clientId) {
         return this.metadataCache[clientId];
+    }
+
+    //How far the face plane lies inside the block from the face's own side, in 64ths of a block (0 to 62)
+    public final int getFaceDepth(int clientId, int face) {
+        return this.faceDepthCache[clientId*6+face];
     }
 
 

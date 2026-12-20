@@ -25,6 +25,14 @@
   "voxy.config.general.renderDistance": "Render distance",
   "voxy.config.general.renderDistance.tooltip": "Render distance of voxy in chunks",
 
+  "voxy.config.general.netherFogDistance": "Nether fog distance",
+  "voxy.config.general.netherFogDistance.tooltip": "Sets how far you can see before fog fully obscures terrain in the Nether. Vanilla uses Minecraft's fog distance. Requires Fog only or Fog and fade.",
+  "voxy.config.general.endFogDistance": "End fog distance",
+  "voxy.config.general.endFogDistance.tooltip": "Sets how far you can see before fog fully obscures terrain in the End, including during the dragon fight. Vanilla uses Minecraft's fog distance. Requires Fog only or Fog and fade.",
+  "voxy.config.general.fogDistance.vanilla": "Vanilla",
+  "voxy.config.general.fogDistance.chunk": "1 chunk",
+  "voxy.config.general.fogDistance.chunks": "%s chunks",
+
   "voxy.config.general.environmental_fog": "Fog and fade effect",
   "voxy.config.general.environmental_fog.tooltip": "Configures the environmental fog and fade effects",
   "voxy.config.general.environmental_fog.fog_and_fade": "Fog and fade",

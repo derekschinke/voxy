@@ -38,13 +38,13 @@ export JAVA_HOME=../../tools/jdk-25
 
 Le jar sort dans `build/libs/voxy-0.2.20-beta-<sha>.jar`.
 
-## Le jar
+## Ancien jar du portage initial
 
 - Fichier : `build/libs/voxy-0.2.20-beta-840da57.jar`
 - Taille : 12 869 150 octets
 - SHA-256 : `e526f1d65fac7f1cb0fbadd101d0e61d1fc7acb51cf6f5b25665e19016b960c0`
 
-Le jar est déjà construit. Il n'a pas été reconstruit pour ce README.
+Pour utiliser Iris, compilez la version actuelle du projet.
 
 ## Changements du port
 
@@ -82,8 +82,19 @@ Tout est mesuré sur Minecraft 26.4, Vulkan, Intel Arc A750, avec la ligne
   22 655 pixels sur 248 000 changent à hauteur d'œil.
 
 Non vérifié : un vrai redimensionnement par le compositeur (seulement `/voxyresize`),
-Iris et les packs de shaders, le rendu LoD au-delà d'une distance de rendu de 5, et la
+le rendu LoD au-delà d'une distance de rendu de 5, et la
 machine du rapport d'eau (Arc B580 sous Windows).
+
+## Iris sous Vulkan
+
+Iris est facultatif. Pour Minecraft 26.4, utilisez [Iris 1.12.3 pour Fabric](https://modrinth.com/mod/iris/version/1.12.3%2B26.4-fabric)
+ou une version ultérieure compatible. Dans Complementary, désactivez **Border Fog**
+pour réduire la bande de brouillard à la limite du terrain proche.
+
+Voxy dessine le terrain distant avec ses propres shaders après la dernière passe d’Iris.
+Le brouillard de Voxy reprend la couleur du ciel du pack. L’éclairage et les ombres
+du pack ne s’appliquent pas au terrain distant. Consultez les
+[notes sur le rendu avec Iris](docs/VULKAN_PORT.md#optional-iris-support-on-vulkan).
 
 ## Ce qui reste ouvert
 
@@ -92,7 +103,6 @@ machine du rapport d'eau (Arc B580 sous Windows).
   d'émettre les cellules manquantes dans le mesher. Non fait.
 - 2 pixels sombres restent à hauteur d'œil et 0 du dessus ; ils sont sur le terrain,
   pas sur la nappe.
-- Iris : aucun support de pack de shaders. Les hooks 26.3 n'ont pas été portés.
 - F3 : aucune entrée Voxy dans l'écran de débogage. La ligne de log est le seul relevé.
 - Chunky : aucun hook de pré-génération.
 - Budget mémoire : `vramUsedMb` demande `VK_EXT_memory_budget`.

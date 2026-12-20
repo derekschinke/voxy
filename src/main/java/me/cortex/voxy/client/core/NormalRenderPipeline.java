@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core;
 
+import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.gl.GlFramebuffer;
 import me.cortex.voxy.client.core.gl.GlTexture;
@@ -9,6 +10,7 @@ import me.cortex.voxy.client.core.rendering.hierachical.HierarchicalOcclusionTra
 import me.cortex.voxy.client.core.rendering.hierachical.NodeCleaner;
 import me.cortex.voxy.client.core.rendering.post.FullscreenBlit;
 import me.cortex.voxy.client.core.util.GPUTiming;
+import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 
 import java.util.List;
@@ -100,10 +102,9 @@ public class NormalRenderPipeline extends AbstractRenderPipeline {
             float end = viewport.fogParameters.environmentalEnd();
             if (Math.abs(end-start)>1) {
                 float invEndFogDelta = 1f / (end - start);
-                float endDistance = Math.max(VoxyRenderSystem.getVanillaRenderDistance(), 20*16);//TODO: make this constant a config option
-                endDistance *= (float)Math.sqrt(3);
                 float startDelta = -start * invEndFogDelta;
-                glUniform4f(4, invEndFogDelta, startDelta, Math.clamp(endDistance*invEndFogDelta+startDelta, 0, 1),0);//
+                float maxOpacity = DimensionFog.maxOpacity(Minecraft.getInstance().level, invEndFogDelta, startDelta, 1f);
+                glUniform4f(4, invEndFogDelta, startDelta, maxOpacity, 0);
                 glUniform4f(5, viewport.fogParameters.red(), viewport.fogParameters.green(), viewport.fogParameters.blue(), viewport.fogParameters.alpha());
             } else {
                 glUniform4f(4, 0, 0, 0, 0);
@@ -123,6 +124,9 @@ public class NormalRenderPipeline extends AbstractRenderPipeline {
         }
 
         glBindTextureUnit(3, this.colourSSAOTex.id);
+        int skyTexture = getSkyTexture();
+        glBindTextureUnit(4, skyTexture);
+        glUniform1i(7, skyTexture != 0 ? 1 : 0);
 
         //Do alpha blending
         //Unbelievably jank hack, only blit out to the framebuffer if we are rendering fog
@@ -136,6 +140,18 @@ public class NormalRenderPipeline extends AbstractRenderPipeline {
             glDisable(GL_DEPTH_TEST);
         }
         //glBlitNamedFramebuffer(this.fbSSAO.id, sourceFrameBuffer, 0,0, viewport.width, viewport.height, 0,0, viewport.width, viewport.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+
+    //With improved fog the game draws the sky into its own texture and copies it to the screen after the solid terrain,
+    // only where nothing has written depth yet. Voxy runs before that copy and writes depth for its translucent faces,
+    // so the final blit blends those faces over the sky texture itself. Without improved fog the sky is already on the
+    // screen and this returns 0.
+    private static int getSkyTexture() {
+        var sky = Minecraft.getInstance().levelRenderer.targets.sky;
+        if (sky == null) {
+            return 0;
+        }
+        return ((GlTextureView) sky.get().getColorTextureView()).glId();
     }
 
     @Override

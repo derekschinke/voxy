@@ -12,6 +12,7 @@ import me.cortex.voxy.client.core.gl.shader.ShaderLoader;
 import me.cortex.voxy.client.core.gl.shader.ShaderType;
 import me.cortex.voxy.client.core.model.IModelStore;
 import me.cortex.voxy.client.core.model.ModelStore;
+import me.cortex.voxy.client.core.rendering.bounding.StreamedBoundStore;
 import me.cortex.voxy.client.core.rendering.section.backend.AbstractSectionRenderer;
 import me.cortex.voxy.client.core.rendering.section.geometry.BasicSectionGeometryData;
 import me.cortex.voxy.client.core.rendering.util.AbstractDownloadStream;
@@ -135,6 +136,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
 
         if (this.pipeline.hasTAA()) {
             this.cullShader = Shader.make()
+                    .defineIf("SODIUM_COVERAGE", StreamedBoundStore.CULL_COVERED)
                     .apply(this.properties::apply)
                     .addSource(ShaderType.VERTEX, ShaderLoader.parse("voxy:lod/gl46/cull/raster.vert")+"\n\n\n\n"+pipeline.taaFunction("getTAA"))
                     .define("TAA")
@@ -142,6 +144,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
                     .compile();
         } else {
             this.cullShader = Shader.make()
+                    .defineIf("SODIUM_COVERAGE", StreamedBoundStore.CULL_COVERED)
                     .apply(this.properties::apply)
                     .add(ShaderType.VERTEX, "voxy:lod/gl46/cull/raster.vert")
                     .add(ShaderType.FRAGMENT, "voxy:lod/gl46/cull/raster.frag")
@@ -243,7 +246,20 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
 
         glMemoryBarrier(GL_COMMAND_BARRIER_BIT|GL_SHADER_STORAGE_BARRIER_BIT);//Barrier everything is needed
         glProvokingVertex(GL_FIRST_VERTEX_CONVENTION);
-        glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_SHORT, TRANSLUCENT_OFFSET*5*4, 4*4, Math.min(this.geometryManager.getSectionCount(), TRANSLUCENT_DRAW_COUNT), 0);
+        int maxDrawCount = Math.min(this.geometryManager.getSectionCount(), TRANSLUCENT_DRAW_COUNT);
+        if (this.pipeline.drawsTranslucentDepthSeparately()) {
+            //Quads are sorted only within one direction, so a nearer face can be drawn before a farther face of
+            // another direction. Without depth writes the farther face still blends in instead of failing the depth test.
+            glDepthMask(false);
+            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_SHORT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+            //The same draw with colour masked leaves the nearest translucent depth, which the later passes read
+            glDepthMask(true);
+            glColorMask(false, false, false, false);
+            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_SHORT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+            glColorMask(true, true, true, true);
+        } else {
+            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_SHORT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+        }
 
         glEnable(GL_CULL_FACE);
         glBindVertexArray(0);
@@ -277,7 +293,11 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
         {//Test occlusion
             this.cullShader.bind();
             if (this.pipeline.hasTAA()) this.pipeline.bindUniforms();//Used for shader TAA
-            if (Capabilities.INSTANCE.repFragTest) {
+            // A single representative pixel cannot prove the whole box is covered.
+            if (StreamedBoundStore.CULL_COVERED) {
+                glBindTextureUnit(4, viewport.depthBoundingBuffer.getDepthTex().id);
+                glBindSampler(4, 0);
+            } else if (Capabilities.INSTANCE.repFragTest) {
                 glEnable(GL_REPRESENTATIVE_FRAGMENT_TEST_NV);
             }
             glBindVertexArray(GlVertexArray.STATIC_VAO);
@@ -296,7 +316,9 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
             glDepthMask(true);
             glColorMask(true, true, true, true);
             glDisable(GL_DEPTH_TEST);
-            if (Capabilities.INSTANCE.repFragTest) {
+            if (StreamedBoundStore.CULL_COVERED) {
+                glBindTextureUnit(4, 0);
+            } else if (Capabilities.INSTANCE.repFragTest) {
                 glDisable(GL_REPRESENTATIVE_FRAGMENT_TEST_NV);
             }
         }

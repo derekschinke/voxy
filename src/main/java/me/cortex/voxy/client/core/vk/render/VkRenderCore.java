@@ -1,7 +1,9 @@
 package me.cortex.voxy.client.core.vk.render;
 
+import me.cortex.voxy.client.core.TerrainShadowMap;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import me.cortex.voxy.client.config.VoxyConfig;
+import me.cortex.voxy.client.core.DimensionFog;
 import me.cortex.voxy.client.core.RenderProperties;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
 import me.cortex.voxy.client.core.model.ModelBakerySubsystem;
@@ -27,6 +29,7 @@ import me.cortex.voxy.common.world.WorldEngine;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.fog.FogData;
 
 import java.util.Arrays;
 import java.util.List;
@@ -41,9 +44,8 @@ import static org.lwjgl.vulkan.VK10.*;
 // shares the CPU-side services (node manager, mesh generation, model bakery,
 // render-distance tracking) with the GL path.
 //
-//Everything records into MC's frame command buffer from the render hook
-// (MixinSodiumOpaqueVkFrame, TAIL of Sodium's opaque terrain draw), between
-// MC's opaque terrain pass and the rest of its frame. No OpenGL is touched.
+// With Iris shaders, draw after the pack finishes the scene. Otherwise draw before
+// classic transparency so the seabed remains visible through the water.
 public class VkRenderCore {
     private final WorldEngine worldIn;
     private static final java.util.concurrent.atomic.AtomicInteger FRAME_LOGS = new java.util.concurrent.atomic.AtomicInteger(3);
@@ -61,13 +63,17 @@ public class VkRenderCore {
     private final VkNodeCleaner nodeCleaner;
     private final VkTraversal traversal;
     private final VkTerrainRenderer terrainRenderer;
+    private final TerrainShadowMap terrainShadows;
     private final VkCompositor compositor;
     private final VkSSAO ssao;
     private final VkBoundRenderer boundRenderer;
     private final StreamedBoundStore visibleSectionStream;
+    private final VkGpuTimer gpuTimer;
     private boolean shutDown = false;
     private final RenderDistanceTracker renderDistanceTracker;
     private final ViewportSelector<VkViewport> viewportSelector;
+    //The stretch stretchClearAirFog applied to this frame's fog; 1 when it applied none.
+    private float clearAirFogStretch = 1.0f;
 
     public VkRenderCore(WorldEngine world, ServiceManager sm) {
         world.acquireRef();
@@ -107,6 +113,10 @@ public class VkRenderCore {
             //Ownership transfers to the bakery after its constructor succeeds.
             gpuRollback.remove(releaseModelStore);
             gpuRollback.addFirst(this.modelService::shutdown);
+            if (me.cortex.voxy.client.core.util.IrisUtil.irisPipelineActive()) {
+                this.modelService.factory.setCustomBlockStateMapping(
+                        net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings.INSTANCE.getBlockStateIds());
+            }
             this.renderGen = new RenderGenerationService(world, this.modelService, sm, false);
             cpuRollback.addFirst(this.renderGen::shutdown);
 
@@ -124,8 +134,12 @@ public class VkRenderCore {
             this.traversal = new VkTraversal(this.frameCtx, this.uploadStream, this.downloadStream,
                     this.properties, this.nodeManager, this.nodeCleaner, this.renderGen);
             gpuRollback.addFirst(this.traversal::free);
-            this.terrainRenderer = new VkTerrainRenderer(this.frameCtx, this.uploadStream, this.downloadStream,
-                    this.properties, this.geometryData, this.modelStore);
+            this.gpuTimer = new VkGpuTimer(this.frameCtx);
+            gpuRollback.addFirst(this.gpuTimer::free);
+            this.terrainShadows = new TerrainShadowMap(world);
+            cpuRollback.addFirst(this.terrainShadows::close);
+            this.terrainRenderer = new VkTerrainRenderer(terrainShadows, this.frameCtx, this.uploadStream, this.downloadStream,
+                    this.properties, this.geometryData, this.modelStore, this.gpuTimer);
             gpuRollback.addFirst(this.terrainRenderer::free);
             this.compositor = new VkCompositor(this.frameCtx, this.uploadStream, this.properties,
                     VoxyConfig.CONFIG.getFogMode());
@@ -142,7 +156,10 @@ public class VkRenderCore {
             gpuRollback.addFirst(this.boundRenderer::free);
 
             callbacksInstalled = true;
-            world.setDirtyCallback(this.nodeManager::worldEvent);
+            world.setDirtyCallback((section, flags, neighbors) -> {
+                this.terrainShadows.invalidate(section.key);
+                this.nodeManager.worldEvent(section, flags, neighbors);
+            });
             Arrays.stream(world.getMapper().getBiomeEntries()).forEach(this.modelService::addBiome);
             world.getMapper().setBiomeCallback(this.modelService::addBiome);
             this.nodeManager.start();
@@ -194,7 +211,7 @@ public class VkRenderCore {
     }
 
     //Renders one Voxy frame into MC's frame command buffer. Called from the
-    // render hook right after MC's opaque terrain pass, on the render thread.
+    // render hook after Minecraft or Iris finishes the world pass, on the render thread.
     //
     //matrices are Sodium's per-frame ChunkRenderMatrices — the exact
     // projection+modelView MC/Sodium just drew the terrain with, INCLUDING
@@ -257,9 +274,10 @@ public class VkRenderCore {
         if (FRAME_LOGS.getAndDecrement() > 0) {
             me.cortex.voxy.common.Logger.info("Voxy VK frame cmd=0x" + Long.toHexString(frameCmd.address()));
         }
-        this.frameCtx.flushImmediate();
+        this.frameCtx.flushImmediateAtFrameStart();
         this.frameCtx.beginFrame(frameCmd);
         try {
+            this.gpuTimer.beginFrame();
             if (me.cortex.voxy.commonImpl.VoxyCommon.IS_MINE_IN_ABYSS) {//same camera trickery as the GL setupViewport
                 int sector = (((int) Math.floor(camX) >> 4) + 512) >> 10;
                 camX -= sector << 14;//10+4
@@ -268,26 +286,17 @@ public class VkRenderCore {
 
             var viewport = this.viewportSelector.getViewport();
             var voxyProjection = VoxyRenderSystem.computeProjectionMat(this.properties, matrices.projection());
-            //Vanilla fog ends at Minecraft's render distance, 256 blocks by default. Voxy draws
-            //far past that, so everything beyond 256 blocks was fogged to the sky colour and the
-            //LOD sea read as missing: the magenta probe showed nothing past 217 blocks while the
-            //sections were there. Stretch the fog to Voxy's own distance.
-            float fogScale = 1.0f;
-            if (crs.fogData != null) {
-                float mcDist = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0f;
-                float voxyDist = VoxyConfig.CONFIG.sectionRenderDistance * 32.0f;
-                if (mcDist > 1.0f && voxyDist > mcDist) fogScale = voxyDist / mcDist;
-            }
             var fog = crs.fogData == null ? null : new FogParameters(
                     crs.fogData.color.x, crs.fogData.color.y, crs.fogData.color.z, crs.fogData.color.w,
-                    crs.fogData.environmentalStart * fogScale, crs.fogData.environmentalEnd * fogScale,
-                    crs.fogData.renderDistanceStart * fogScale, crs.fogData.renderDistanceEnd * fogScale);
+                    crs.fogData.environmentalStart, crs.fogData.environmentalEnd,
+                    crs.fogData.renderDistanceStart, crs.fogData.renderDistanceEnd);
             viewport.setVanillaProjection(matrices.projection())
                     .setProjection(voxyProjection, VoxyRenderSystem.getNearPlane(), 16 * 3000)
                     .setModelView(matrices.modelView())//setModelView copies into the viewport's own matrix
                     .setCamera(camX, camY, camZ)
                     .setScreenSize(target.width, target.height)
                     .setFogParameters(fog)
+                    .setFogStretch(this.clearAirFogStretch)
                     .update();
             viewport.frameId++;
             if (viewport.width <= 0 || viewport.height <= 0) return;
@@ -341,7 +350,7 @@ public class VkRenderCore {
 
             //6. composite into MC's frame
             this.compositor.offscreenToSampled(viewport);
-            this.compositor.composite(rt);
+            this.compositor.composite(rt, this.terrainRenderer.hasPackLighting());
 
             //6.5 face masking: hand this face's depth to the next face, and report how
             //many fragments the mask threw away. Nothing runs when the index is 0.
@@ -371,10 +380,63 @@ public class VkRenderCore {
                             | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                     VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+            this.gpuTimer.endFrame();
         } finally {
             this.frameCtx.endFrame();
             this.frameCtx.pollRetired();
         }
+    }
+
+    /**
+     * Stretches Minecraft's thin clear-air fog over Voxy's distance, in place, and remembers the
+     * stretch for the composite. In any other fog it changes nothing. MixinFogRenderer calls this
+     * once a frame, when Minecraft has set up its fog and before anything reads it, so loaded
+     * chunks, entities, particles and the LOD all get the stretched fog and the haze runs on across
+     * the loaded edge without a step. The composite must not stretch the distances again.
+     *
+     * <p>The stretch is Voxy's distance divided by Minecraft's, never below 1. Minecraft's clear-air
+     * fog distances do not depend on its render distance: they come from the dimension (in the
+     * overworld the fog starts at 0 and ends at 1024 blocks; rain moves the start to -160 and the
+     * end to 768). Voxy draws many times farther than Minecraft, and with that fog the far LOD, the
+     * sea most of all, faded toward the sky colour. Stretched, the fog curve covers Voxy's distance:
+     * the LOD edge gets the clear-air fog that Minecraft gives the edge of its own render distance.
+     *
+     * <p>Water, lava, powder snow, blindness and darkness fog stay as Minecraft set them, and so
+     * does thick clear-air fog, so the LOD stays hidden there as on OpenGL. The sky and the clouds
+     * read only Minecraft's sky and cloud fog distances, which this leaves alone.
+     *
+     * @param fog      the fog Minecraft returns from FogRenderer.setupFog this frame
+     * @param clearAir true when the current dimension and fog mode allow stretching clear-air fog
+     */
+    public void stretchClearAirFog(FogData fog, boolean clearAir) {
+        this.clearAirFogStretch = clearAirFogStretch(fog, clearAir);
+        fog.environmentalStart *= this.clearAirFogStretch;
+        fog.environmentalEnd *= this.clearAirFogStretch;
+    }
+
+    private static float clearAirFogStretch(FogData fog, boolean clearAir) {
+        if (!clearAir || isThickFog(fog)) return 1.0f;
+        //For measuring: with Minecraft's own fog the LOD and loaded chunks at the same distance get the same fog,
+        // so a picture of each can be compared with Minecraft's own fog at render distance 32 (docs/WATER_CONTRACT.md)
+        if (Boolean.getBoolean("voxy.debugFogUnstretched")) return 1.0f;
+        //sectionRenderDistance counts top-level LOD sections, each 16 * 32 blocks wide. The
+        // traversal stops at the same distance.
+        float voxyDistance = VoxyConfig.CONFIG.sectionRenderDistance * 16 * 32;
+        float minecraftDistance = VoxyRenderSystem.getVanillaRenderDistance();
+        if (minecraftDistance <= 1.0f || voxyDistance <= minecraftDistance) return 1.0f;
+        return voxyDistance / minecraftDistance;
+    }
+
+    /**
+     * True when Minecraft's fog ends no farther than {@link DimensionFog#capBaseDistance()},
+     * so that the composite, unstretched, hides the LOD past the fog's end as OpenGL does. The
+     * Nether's fog ends at 96 blocks, as does the world fog of a boss fight. Stretched, that
+     * fog would stay thin or absent up to the composite's cap and leave the LOD behind
+     * Minecraft's fog wall in view. The overworld's clear-air fog ends at 768 blocks or more,
+     * past every render distance up to 32 chunks, so it keeps the stretch.
+     */
+    private static boolean isThickFog(FogData fog) {
+        return fog.environmentalEnd <= DimensionFog.capBaseDistance();
     }
 
     /**
@@ -413,8 +475,12 @@ public class VkRenderCore {
         // thread), so nothing can enqueue more work while we tear down. The model
         // bakery is NOT stopped here — its shutdown() frees GPU resources
         // (VkModelStore), so it must run AFTER the device is idle.
+        //nodeManager.stop() also frees the node GPU pipelines while the frame Minecraft
+        // submitted last may still use them; VkShaderPipeline.free only queues their
+        // destroy, and frameCtx.free() below runs it after the device is idle.
         try {
             this.worldIn.setDirtyCallback(null);
+            this.terrainShadows.close();
             this.worldIn.getMapper().setBiomeCallback(null);
             this.worldIn.getMapper().setStateCallback(null);
             this.nodeManager.stop();
@@ -448,6 +514,7 @@ public class VkRenderCore {
                 cleanupComponent("node cleaner", this.nodeCleaner::free);
                 cleanupComponent("geometry data", this.geometryData::free);
                 cleanupComponent("terrain renderer", this.terrainRenderer::free);
+                cleanupComponent("GPU timer", this.gpuTimer::free);
                 cleanupComponent("SSAO", this.ssao::free);
                 cleanupComponent("compositor", this.compositor::free);
                 cleanupComponent("viewport selector", this.viewportSelector::free);

@@ -40,6 +40,22 @@ public final class VkCmd {
         return properties.isReverseZ() ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_LESS;
     }
 
+    /**
+     * The reverse-Z-aware "farther or equal" compare op, in Vulkan constants: it passes exactly where {@link #closer}
+     * fails, so two passes that use the pair split the fragments between them.
+     */
+    public static int fartherEqual(RenderProperties properties) {
+        return properties.isReverseZ() ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
+    }
+
+    /**
+     * The sign of a depth bias that moves a depth closer to the camera: positive under reverse Z, where closer is
+     * larger.
+     */
+    public static float closerBiasSign(RenderProperties properties) {
+        return properties.isReverseZ() ? 1f : -1f;
+    }
+
     /** Expands the shared u8 cube index buffer (36 indices) to u16 at {@code dst}. */
     public static void writeCubeIndicesU16(long dst) {
         var cube = SharedIndexBuffer.generateCubeIndexBuffer();//u8 source

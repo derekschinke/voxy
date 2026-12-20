@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core.vk;
 
+import com.mojang.renderpearl.api.commands.GpuFence;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -61,6 +62,16 @@ public final class MinecraftVkHostAdapter implements IVkHost {
     /** A command buffer from Minecraft's pool that the encoder has begun recording. */
     public VkCommandBuffer allocateTransientCommandBuffer() {
         return ((VulkanCommandEncoder) this.device.createCommandEncoder()).allocateAndBeginTransientCommandBuffer();
+    }
+
+    //Minecraft 26.4: VulkanCommandEncoder.createFence keeps the index of the submit being built
+    // (currentSubmitIndex). awaitCompletion(0) returns false for that submit while it is still
+    // being built, and otherwise checks Minecraft's submit timeline semaphore with
+    // vkWaitSemaphores and a timeout of 0. The validation layer sees that check, so it agrees
+    // with Voxy on which command buffers have finished.
+    @Override
+    public GpuFence fenceForCurrentSubmit() {
+        return this.device.createCommandEncoder().createFence();
     }
 
     @Override

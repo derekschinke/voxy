@@ -17,8 +17,8 @@ import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.vulkan.VK10.*;
 
 //Pure-VK GPU->CPU readback: vkCmdCopyBuffer into a host-visible readback
-// buffer at commit(); callbacks fire from tick() once the producing frame's
-// event has signaled (the copy provably completed). Mirrors the GL
+// buffer at commit(); callbacks fire from tick() once the producing frame has
+// retired (its submit finished, so the copy completed). Mirrors the GL
 // DownloadStream fence/frame model.
 public class VkDownloadStream extends AbstractDownloadStream {
     private final VkFrameCtx ctx;
@@ -86,7 +86,7 @@ public class VkDownloadStream extends AbstractDownloadStream {
     public void commit() {
         if (this.downloadList.isEmpty()) return;
         //Capture the frame currently being recorded — the copies below land in its
-        // command buffer and complete when its event signals.
+        // command buffer and complete when that frame retires.
         this.recordFrame = this.ctx.currentFrame();
         var cmd = this.ctx.cmd();
         //Source buffers are compute/raster/transfer outputs; narrow from ALL_COMMANDS

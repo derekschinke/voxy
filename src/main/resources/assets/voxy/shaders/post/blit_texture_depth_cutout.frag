@@ -9,6 +9,11 @@ layout(binding = 1, std140) uniform CompositeParams {
     vec4 fogColour;
     //Byte 160. VkCompositor.composite writes it; it is read only under HAS_FADE.
     vec4 fadeParams;
+    vec4 boundary;
+    mat4 invVanilla;
+    mat4 previousView;
+    vec2 history;
+    vec2 atmosphere;
 };
 #ifdef EMIT_COLOUR
 layout(binding = 3) uniform sampler2D colourTex;
@@ -26,6 +31,8 @@ layout(location = 5) uniform vec4 fogColour;
 #ifdef HAS_FADE
 layout(location = 6) uniform vec4 fadeParams;
 #endif
+layout(binding = 4) uniform sampler2D skyTex;
+layout(location = 7) uniform bool blendOverSky;
 #endif
 #endif
 
@@ -43,6 +50,11 @@ float projDepth(vec3 pos) {
     vec4 view = projMat * vec4(pos, 1);
     return view.z/view.w;
 }
+
+#if defined(VOXY_VULKAN) && defined(EMIT_COLOUR)
+#import <voxy:post/terrain_air.glsl>
+#import <voxy:post/terrain_boundary.glsl>
+#endif
 
 void main() {
     float depth = texture(depthTex, UV.xy).r;
@@ -91,11 +103,22 @@ void main() {
     // alpha again, so divide it out here. Where Voxy's opaque terrain is behind, alpha is 1
     // and this changes nothing.
     colour.rgb /= colour.a;
+    #ifdef VOXY_VULKAN
+    colour.rgb = matchBoundary(colour.rgb, UV.xy, point);
+    #endif
     #ifdef HAS_FOG
+    #ifdef VOXY_VULKAN
+    // Only sky pixels survive the world depth mask. The destination already
+    // contains the sky and atmosphere that Iris rendered for this view.
+    colour.a *= terrainTransmission(point);
+    #endif
     if (fogColour.a>0.0){
         float fogLerp = clamp(fma(length(point.xyz),endParams.x,endParams.y),0,endParams.z);//512 is 32*16 which is the render distance in blocks
         colour.rgb = mix(colour.rgb, fogColour.rgb, fogLerp*fogColour.a);
     }
+    #ifdef VOXY_VULKAN
+    blendRainEdge(colour, UV.xy, point);
+    #endif
     #endif
     #ifdef HAS_FADE
     //yes am aware how inefficent this is, this could all be packed into endParams.w
@@ -104,6 +127,11 @@ void main() {
         colour.a *= 1-clamp(fma(len, fadeParams.z, fadeParams.y), 0,1);
     }
     //TODO: maybe discard if colour.a == 0?
+    #endif
+    #ifndef VOXY_VULKAN
+    if (blendOverSky) {
+        colour = vec4(mix(texture(skyTex, UV.xy).rgb, colour.rgb, colour.a), 1.0);
+    }
     #endif
     #else
     colour = vec4(0);

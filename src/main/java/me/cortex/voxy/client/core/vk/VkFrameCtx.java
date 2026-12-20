@@ -1,11 +1,11 @@
 package me.cortex.voxy.client.core.vk;
 
+import com.mojang.renderpearl.api.commands.GpuFence;
 import me.cortex.voxy.common.Logger;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkCommandBufferAllocateInfo;
 import org.lwjgl.vulkan.VkCommandBufferBeginInfo;
-import org.lwjgl.vulkan.VkEventCreateInfo;
 import org.lwjgl.vulkan.VkFenceCreateInfo;
 import org.lwjgl.vulkan.VkMemoryBarrier;
 import org.lwjgl.vulkan.VkSubmitInfo;
@@ -30,12 +30,16 @@ import static org.lwjgl.vulkan.VK10.*;
 //  - the current recording target (cmd()), either MC's frame command buffer
 //    (inside the render hook) or a one-shot immediate buffer (resource
 //    construction outside a frame);
-//  - frame completion tracking WITHOUT touching MC's encoder internals: each
-//    Voxy frame ends with vkCmdSetEvent; the event provably signals only when
-//    MC has submitted the frame and the GPU reached Voxy's commands. Upload /
-//    download streams and deferred destruction retire on those events;
-//  - deferred destruction of buffers/images still referenced by frames in
-//    flight.
+//  - frame completion tracking with Minecraft's own submit fence: each Voxy
+//    frame takes a fence on the Minecraft submit that carries it, and retires
+//    once Minecraft's timeline semaphore shows that submit finished on the GPU.
+//    Taking the fence records no command, so it is valid inside a rendering
+//    scope too. A VkEvent needs the portability "events" feature, which
+//    Minecraft does not enable on MoltenVK, so the validation layer rejected
+//    every vkCreateEvent. Upload / download streams and deferred destruction
+//    retire on these fences;
+//  - deferred destruction of Vulkan objects still referenced by frames in
+//    flight (buffers, images, pipelines, samplers).
 //
 //Thread model: render thread only (MC records its VK frame on its render
 // thread, and every Voxy entry point here is called from that thread).
@@ -53,16 +57,21 @@ public final class VkFrameCtx {
     private long frameCounter = 0;         //index of the frame currently being recorded
     private long retiredCounter = -1;      //all frames <= this have completed on the GPU
 
+    private static final long STALL_LOG_INTERVAL_NANOS = 5_000_000_000L;
+    private long frameStartStalls;         //frame starts that had immediate work to wait for
+    private long stallsAtLastLog;
+    private long lastStallLogNanos;
+    private boolean frameStartStallLogged;
+
     private final Deque<InFlightFrame> inFlight = new ArrayDeque<>();
-    private final ArrayList<Long> eventPool = new ArrayList<>();
     private final ArrayList<PendingDestroy> pendingDestroys = new ArrayList<>();
     private final ArrayList<FrameRetireListener> retireListeners = new ArrayList<>();
     //Keep allocations reachable until explicit teardown, including buffers in a
     //subsystem whose constructor failed before it could return to its owner.
     private final Set<VkBuffer> liveBuffers = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    private record InFlightFrame(long frameIdx, long event) {}
-    private record PendingDestroy(long frameIdx, long buffer, long image, long imageView, long memory) {}
+    private record InFlightFrame(long frameIdx, GpuFence submitFence) {}
+    private record PendingDestroy(long frameIdx, Runnable destroy) {}
 
     private final VkRenderPasses renderPasses;
 
@@ -101,17 +110,17 @@ public final class VkFrameCtx {
         this.frameCmd = mcFrameCommandBuffer;
     }
 
-    /** Leave the render hook: stamp the frame event and advance the frame counter. */
+    /** Leave the render hook: take the fence that retires this frame and advance the frame counter. */
     public void endFrame() {
         if (this.frameCmd == null) throw new IllegalStateException("No frame begun");
+        this.frameCmd = null;
         if (this.anyWorkThisFrame) {
-            long event = this.obtainEvent();
-            vkCmdSetEvent(this.frameCmd, event, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-            this.inFlight.add(new InFlightFrame(this.frameCounter, event));
+            //Voxy recorded into the command buffer of the submit Minecraft is building now, so that
+            // submit carries this frame. The fence names it; it records nothing.
+            this.inFlight.add(new InFlightFrame(this.frameCounter, this.ctx.host.fenceForCurrentSubmit()));
             this.frameCounter++;
             this.anyWorkThisFrame = false;
         }
-        this.frameCmd = null;
     }
 
     //The command buffer to record into. Inside the render hook this is MC's
@@ -137,9 +146,40 @@ public final class VkFrameCtx {
         return this.immediateCmd;
     }
 
-    /** Submits + waits any pending immediate commands (resource init outside a frame). */
-    public void flushImmediate() {
-        if (this.immediateCmd == null) return;
+    /**
+     * Called at the start of each Voxy frame: submits any commands recorded since the last
+     * frame and waits for the GPU to finish them. Steady play records none, so each submit here
+     * is a render-thread stall; count them and log the running total, at most once per interval
+     * so a run of stalls cannot flood the log.
+     */
+    public void flushImmediateAtFrameStart() {
+        if (this.flushImmediate()) {
+            this.frameStartStalls++;
+        }
+        this.logUnreportedFrameStartStalls();
+    }
+
+    //Runs on every frame, stall or not: stalls held back by the interval are logged on the first
+    // frame after it, so the last stalls of a run show even when no stall follows them.
+    private void logUnreportedFrameStartStalls() {
+        if (this.frameStartStalls == this.stallsAtLastLog) return;
+        long now = System.nanoTime();
+        if (this.frameStartStallLogged && now - this.lastStallLogNanos < STALL_LOG_INTERVAL_NANOS) return;
+        Logger.warn("Voxy VK: a frame waited for GPU work recorded outside a frame ("
+                + (this.frameStartStalls - this.stallsAtLastLog) + " since the last report, "
+                + this.frameStartStalls + " in total)");
+        this.frameStartStallLogged = true;
+        this.lastStallLogNanos = now;
+        this.stallsAtLastLog = this.frameStartStalls;
+    }
+
+    /**
+     * Submits any pending immediate commands (resource init outside a frame) and waits for them.
+     *
+     * @return true if there were commands to submit, false if there was nothing to do
+     */
+    public boolean flushImmediate() {
+        if (this.immediateCmd == null) return false;
         var cmd = this.immediateCmd;
         this.immediateCmd = null;
         try (MemoryStack stack = stackPush()) {
@@ -155,21 +195,23 @@ public final class VkFrameCtx {
             vkDestroyFence(this.ctx.device, fence, null);
             vkFreeCommandBuffers(this.ctx.device, this.ctx.commandPool, cmd);
         }
+        return true;
     }
 
     //==================================================================================
     // Frame retirement
 
-    /** Poll frame events; retire completed frames (recycles staging space, runs destroys). */
+    /** Retire the frames whose submit has finished on the GPU (recycles staging space, runs destroys). */
     public void pollRetired() {
         boolean any = false;
         while (!this.inFlight.isEmpty()) {
             var frame = this.inFlight.peek();
-            int status = vkGetEventStatus(this.ctx.device, frame.event);
-            if (status != VK_EVENT_SET) break;
+            //A timeout of 0 only checks, it never waits. For the submit Minecraft is still
+            // building it returns false. Frames are in submit order, so the first one not yet
+            // finished ends the scan.
+            if (!frame.submitFence.awaitCompletion(0)) break;
             this.inFlight.pop();
-            check(vkResetEvent(this.ctx.device, frame.event), "vkResetEvent");
-            this.eventPool.add(frame.event);
+            frame.submitFence.close();
             this.retiredCounter = frame.frameIdx;
             any = true;
         }
@@ -183,7 +225,7 @@ public final class VkFrameCtx {
         this.flushImmediate();
         vkDeviceWaitIdle(this.ctx.device);
         while (!this.inFlight.isEmpty()) {
-            vkDestroyEvent(this.ctx.device, this.inFlight.pop().event, null);
+            this.inFlight.pop().submitFence.close();
         }
         //Device is idle: every recorded frame — including the one currently being
         // recorded — has completed, so even current-frame-tagged destroys are safe.
@@ -195,39 +237,48 @@ public final class VkFrameCtx {
         for (var l : this.retireListeners) {
             l.onFramesRetired(this.retiredCounter);
         }
+        if (this.pendingDestroys.isEmpty()) return;
+        //Take the due destroys out of the list before running them, so a destroy that defers
+        // another one does not change the list while it is being walked.
+        var due = new ArrayList<PendingDestroy>();
         this.pendingDestroys.removeIf(d -> {
-            if (d.frameIdx <= this.retiredCounter) {
-                if (d.buffer != VK_NULL_HANDLE) vkDestroyBuffer(this.ctx.device, d.buffer, null);
-                if (d.imageView != VK_NULL_HANDLE) vkDestroyImageView(this.ctx.device, d.imageView, null);
-                if (d.image != VK_NULL_HANDLE) vkDestroyImage(this.ctx.device, d.image, null);
-                if (d.memory != VK_NULL_HANDLE) vkFreeMemory(this.ctx.device, d.memory, null);
-                return true;
-            }
-            return false;
+            if (d.frameIdx > this.retiredCounter) return false;
+            due.add(d);
+            return true;
         });
-    }
-
-    private long obtainEvent() {
-        if (!this.eventPool.isEmpty()) {
-            return this.eventPool.remove(this.eventPool.size() - 1);
-        }
-        try (MemoryStack stack = stackPush()) {
-            var eci = VkEventCreateInfo.calloc(stack).sType$Default();
-            var pEvent = stack.mallocLong(1);
-            check(vkCreateEvent(this.ctx.device, eci, null, pEvent), "vkCreateEvent");
-            return pEvent.get(0);
+        for (var d : due) {
+            d.destroy.run();
         }
     }
 
     //==================================================================================
     // Deferred destruction
 
+    /**
+     * Runs {@code destroy} once every frame that may still use the objects it destroys has
+     * finished on the GPU. The tag is the frame being recorded now, or the next one when called
+     * between frames, so every frame that recorded a use of the objects is at or before it.
+     * Shutdown runs every remaining destroy after the device is idle (waitIdleRetireAll).
+     */
+    public void deferDestroy(Runnable destroy) {
+        this.pendingDestroys.add(new PendingDestroy(this.frameCounter, destroy));
+    }
+
     public void deferDestroy(long buffer, long memory) {
-        this.pendingDestroys.add(new PendingDestroy(this.frameCounter, buffer, VK_NULL_HANDLE, VK_NULL_HANDLE, memory));
+        var device = this.ctx.device;
+        this.deferDestroy(() -> {
+            if (buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, buffer, null);
+            if (memory != VK_NULL_HANDLE) vkFreeMemory(device, memory, null);
+        });
     }
 
     public void deferDestroyImage(long image, long view, long memory) {
-        this.pendingDestroys.add(new PendingDestroy(this.frameCounter, VK_NULL_HANDLE, image, view, memory));
+        var device = this.ctx.device;
+        this.deferDestroy(() -> {
+            if (view != VK_NULL_HANDLE) vkDestroyImageView(device, view, null);
+            if (image != VK_NULL_HANDLE) vkDestroyImage(device, image, null);
+            if (memory != VK_NULL_HANDLE) vkFreeMemory(device, memory, null);
+        });
     }
 
     //==================================================================================
@@ -276,10 +327,6 @@ public final class VkFrameCtx {
             //The device is already idle; these current-frame destroys are safe.
             this.runRetirement();
         }
-        for (long event : this.eventPool) {
-            vkDestroyEvent(this.ctx.device, event, null);
-        }
-        this.eventPool.clear();
         this.retireListeners.clear();
         if (!this.pendingDestroys.isEmpty()) {
             Logger.warn("VkFrameCtx freed with " + this.pendingDestroys.size() + " pending destroys remaining");

@@ -16,12 +16,12 @@ import static org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER;
 import static org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER_BINDING;
 import static org.lwjgl.opengl.GL30C.glBindFramebuffer;
 
-//OpenGL block-atlas readback: glGetTextureImage of the atlas' mip 0. This is
-// the original in-line path from SoftwareModelTextureBakery, unchanged; loaded
-// only on the GL backend (see IAtlasTextureReader).
+//OpenGL block-atlas readback: glGetTextureImage of one mip level of the atlas.
+// This is the original in-line path from SoftwareModelTextureBakery; loaded only
+// on the GL backend (see IAtlasTextureReader).
 final class GlAtlasTextureReader extends IAtlasTextureReader {
     @Override
-    public int[] read(GpuTexture tex, int width, int height) {
+    public int[] read(GpuTexture tex, int mipLevel, int width, int height) {
         //Just do it ourselves as doing it with b3d has some issues, (doing it ourselves is also just much much much shorter)
         var texture = new int[width * height];
         glFlush();
@@ -42,10 +42,11 @@ final class GlAtlasTextureReader extends IAtlasTextureReader {
             glPixelStorei(GL_PACK_SKIP_ROWS, 0);
             glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
             glPixelStorei(GL_PACK_ALIGNMENT, 4);
-            //26.4 made GlTexture package private, so the readback goes through a public view.
+            //26.4 made GlTexture package private, so the readback goes through a public view. Its glId is the
+            // texture's own name, so the level counts from the texture's level 0.
             var view = com.mojang.blaze3d.systems.RenderSystem.getDevice().createTextureView(tex);
             try {
-                glGetTextureImage(((GlTextureView) view).glId(), 0, GL_RGBA, GL_UNSIGNED_BYTE, texture);
+                glGetTextureImage(((GlTextureView) view).glId(), mipLevel, GL_RGBA, GL_UNSIGNED_BYTE, texture);
             } finally {
                 view.close();
             }

@@ -6,9 +6,11 @@ import me.cortex.voxy.client.core.RenderProperties;
 import me.cortex.voxy.client.core.gl.shader.Shader;
 import me.cortex.voxy.client.core.gl.shader.ShaderType;
 import me.cortex.voxy.client.core.model.IModelStore;
+import me.cortex.voxy.client.core.model.ModelQueries;
 import me.cortex.voxy.client.core.model.ModelStore;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.rendering.section.geometry.IGeometryData;
+import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.common.Logger;
 import net.minecraft.client.multiplayer.ClientLevel;
 
@@ -79,6 +81,14 @@ public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends 
         builder.define("DOWN_FACE_TINT", cardinalLight.down());
         builder.define("Z_AXIS_FACE_TINT", cardinalLight.north());//assumed here that Direction.SOUTH returns the same value
         builder.define("X_AXIS_FACE_TINT", cardinalLight.east());//assumed here that Direction.WEST returns the same value
+        //Only smooth lighting darkens a face by the block in front; changing that option rebuilds this renderer
+        // (MixinLevelExtractor). See computeAdjacentBlockShade in lod/quad_util.glsl
+        float level = IrisUtil.ambientOcclusionLevel();
+        if (net.minecraft.client.Minecraft.getInstance().options.ambientOcclusion().get() && level > 0) {
+            float shade = ModelQueries.SHADE_BRIGHTNESS_OF_FULL_BLOCK;
+            builder.define("ADJACENT_BLOCK_SHADE", shade + (1 - level) * (1 - shade));
+        }
+        builder.defineIf("VOXY_SEPARATE_AO", IrisUtil.useSeparateAmbientOcclusion());
         /*
         //TODO: generate the tinting table here and use the replacement feature
         float[] tints = new float[7];

@@ -363,18 +363,208 @@ drops is not counted.
 
 ## Regressions against 26.3
 
-* Iris shader-pack hooks were removed (the 1.12 API changed too much).
 * F3 debug entries (`DebugEntries`/`VoxyDebugScreenEntry`) were removed.
 * The Chunky pregeneration hook was removed.
+
+## Iris on Vulkan and Mac OpenGL 4.1
+
+On Minecraft 26.4 with Sodium, open **Options > Video Settings > General > Graphics API**.
+Choose **Prefer Vulkan** or **Prefer OpenGL**, select **Apply**, and restart Minecraft.
+
+Both backends read Complementary's Voxy shaders through Iris. They use the pack's
+material IDs, frame uniforms, lighting, noise and water textures. The adapters
+target Complementary Unbound and Reimagined r5.10.1. Voxy falls back to its own
+lighting when the shader pack lacks a compatible patch.
+
+Voxy uses the shorter of the loaded terrain distance and Iris's shadow coverage
+as the crossover distance. From 82% to 126% of that distance, it blends Iris
+shadows with shadows from cached terrain. A hill outside the camera view can
+cast a shadow onto distant terrain. Voxy leaves the pack's own maps unchanged.
+
+The [shadow builder](../src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java)
+projects columns of voxels toward the light in Iris's shadow view. It uses
+six scales from 1 to 32 blocks per texel. Each scale has separate 512 × 512
+depth maps for leaves and solid blocks. Foliage casts a partial shadow.
+A wall behind it still casts its full shadow. Together the maps use 12 MiB.
+One worker builds them as terrain, the camera or the light changes.
+The renderer uploads each completed set with its matching transform.
+
+Shadows depend on cached terrain. Thin features can disappear at coarse detail.
+The search radius is finite, so a high ridge can cast a longer shadow than
+the map captures at low sun angles. Entities and water do not cast these shadows.
+After a teleport or a large change in sunlight, shadows resume when a new map is ready.
+
+Under **Voxy > Rendering**, choose **Fog and fade** or **Fog only** to use
+**Nether fog distance** and **End fog distance**. Each slider accepts
+**Vanilla** or 1 to 128 chunks. Vanilla follows Minecraft's atmospheric fog,
+including the shorter distance during the dragon fight. A custom End distance
+also applies during the fight. The sliders leave fog from liquids, powder snow
+and status effects alone.
+
+With Complementary Unbound or Reimagined r5.10.1, these distances apply even
+when the pack's border fog is off. Voxy changes the fog calculation in memory
+and keeps the pack's sky colors. Other packs may use their own fog calculations.
+
+In the Overworld, with Complementary's border fog enabled, Voxy moves the pack's border fog
+to the larger of the two terrain distances. This keeps the ridge visible
+beyond the loaded chunks. The change applies in memory to compatible shader
+sources. The pack still controls weather, atmospheric fog and exposure.
+On Mac OpenGL the pack's cloud pass respects terrain depth beyond the
+loaded chunks. This keeps clouds behind the ridge when the camera is low.
+
+Vulkan draws into a separate target after Iris finishes. Voxy measures color,
+brightness and local contrast on both sides of the boundary in 48-pixel tiles.
+A second pass combines nearby measurements. The compositor interpolates the
+correction between tiles and fades it by three times the loaded terrain
+distance. It softens excess detail on opaque foliage using samples at similar
+depths. Rain increases the contribution of the pack's sky to the distant haze.
+The color measurements and the final image use the same blend. During rain,
+the compositor samples both sides of the canopy every six pixels. It estimates
+the background haze from the surrounding tiles. A depth-tested pass reduces
+excess light on the loaded side without changing Minecraft's depth buffer.
+The distant side blends toward the same haze estimate.
+In clear daylight, Vulkan gives the pack's sky more weight in low valleys.
+It uses each surface's height relative to sea level and its distance from
+the camera. The same calculation applies to the boundary measurements and
+the final image. This reduces the effect of nearby hills on valley colors.
+This approximation can differ from the pack's final effects, especially
+where the terrain meets water or the sky.
+
+Vulkan reads Minecraft's cutout leaves setting when it builds the block models.
+It can keep one-block geometry up to eight chunks beyond loaded terrain while
+a block still covers at least a quarter of a pixel in projected area. This extra
+detail ends at 24 chunks from the camera. Both renderers sample a finer leaf
+texture while individual holes in the canopy remain visible. Vulkan averages
+the coverage of dark cutout leaves separately from their color when it builds
+smaller texture levels. One-block meshes keep the faces between adjacent
+leaves so an opening reveals the next layer. Coarser meshes skip these faces.
+
+Without Iris, Vulkan copies color and opacity from Minecraft's leaf textures
+where the samples agree. If a whole face maps to one texel at the last
+texture level, Vulkan uses that texel even when it is transparent black.
+For mixed samples it averages the four texels from the previous level.
+When the atlas supports this last level, other cutout blocks such as grass
+and flowers also use a whole-face average at grazing angles. The model
+builder keeps texture coordinates through holes in the original plant
+texture so smaller texture levels can supply their own opacity.
+
+With smooth lighting enabled, Vulkan interpolates skylight and shade across
+each full-resolution leaf or solid face. This also lights the trunks and
+ground visible through the leaves. Faces with varying skylight store four
+corner sums before the draw data. Uniform faces can still merge. These
+surfaces cast screen-space shadows according to their coverage. They skip
+the second application of ambient occlusion because their corner lighting
+already includes shade from adjacent blocks.
+
+With Iris installed, the model store keeps its generated texture levels
+so changing packs does not require rebuilding the store.
+
+Both Iris renderers use the light at the leaf face to distinguish exposed tops
+from sheltered sides. Leaf tops retain diffuse skylight. The sides respond
+more strongly to variations in local light. Vulkan uses the projected block
+size to preserve contrast when texture filtering starts to blur the leaves.
+Near the loaded edge it adjusts brightness relative to the local background.
+This preserves the position of individual leaves. The adjustment fades out
+in rain and where the surfaces differ too much for a reliable comparison.
+Both renderers measure texture gradients before wrapping the coordinates at
+each block edge. On coarse meshes Vulkan tests small gaps again at a coarser texture level.
+If the wider sample fills the gap, it supplies the missing color. The compositor
+also compares each bright point with its four neighbors. At the loaded edge it
+uses the local background estimate for neighbors in Minecraft's active framebuffer.
+The filter skips sky and translucent neighbors and reduces its effect at night.
+Vulkan also uses the previous frame when Iris pack lighting is active. It
+projects opaque terrain into the previous view and checks its depth. Linear
+interpolation preserves fractional camera motion between pixel centers.
+The shader measures how much of that sample comes from leaves at a compatible
+depth. It gives these samples more weight as a hole moves across a crown.
+The depth check rejects distant layers when a nearer surface covers them.
+The shader limits the old color to the range of nearby pixels in the current
+frame. It also reduces isolated bright and dark points where the two views
+meet. For a bright point inside an enclosed gap, it checks for distant
+terrain diagonally and up to two pixels away. It also checks for opaque leaves
+in the next ring when a gap spans a full leaf face. It never reuses a corrected
+sky or loaded pixel as distant terrain.
+
+Voxy discards the previous view after a resize, a skipped frame, a viewport
+change or a camera jump of eight blocks or more. The two buffers together
+use 16 bytes per pixel, about 25 MiB at 1708 × 960. Vulkan uses only the
+current frame if allocation fails or the view exceeds 16,777,216 pixels.
+
+The first distant shadow map can finish loading while the camera moves.
+Both renderers fade its shadows in over half a second. Later updates keep
+the full shadow strength.
+
+On Mac OpenGL 4.1, Voxy checks for isolated highlights during Complementary's
+temporal antialiasing pass. This pass sees leaves from both renderers. It
+compares each candidate with its neighbors and the reprojected history.
+A pixel in a gap must have at least two neighboring leaves to qualify.
+The filter also checks the leaf material itself. It leaves nearby blocks,
+clouds and highlights supported by earlier frames alone.
+Where the current leaf color is close to the previous frame's color, the
+filter keeps more of the earlier sample. It leaves the pack's blending
+unchanged on large brightness changes.
+
+On Mac OpenGL 4.1, Voxy builds meshes on the CPU. It retains individual blocks
+near loaded chunks and uses the block's biome tint, corner shading and skylight.
+The mesh keeps layers behind transparent leaf pixels and draws grass and
+flowers on crossed planes. Thin leaf litter and petals give way to the ground
+beneath them. A section switches to finer geometry once its occupied child
+sections are ready. The renderer prioritizes the nearest canopies and can
+request up to 768 additional occupied sections to preserve their outlines.
+On one-block meshes OpenGL samples leaf color and opacity together. It
+recovers the center of each sprite in texels and insets the edges by
+1/16 of a texel. Each layer uses the same opacity threshold. The mesh stores
+skylight in quarter levels at each leaf corner and fills missing light from
+the dimmest nonzero sample. Coarser meshes lack inner leaf layers. They use the longer
+axis of the projected pixel for opacity and a second sample along the
+shorter axis for color. OpenGL samples the whole leaf sprite once the
+texture becomes too small to resolve. Coarse leaves
+also use corner shading and the skylight stored in the terrain data.
+When the camera changes the level of detail, OpenGL keeps the previous
+meshes for each affected region until their replacements are ready.
+The opaque surface and water switch together.
+Without an active Iris pipeline, OpenGL aligns exposed water cells containing
+the sea surface block to the dimension's sea level. This closes the gap where
+the height of a coarse cell differs from the adjacent one-block surface.
+The aligned ocean keeps its projected depth. Moving it behind the loaded
+water would let the later translucent pass blend the same surface twice.
+Without Iris installed, the renderer gives nearby water sections any remaining
+space in the detail cache after it selects the tree sections. This keeps
+the bed visible through the surface at the same detail for longer.
+Distant terrain uses the pack's camera offset for temporal antialiasing. When Iris's
+material buffer is available, the opaque pass supplies material and skylight
+data for later pack effects.
+Voxy draws the ground first, then blends water over it. The pack can sample a
+copy of the opaque color and depth for water depth and reflections.
+The distance limit is 8,192 blocks.
+
+For an in-game comparison, keep the camera and time fixed. Use the following
+Java properties one at a time, then remove them to restore normal rendering.
+
+| Property | Effect |
+| --- | --- |
+| `-Dvoxy.disableTransition=true` | Skips Vulkan color and detail matching or uses coarse OpenGL meshes and center samples. |
+| `-Dvoxy.disableShadowMaps=true` | Disables Iris shadow map sampling on distant terrain. |
+| `-Dvoxy.disableTerrainShadows=true` | Disables shadows cast by cached terrain. |
+| `-Dvoxy.opaqueWater=true` | Disables blending in the OpenGL 4.1 water pass. |
+
+### Check the Vulkan rendering order
+
+1. **Populate the cache** by visiting terrain beyond eight chunks in a test world.
+2. **Set render distance** to eight chunks. From a fixed viewpoint, check that
+   distant terrain appears beyond nearby blocks with the pack active.
+3. **Toggle shaders** off and on in the same world. In the log, check the
+   `Voxy frames` entries every 600 images. Only `afterIris` should advance with
+   shaders on. With shaders off or Iris absent, only `atPass` should advance
+   on Sodium 0.9.4. Both paths should report one frame per image.
 
 ## Still open
 
 | Item | What is missing |
 | --- | --- |
-| Iris | No shader-pack compatibility. Iris rewrites the terrain pipeline through its own GL/Vulkan hooks and none of the 26.3 Voxy hooks were ported. Shader packs are expected to break or to ignore Voxy's LOD; untested with a pack. |
+| Iris | Other packs and versions need separate testing. Distant geometry does not populate the Iris shadow maps. |
 | F3 | No Voxy entries in the debug screen (no LOD section, node or memory counters there). The `Voxy VK stats` log line is the only live readout for now. |
 | Chunky | No pregeneration hook, so Chunky cannot drive Voxy to fill a region ahead of time. |
-| Shader compat | Not verified. Voxy's own Vulkan shaders run, but nothing checks a pack's chunk shaders against the LOD geometry, and there is no fallback if a pack replaces the pipeline layout. |
 | Window resize | Only exercised by `/voxyresize` on a headless session; a real compositor resize (drag, maximise) is untested. |
 | Memory budget | `vramUsedMb` needs `VK_EXT_memory_budget`; without it the field is absent from the stats line. |
 

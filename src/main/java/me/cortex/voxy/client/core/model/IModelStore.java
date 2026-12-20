@@ -13,6 +13,20 @@ import org.lwjgl.system.MemoryUtil;
 public interface IModelStore {
     int MODEL_SIZE = 64;
 
+    default boolean supportsCutoutLeaves() {
+        return false;
+    }
+
+    /** Optionally replace generated leaf mips with samples from the loaded block atlas. */
+    default void prepareLeafMips(MemoryBuffer texture, int[][] spriteMips) {}
+
+    default boolean needsWholeLeafMip() {
+        return false;
+    }
+
+    /** Replace the generated 1x1 mip on faces covered by a single atlas texel. */
+    default void applyWholeLeafMip(MemoryBuffer model, int[][] spriteMips) {}
+
     IDeviceBuffer modelBufferHandle();
 
     IDeviceBuffer colourBufferHandle();

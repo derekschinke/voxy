@@ -10,22 +10,21 @@ import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Holds the render-thread context that the Sodium terrain draw leaves behind, so Voxy's
- * Vulkan frame can be recorded once Minecraft closes the terrain render pass.
+ * Keeps the world camera until Minecraft or Iris finishes drawing the scene.
  */
 public final class VoxyTerrainRendering {
     private static ChunkRenderMatrices matrices;
     private static CameraTransform camera;
     private static boolean opaqueRendered;
 
-    //Frame counting: two places may record a frame now (end of the CUTOUT layer, and end of
-    //the terrain pass as a fallback), so the numbers below prove that one frame is recorded
-    //per image and that the fallback never fires on its own.
+    private static boolean waitForIris;
+
+    // Count the three possible recording points separately to detect duplicate frames.
     private static final int REPORT_EVERY = 600;
     private static long images;
     private static long recordedAtCutout;
     private static long recordedAtPass;
-    private static long skippedPassOpen;
+    private static long recordedAfterIris;
     private static long frames;
     private static long passOpenAtHook;
     private static boolean callerLogged;
@@ -45,6 +44,7 @@ public final class VoxyTerrainRendering {
     }
 
     public static void capture(ChunkRenderMatrices matrices, double x, double y, double z) {
+        waitForIris = IrisUtil.irisPipelineActive();
         VoxyTerrainRendering.matrices = matrices;
         camera = new CameraTransform(x, y, z);
         opaqueRendered = false;
@@ -60,18 +60,37 @@ public final class VoxyTerrainRendering {
     }
 
     public static boolean needsSeparateTerrainPass() {
-        return matrices != null && !IrisUtil.irisShadowActive()
+        // Iris owns transparency until it finishes the scene. Splitting its pass
+        // would draw water into Minecraft's target instead of the pack's target.
+        return matrices != null && !waitForIris && !IrisUtil.irisShadowActive()
                 && VoxyGraphicsBackend.usesNativeVulkanRenderer();
     }
 
-    /** Records the frame from the end of the CUTOUT layer, before Minecraft's translucent layer. */
+    /**
+     * Records the frame from the end of the CUTOUT layer, but only if Minecraft's main pass is
+     * closed there. With Sodium 0.9.4 it is still open, so this defers every frame.
+     */
     public static void renderOpaqueFromCutout() {
-        renderOpaque(true);
+        if (!waitForIris) renderOpaque(true);
     }
 
-    /** Records the frame from the end of the terrain pass, if the CUTOUT layer did not. */
-    public static void renderOpaque() {
-        renderOpaque(false);
+    public static void finishTerrainPass() {
+        if (!waitForIris) finishFrame();
+    }
+
+    public static void finishIrisPass() {
+        if (waitForIris) finishFrame();
+    }
+
+    private static void finishFrame() {
+        try {
+            renderOpaque(false);
+        } finally {
+            matrices = null;
+            camera = null;
+            opaqueRendered = false;
+            waitForIris = false;
+        }
     }
 
     private static void renderOpaque(boolean fromCutout) {
@@ -91,7 +110,9 @@ public final class VoxyTerrainRendering {
         if (renderer != null && renderer.vkCore != null) {
             var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
             renderer.vkCore.renderFrame(target, adapter, matrices, camera.x, camera.y, camera.z);
-            if (fromCutout) {
+            if (waitForIris) {
+                recordedAfterIris++;
+            } else if (fromCutout) {
                 recordedAtCutout++;
             } else {
                 recordedAtPass++;
@@ -99,18 +120,8 @@ public final class VoxyTerrainRendering {
         }
     }
 
-    public static void renderTranslucent() {
-        matrices = null;
-        camera = null;
-        opaqueRendered = false;
-    }
-
-    /**
-     * Logs the frame count. One image must give exactly one recorded Voxy frame: the CUTOUT
-     * layer records it, and the terrain-pass fallback must stay at zero.
-     */
     private static void report() {
-        long recorded = recordedAtCutout + recordedAtPass;
+        long recorded = recordedAtCutout + recordedAtPass + recordedAfterIris;
         //The first image can run before the render core exists, so it may have no frame.
         String verdict = (frames == images || frames == images - 1) && recorded == frames
                 ? "one frame per image (atCutout=" + recordedAtCutout + ")"
@@ -120,6 +131,7 @@ public final class VoxyTerrainRendering {
                 + " recorded=" + recorded
                 + " atCutout=" + recordedAtCutout
                 + " atPass=" + recordedAtPass
+                + " afterIris=" + recordedAfterIris
                 + " passOpenAtHook=" + passOpenAtHook
                 + " -> " + verdict);
     }

@@ -4,9 +4,13 @@ import me.cortex.voxy.client.core.vk.VkDynamicRendering;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import me.cortex.voxy.client.config.VoxyConfig;
+import me.cortex.voxy.client.core.DimensionFog;
+import me.cortex.voxy.client.iris.IrisDimensionFog;
+import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
 import me.cortex.voxy.client.core.NormalRenderPipeline;
 import me.cortex.voxy.client.core.RenderProperties;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
+import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.core.vk.MinecraftVkHost;
 import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkCmd;
@@ -47,11 +51,23 @@ public class VkCompositor {
     private final NormalRenderPipeline.FogMode fogMode;
 
     private final VkBuffer compositeParams;
+    private VkShaderPipeline boundaryPass;
+    private VkShaderPipeline boundaryFit;
+    private VkShaderPipeline canopyResolve;
+    private VkShaderPipeline canopyBlit;
+    private VkBuffer currentFrame, previousFrame;
+    private final Matrix4f previousView = new Matrix4f();
+    private VkViewport previousViewport;
+    private int historyWidth, historyHeight, lastFrame;
+    private long unavailableHistorySize;
+    private double lastX, lastY, lastZ;
+    private VkBuffer tileColors;
     private final long depthSampler;
     private final long colourSampler;
 
     private VkShaderPipeline depthSetup;
     private VkShaderPipeline composite;
+    private VkShaderPipeline rainEdge;
     private int setupDepthFormat = -1;
     private int compositeColorFormat = -1, compositeDepthFormat = -1;
 
@@ -64,7 +80,10 @@ public class VkCompositor {
         this.uploadStream = uploadStream;
         this.properties = properties;
         this.fogMode = fogMode;
-        this.compositeParams = new VkBuffer(ctx, 256).zero();
+        this.compositeParams = new VkBuffer(ctx, 336).zero();
+        this.currentFrame = new VkBuffer(ctx, 8);
+        this.previousFrame = new VkBuffer(ctx, 8);
+        this.tileColors = new VkBuffer(ctx, 64).zero();
         //One uint the setup pass atomicAdd's per fragment the face mask throws away.
         this.faceMaskCounter = new VkBuffer(ctx, 4).zero();
         ctx.flushImmediate();
@@ -270,6 +289,11 @@ public class VkCompositor {
     private void ensureCompositePipeline(int mcColorFormat, int mcDepthFormat) {
         if (this.composite != null && this.compositeColorFormat == mcColorFormat && this.compositeDepthFormat == mcDepthFormat) return;
         if (this.composite != null) this.composite.free();
+        if (canopyBlit != null) canopyBlit.free();
+        if (rainEdge != null) {
+            rainEdge.free();
+            rainEdge = null;
+        }
         boolean holeTint = VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.HOLE);
         var d = new VkShaderPipeline.GfxDesc();
         d.name = "composite";
@@ -299,9 +323,27 @@ public class VkCompositor {
         }
         d.blend = true;
         d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-        d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1), VkShaderPipeline.sampler(3));
+        d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1),
+                VkShaderPipeline.sampler(3), VkShaderPipeline.ssbo(5), VkShaderPipeline.ssbo(6));
         d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.COMPOSITE;
         this.composite = new VkShaderPipeline(this.ctx, d);
+        var blit = d.copy();
+        blit.name = "canopy-blit";
+        blit.depthWrite = false;
+        blit.depthTest = false;
+        blit.blend = false;
+        blit.fragGlsl = VkShaderSource.load("voxy:post/canopy_blit.frag", VkShaderSource.defs().build());
+        canopyBlit = new VkShaderPipeline(ctx, blit);
+        if (fogMode.hasFog && !holeTint) {
+            // The pack's bloom also brightens the loaded side. Its depth belongs
+            // to Minecraft and must survive the color correction unchanged.
+            var edge = d.copy();
+            edge.name = "rain-edge";
+            edge.depthWrite = false;
+            edge.fragGlsl = VkShaderSource.load("voxy:post/rain_edge.frag",
+                    VkShaderSource.defs().props(properties).build());
+            rainEdge = new VkShaderPipeline(ctx, edge);
+        }
         VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.HOLE);
         this.compositeColorFormat = mcColorFormat;
         this.compositeDepthFormat = mcDepthFormat;
@@ -428,8 +470,12 @@ public class VkCompositor {
     }
 
     /** COMPOSITE pass into MC's frame attachments. */
-    public void composite(VkViewportRT rt) {
+    public void composite(VkViewportRT rt, boolean packLighting) {
         var viewport = rt.viewport;
+        //Fog that ends before Minecraft's render distance (water, lava, powder snow, blindness,
+        // darkness, and the thick clear-air fog of the Nether or a boss fight) hides the LOD, as
+        // on OpenGL. None of those is stretched, and the stretched clear-air fog ends beyond
+        // Minecraft's render distance before and after the stretch, so the test reads the same.
         boolean fogCoversAllRendering = viewport.fogParameters != null
                 && viewport.fogParameters.environmentalEnd() < VoxyRenderSystem.getVanillaRenderDistance();
         if (fogCoversAllRendering) {
@@ -440,23 +486,42 @@ public class VkCompositor {
         this.ensureCompositePipeline(mcColorFormat, mcDepthFormat);
         var cmd = this.ctx.cmd();
 
+        boolean matchLighting = packLighting && !Boolean.getBoolean("voxy.disableTransition");
+        var level = net.minecraft.client.Minecraft.getInstance().level;
+        float rain = matchLighting && rainEdge != null && level != null && level.canHaveWeather()
+                ? level.getRainLevel(1.0f) : 0.0f;
+        // Keep each storage binding within Vulkan's minimum supported range.
+        boolean resolve = matchLighting && !VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.HOLE)
+                && (long) viewport.width * viewport.height <= (1L << 24);
         {//composite params UBO
-            long ptr = this.uploadStream.upload(this.compositeParams, 0, 256);
+            long ptr = this.uploadStream.upload(this.compositeParams, 0, 336);
+            resolve = prepareHistory(viewport, resolve, ptr + 256);
+            // The pack has already fogged loaded terrain. Match its stronger
+            // scattering in low valleys when drawing distant terrain over sky.
+            boolean clearAir = matchLighting && this.fogMode.hasFog && viewport.fogStretch > 1
+                    && level != null && level.canHaveWeather();
+            MemoryUtil.memPutFloat(ptr + 328, clearAir ? (float) (viewport.cameraY - level.getSeaLevel()) : 0);
+            MemoryUtil.memPutFloat(ptr + 332, clearAir ? (1 - rain) * Math.clamp(1 - level.getSkyDarken() / 10f, 0f, 1f) : 0);
+            MemoryUtil.memPutFloat(ptr + 176, matchLighting ? VoxyRenderSystem.getVanillaRenderDistance() : 0);
+            MemoryUtil.memPutFloat(ptr + 180, (viewport.width + 47) / 48);
+            MemoryUtil.memPutFloat(ptr + 184, (viewport.height + 47) / 48);
+            MemoryUtil.memPutFloat(ptr + 188, rain);
+            this.scratchA.set(viewport.vanillaProjection).mul(viewport.modelView).invert().getToAddress(ptr + 192);
             this.scratchA.set(viewport.MVP).invert().getToAddress(ptr); ptr += 64;
             this.scratchA.set(viewport.vanillaProjection).mul(viewport.modelView).getToAddress(ptr); ptr += 64;
-            //endParams (vec4: invEndFogDelta, startDelta, clampedEnd, 0) + fog
+            //endParams (vec4: invEndFogDelta, startDelta, clampedEnd, skyMixRate) + fog
             // colour (vec4). Default all-zero unless environmental fog is active.
             float e0 = 0, e1 = 0, e2 = 0, f0 = 0, f1 = 0, f2 = 0, f3 = 0;
             if (this.fogMode.hasFog && viewport.fogParameters != null) {
+                //Already stretched for clear air (VkRenderCore.stretchClearAirFog), as loaded chunks get it
                 float start = viewport.fogParameters.environmentalStart();
                 float endF = viewport.fogParameters.environmentalEnd();
                 if (Math.abs(endF - start) > 1) {
                     float invEndFogDelta = 1f / (endF - start);
-                    float endDistance = Math.max(VoxyRenderSystem.getVanillaRenderDistance(), 20 * 16) * (float) Math.sqrt(3);
                     float startDelta = -start * invEndFogDelta;
                     e0 = invEndFogDelta;
                     e1 = startDelta;
-                    e2 = Math.clamp(endDistance * invEndFogDelta + startDelta, 0, 1);
+                    e2 = DimensionFog.maxOpacity(level, invEndFogDelta, startDelta, viewport.fogStretch);
                     f0 = viewport.fogParameters.red();
                     f1 = viewport.fogParameters.green();
                     f2 = viewport.fogParameters.blue();
@@ -466,7 +531,22 @@ public class VkCompositor {
             MemoryUtil.memPutFloat(ptr, e0);
             MemoryUtil.memPutFloat(ptr + 4, e1);
             MemoryUtil.memPutFloat(ptr + 8, e2);
-            MemoryUtil.memPutFloat(ptr + 12, 0f);
+            // In clear air, blend towards the pack's sky at the same pixel. Use the
+            // fog cap as the distance where terrain and sky contribute equally.
+            float skyMixRate = this.fogMode.hasFog && viewport.fogStretch > 1 && IrisUtil.irisPipelineActive()
+                    ? 1.0f / DimensionFog.capBaseDistance() : 0.0f;
+            // The pack applies rain haze to nearby blocks before this pass.
+            // Use its resolved sky at the same pixel for the distant haze.
+            // Account for the new opacity in both the fit and the final blend.
+            skyMixRate += rain * rain * (1.0f / 72.0f - skyMixRate);
+            // Iris has already drawn the sky. Use it instead of mixing Minecraft's
+            // unfiltered fog color into terrain after the pack has finished.
+            var renderer = IVoxyRenderSystemHolder.getNullable();
+            if (renderer != null && renderer.dimensionFog != null && IrisUtil.irisPipelineActive() && IrisDimensionFog.active()) {
+                skyMixRate = -1f;
+                f3 = 0f;
+            }
+            MemoryUtil.memPutFloat(ptr + 12, skyMixRate);
             ptr += 16;
             MemoryUtil.memPutFloat(ptr, f0);
             MemoryUtil.memPutFloat(ptr + 4, f1);
@@ -480,25 +560,180 @@ public class VkCompositor {
         //SSAO output colour (with translucents composited on top) -> sampled
         viewport.colourSSAO.transition(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                 VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        if (matchLighting) sampleBoundary(rt);
         //(depth already SHADER_READ from the HiZ stage — offscreenToSampled)
 
+        // The composite loads and blends with the world colour that Minecraft or
+        // Iris just wrote. The depth barriers above do not cover colour writes.
+        this.ctx.barrier(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
         this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.COMPOSITE,
                 VkFrameHost.vkView(rt.mcColour), mcColorFormat,
                 VkFrameHost.vkView(rt.mcDepth), mcDepthFormat,
                 rt.mcWidth, rt.mcHeight,
                 0f, 0f, 0f, 0f, 1f, 0);
-        this.composite.bind(cmd);
         VkCmd.setViewportScissor(cmd, rt.mcWidth, rt.mcHeight);
-        try (var b = this.composite.binder()) {
+        if (rain > 0.0f) drawComposite(cmd, viewport, rainEdge);
+        drawComposite(cmd, viewport, composite);
+        this.ctx.passes().end(cmd);
+        if (resolve) resolveCanopy(rt);
+    }
+
+    // Use the actual result of blending the pack's sky with distant geometry.
+    // The compute pass runs outside the render pass so the attachment is never
+    // sampled while it is being written.
+    private void resolveCanopy(VkViewportRT rt) {
+        var viewport = rt.viewport;
+        var cmd = ctx.cmd();
+        if (canopyResolve == null) {
+            canopyResolve = new VkShaderPipeline(ctx, "canopy-resolve",
+                    VkShaderSource.load("voxy:post/canopy_resolve.comp", VkShaderSource.defs().props(properties).build()),
+                    0, List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1), VkShaderPipeline.sampler(2),
+                            VkShaderPipeline.sampler(3), VkShaderPipeline.sampler(4), VkShaderPipeline.sampler(5),
+                            VkShaderPipeline.ssbo(6), VkShaderPipeline.ssbo(7)));
+        }
+        VkFrameHost.syncMcImageForSampling(cmd, rt.mcColour, false, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        VkFrameHost.syncMcImageForSampling(cmd, rt.mcDepth, true, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        canopyResolve.bind(cmd);
+        try (var b = canopyResolve.binder()) {
+            b.sampler(0, viewport.depthSampleView, depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .ubo(1, compositeParams)
+                    .sampler(2, VkFrameHost.vkView(rt.mcColour), colourSampler, MinecraftVkHost.IMAGE_LAYOUT)
+                    .sampler(3, viewport.colourSSAO.view, colourSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .sampler(4, VkFrameHost.vkView(rt.mcDepth), depthSampler, MinecraftVkHost.IMAGE_LAYOUT)
+                    .sampler(5, viewport.colour.view, colourSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .ssbo(6, currentFrame).ssbo(7, previousFrame).push(cmd);
+        }
+        vkCmdDispatch(cmd, (viewport.width + 7) / 8, (viewport.height + 7) / 8, 1);
+        ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        VkFrameHost.syncMcImageForAttachment(cmd, rt.mcColour, false, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        VkFrameHost.syncMcImageForAttachment(cmd, rt.mcDepth, true, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.COMPOSITE,
+                VkFrameHost.vkView(rt.mcColour), compositeColorFormat, VkFrameHost.vkView(rt.mcDepth),
+                compositeDepthFormat, rt.mcWidth, rt.mcHeight, 0f, 0f, 0f, 0f, 1f, 0);
+        VkCmd.setViewportScissor(cmd, rt.mcWidth, rt.mcHeight);
+        drawComposite(cmd, viewport, canopyBlit);
+        ctx.passes().end(cmd);
+    }
+
+    private void drawComposite(org.lwjgl.vulkan.VkCommandBuffer cmd, VkViewport viewport, VkShaderPipeline pipeline) {
+        pipeline.bind(cmd);
+        try (var b = pipeline.binder()) {
             b.sampler(0, viewport.depthSampleView, this.depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                     .ubo(1, this.compositeParams)
                     .sampler(3, viewport.colourSSAO.view, this.colourSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .ssbo(5, this.tileColors)
+                    .ssbo(6, this.currentFrame)
                     .push(cmd);
         }
         vkCmdDraw(cmd, 4, 1, 0, 0);
-        this.ctx.passes().end(cmd);
     }
+
+    private boolean prepareHistory(VkViewport view, boolean enabled, long ptr) {
+        boolean sameSize = historyWidth == view.width && historyHeight == view.height;
+        if (enabled && !sameSize) enabled = resizeHistory(view.width, view.height);
+        double dx = view.cameraX - lastX, dy = view.cameraY - lastY, dz = view.cameraZ - lastZ;
+        boolean reuse = enabled && sameSize && previousViewport == view && lastFrame + 1 == view.frameId
+                && dx * dx + dy * dy + dz * dz < 64;
+        MemoryUtil.memPutFloat(ptr + 64, enabled ? 1 : 0);
+        MemoryUtil.memPutFloat(ptr + 68, reuse ? 1 : 0);
+        previousViewport = enabled ? view : null;
+        if (!enabled) return false;
+        VkBuffer swap = currentFrame;
+        currentFrame = previousFrame;
+        previousFrame = swap;
+        // Positions recovered from depth are relative to this frame's camera.
+        // Subtract the camera origins in double precision before converting to float.
+        previousView.translate((float) dx, (float) dy, (float) dz).getToAddress(ptr);
+        previousView.set(view.MVP);
+        lastX = view.cameraX;
+        lastY = view.cameraY;
+        lastZ = view.cameraZ;
+        lastFrame = view.frameId;
+        return true;
+    }
+
+    private boolean resizeHistory(int width, int height) {
+        long bytes = (long) width * height * 8;
+        if (unavailableHistorySize == bytes) return false;
+        VkBuffer first = null;
+        VkBuffer second;
+        try {
+            first = new VkBuffer(ctx, bytes);
+            second = new VkBuffer(ctx, bytes);
+        } catch (IllegalStateException failure) {
+            if (first != null) first.free();
+            unavailableHistorySize = bytes;
+            me.cortex.voxy.common.Logger.warn("Cannot allocate terrain history for " + width + "x" + height
+                    + ". Using spatial filtering until the resolution changes.", failure);
+            return false;
+        }
+        // Keep both descriptors valid if either allocation fails.
+        currentFrame.free();
+        previousFrame.free();
+        currentFrame = first;
+        previousFrame = second;
+        historyWidth = width;
+        historyHeight = height;
+        unavailableHistorySize = 0;
+        return true;
+    }
+
+    // Read the finished Iris scene before the composite starts writing to the same attachments.
+    private void sampleBoundary(VkViewportRT rt) {
+        var viewport = rt.viewport;
+        int columns = (viewport.width + 47) / 48;
+        int rows = (viewport.height + 47) / 48;
+        // Three measurements, two fitted colors and an 8 x 8 grid of rain samples.
+        long bytes = (5L + 64L) * 16L * columns * rows;
+        if (tileColors.size() < bytes) {
+            tileColors.free();
+            tileColors = new VkBuffer(ctx, bytes);
+        }
+        if (boundaryPass == null) {
+            boundaryPass = new VkShaderPipeline(ctx, "terrain-boundary",
+                    VkShaderSource.load("voxy:post/terrain_boundary.comp", VkShaderSource.defs().props(properties).build()),
+                    0, List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1), VkShaderPipeline.sampler(2),
+                    VkShaderPipeline.sampler(3), VkShaderPipeline.sampler(4), VkShaderPipeline.ssbo(5)));
+        }
+        if (boundaryFit == null) {
+            boundaryFit = new VkShaderPipeline(ctx, "terrain-boundary-fit",
+                    VkShaderSource.load("voxy:post/terrain_boundary_fit.comp", VkShaderSource.defs().build()),
+                    0, List.of(VkShaderPipeline.ubo(1), VkShaderPipeline.ssbo(5)));
+        }
+        var cmd = ctx.cmd();
+        VkFrameHost.syncMcImageForSampling(cmd, rt.mcColour, false, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        VkFrameHost.syncMcImageForSampling(cmd, rt.mcDepth, true, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        ctx.barrier(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        boundaryPass.bind(cmd);
+        try (var b = boundaryPass.binder()) {
+            b.sampler(0, viewport.depthSampleView, depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .ubo(1, compositeParams)
+                    .sampler(2, VkFrameHost.vkView(rt.mcColour), colourSampler, MinecraftVkHost.IMAGE_LAYOUT)
+                    .sampler(3, viewport.colourSSAO.view, colourSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .sampler(4, VkFrameHost.vkView(rt.mcDepth), depthSampler, MinecraftVkHost.IMAGE_LAYOUT)
+                    .ssbo(5, tileColors)
+                    .push(cmd);
+        }
+        vkCmdDispatch(cmd, columns, rows, 1);
+        ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        boundaryFit.bind(cmd);
+        try (var b = boundaryFit.binder()) {
+            b.ubo(1, compositeParams).ssbo(5, tileColors).push(cmd);
+        }
+        vkCmdDispatch(cmd, (columns + 7) / 8, (rows + 7) / 8, 1);
+        ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        VkFrameHost.syncMcImageForAttachment(cmd, rt.mcColour, false, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        VkFrameHost.syncMcImageForAttachment(cmd, rt.mcDepth, true, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    }
+
 
     //fadeParams.x as the composite shader reads it: 0 is no fade, 1 measures the distance
     // in the horizontal plane, 2 in all three axes.
@@ -543,10 +778,18 @@ public class VkCompositor {
             this.faceDepthRingSampleViews = null;
         }
         if (this.faceMaskCounter != null) this.faceMaskCounter.free();
+        if (rainEdge != null) rainEdge.free();
         if (this.composite != null) this.composite.free();
         //depthSampler/colourSampler come from VkImage2D.createSampler's
         // device-lifetime cache (shared across compositor/SSAO/terrain); never
         // destroy them per-object (double vkDestroySampler -> SIGSEGV on unload)
         this.compositeParams.free();
+        this.tileColors.free();
+        this.currentFrame.free();
+        this.previousFrame.free();
+        if (canopyResolve != null) canopyResolve.free();
+        if (canopyBlit != null) canopyBlit.free();
+        if (this.boundaryPass != null) this.boundaryPass.free();
+        if (this.boundaryFit != null) this.boundaryFit.free();
     }
 }

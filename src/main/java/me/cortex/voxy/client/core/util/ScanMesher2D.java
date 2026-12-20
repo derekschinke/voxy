@@ -18,8 +18,15 @@ public abstract class ScanMesher2D {
 
     //Two different ways to do it, scanline then only merge on change, or try to merge with previous row at every step
     // or even can also attempt to merge previous but if the lengths are different split the current one and merge to previous
-    public final void putNext(long data) {
+    //Not final: a subclass may change the data of a cell before it is merged, see cellIndexOfNextPut
+    public void putNext(long data) {
         this.putNext0(data);
+    }
+
+    //Where the next putNext lands in the 32 by 32 plane: the column in bits 0 to 4 and the row in bits 5 to 9, as
+    // emitQuad reports them
+    protected final int cellIndexOfNextPut() {
+        return this.currentIndex&1023;
     }
 
     private void putNext0(long data) {

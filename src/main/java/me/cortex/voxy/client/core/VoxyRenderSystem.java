@@ -61,9 +61,10 @@ import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BUFFER_BINDING;
 public class VoxyRenderSystem {
     private final WorldEngine worldIn;
 
-    //Non-null exactly when Minecraft runs on Vulkan: every GL member below stays null and
-    //the whole render path is the Vulkan core.
+    public final @Nullable Gl41TerrainRenderer gl41;
     public final @Nullable me.cortex.voxy.client.core.vk.render.VkRenderCore vkCore;
+    // Only atmospheric fog in the Nether and End belongs to the distance sliders.
+    public @Nullable net.minecraft.client.renderer.fog.FogData dimensionFog;
 
     private final ModelBakerySubsystem modelService;
     private final RenderGenerationService renderGen;
@@ -91,12 +92,11 @@ public class VoxyRenderSystem {
     }
 
     public VoxyRenderSystem(WorldEngine world, ServiceManager sm) {
-        //When Minecraft itself renders through Vulkan there is no GL context at all, so the
-        //entire renderer is the Vulkan core and no GL class may be touched.
-        if (me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.usesNativeVulkanRenderer()) {
+        if (VoxyClient.usesGl41() || me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.usesNativeVulkanRenderer()) {
             this.worldIn = world;
-            this.vkCore = new me.cortex.voxy.client.core.vk.render.VkRenderCore(world, sm);
-            this.visbleSectionStream = this.vkCore.getVisibleSectionStream();
+            this.gl41 = VoxyClient.usesGl41() ? new Gl41TerrainRenderer(world) : null;
+            this.vkCore = this.gl41 == null ? new me.cortex.voxy.client.core.vk.render.VkRenderCore(world, sm) : null;
+            this.visbleSectionStream = this.vkCore == null ? null : this.vkCore.getVisibleSectionStream();
             this.modelService = null;
             this.renderGen = null;
             this.geometryData = null;
@@ -111,6 +111,7 @@ public class VoxyRenderSystem {
             this.geoRef = null;
             return;
         }
+        this.gl41 = null;
         this.vkCore = null;
         //Keep the world loaded, NOTE: this is done FIRST, to keep and ensure that even if the rest of loading takes more
         // than timeout, we keep the world acquired
@@ -218,7 +219,7 @@ public class VoxyRenderSystem {
 
 
     public Viewport<?> setupViewport(Matrix4fc vanillaProjection, Matrix4fc modelView, FogParameters fogParameters, int width, int height, double cameraX, double cameraY, double cameraZ) {
-        if (this.vkCore != null) return null;//the Vulkan core renders through its own hook
+        if (this.vkCore != null || this.gl41 != null) return null;
         var viewport = this.getViewport();
         if (viewport == null) {
             return null;
@@ -233,6 +234,9 @@ public class VoxyRenderSystem {
 
         //cameraY += 100;
         float far = 3000 * 16;
+        if (this.pipeline instanceof IrisVoxyRenderPipeline iris && iris._getData().useDynamicFarPlane) {
+            far = (VoxyConfig.CONFIG.sectionRenderDistance * 32 + 2) * (float) Math.sqrt(3) * 16;
+        }
         float near = getVanillaRenderDistance()<=32.0f?8f:16f;
         near = VoxyClient.disableSodiumChunkRender()?0.1f:near;
         var voxyProjection = computeProjectionMat(this.properties, vanillaProjection, near, far);
@@ -275,7 +279,7 @@ public class VoxyRenderSystem {
 
 
     public void renderOpaque(Viewport<?> viewport, int sourceDepthTexture, int sourceColourTexture) {
-        if (this.vkCore != null) return;//the Vulkan core renders through its own hook
+        if (this.vkCore != null || this.gl41 != null) return;
         if (viewport == null) {
             return;
         }
@@ -305,6 +309,9 @@ public class VoxyRenderSystem {
         GlState.get()._depthFunc(this.properties.closerEqualDepthCompare());
         GlState.get()._depthMask(true);
         GlState.get()._disablePolygonOffset();
+        // The boat water mask can leave MAX blending active, which hides terrain against bright sky.
+        GlState.get()._blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+        glBlendEquation(GL_FUNC_ADD);
 
         int oldFB = GL11.glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
 
@@ -552,11 +559,16 @@ public class VoxyRenderSystem {
     }
 
     public void setRenderDistance(float renderDistance) {
+        if (this.gl41 != null) return; // Reads the configured distance each frame.
+        if (this.vkCore != null) {
+            this.vkCore.setRenderDistance(renderDistance);
+            return;
+        }
         this.renderDistanceTracker.setRenderDistance((int) Math.ceil(renderDistance+1));//the +1 is to cover the outer ring of chunks when rendering a circle
     }
 
     public Viewport<?> getViewport() {
-        if (this.vkCore != null) return null;
+        if (this.vkCore != null || this.gl41 != null) return null;
         if (IrisUtil.irisShadowActive()) {
             return null;
         }
@@ -564,6 +576,10 @@ public class VoxyRenderSystem {
     }
 
     public void addDebugInfo(List<String> debug) {
+        if (this.gl41 != null) {
+            debug.add(this.gl41.status());
+            return;
+        }
         if (this.vkCore != null) {
             debug.add("Voxy: " + me.cortex.voxy.client.core.vk.VulkanBackend.statusLine());
             this.vkCore.addDebugInfo(debug);
@@ -587,6 +603,10 @@ public class VoxyRenderSystem {
     }
 
     public void shutdown() {
+        if (this.gl41 != null) {
+            this.gl41.close();
+            return;
+        }
         if (this.vkCore != null) {
             this.vkCore.shutdown();
             return;

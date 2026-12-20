@@ -8,6 +8,8 @@ import org.lwjgl.vulkan.*;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static me.cortex.voxy.client.core.vk.VkUtil.check;
 import static org.lwjgl.system.MemoryStack.stackPush;
@@ -27,16 +29,19 @@ public final class VkShaderPipeline {
     public static final int T_SAMPLER = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     public static final int T_IMAGE = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 
-    //Interned descriptorSetLayout cache keyed by (device, binding-hash) so
-    // pipelines sharing a binding table reuse one layout handle (and skip
-    // re-creating + later destroying it). Lives for the device lifetime.
-    private static final java.util.Map<Long, java.util.Map<Long, Long>> LAYOUT_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    //Interned descriptor set layouts, per device and keyed by the exact binding table and
+    // stages, so pipelines sharing a binding table reuse one layout handle. A hash of the table
+    // was the key before; two different tables with the same hash would have shared a layout.
+    //They live until Minecraft closes the device (destroyCachedLayouts).
+    private static final Map<Long, Map<LayoutKey, Long>> LAYOUT_CACHE = new ConcurrentHashMap<>();
+
+    private record LayoutKey(List<Binding> bindings, int stages) {}
 
     private final VkFrameCtx ctx;
     public final long descriptorSetLayout;
     public final long pipelineLayout;
     public final long pipeline;
-    private final long[] modules;
+    private boolean freed;
     private final boolean compute;
     private final int pushStages;
     private final List<Binding> bindings;
@@ -66,15 +71,20 @@ public final class VkShaderPipeline {
         var vctx = ctx.vk();
         try (MemoryStack stack = stackPush()) {
             long module = createModule(vctx, ShadercCompiler.compile(computeGlsl, ShaderType.COMPUTE, name), stack);
-            this.modules = new long[]{module};
-            this.descriptorSetLayout = createSetLayout(vctx, stack, bindings, VK_SHADER_STAGE_COMPUTE_BIT);
-            this.pipelineLayout = createPipelineLayout(vctx, stack, this.descriptorSetLayout, pushConstantBytes, VK_SHADER_STAGE_COMPUTE_BIT);
+            try {
+                this.descriptorSetLayout = createSetLayout(vctx, stack, bindings, VK_SHADER_STAGE_COMPUTE_BIT);
+                this.pipelineLayout = createPipelineLayout(vctx, stack, this.descriptorSetLayout, pushConstantBytes, VK_SHADER_STAGE_COMPUTE_BIT);
 
-            var cpci = VkComputePipelineCreateInfo.calloc(1, stack).sType$Default().layout(this.pipelineLayout);
-            cpci.stage().sType$Default().stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main"));
-            var pPipe = stack.mallocLong(1);
-            check(vkCreateComputePipelines(vctx.device, VK_NULL_HANDLE, cpci, null, pPipe), "vkCreateComputePipelines(" + name + ")");
-            this.pipeline = pPipe.get(0);
+                var cpci = VkComputePipelineCreateInfo.calloc(1, stack).sType$Default().layout(this.pipelineLayout);
+                cpci.stage().sType$Default().stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main"));
+                var pPipe = stack.mallocLong(1);
+                check(vkCreateComputePipelines(vctx.device, VK_NULL_HANDLE, cpci, null, pPipe), "vkCreateComputePipelines(" + name + ")");
+                this.pipeline = pPipe.get(0);
+            } finally {
+                //The pipeline no longer needs its module once it exists (the spec allows destroying a
+                // module while pipelines built from it are in use), so nothing has to track it.
+                vkDestroyShaderModule(vctx.device, module, null);
+            }
         }
     }
 
@@ -97,13 +107,59 @@ public final class VkShaderPipeline {
         //the stencil from 1 to 2, so every later fragment of the same pass fails the test.
         //One blend per pixel, whatever the depth values do.
         public boolean stencilConsumeOnce = false;
+        //Stencil func LESS_OR_EQUAL ref=1, keep: passes where the stencil is 1 or more. The LOD draws where vanilla
+        //terrain is absent (stencil 1), also on pixels an earlier stencilConsumeOnce pass turned to 2.
+        public boolean stencilTestAtLeast1 = false;
         public boolean stencilWriteAlways1 = false;//stencil ALWAYS -> write stencilWriteRef (depth setup pass)
         public int stencilWriteRef = 1;
+        //A stencil test given in full, for passes that test and write single bits of the stencil. When set, it
+        //replaces the boolean modes above.
+        public StencilRule stencilRule = null;
+        //A depth bias, as in VkPipelineRasterizationStateCreateInfo. The constant part counts steps of the last bit of
+        //the largest depth in the primitive (for a float depth format); the slope part counts the depth change across
+        //one pixel. Both 0 leave the bias off.
+        public float depthBiasConstant = 0f, depthBiasSlope = 0f;
         public int topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         //Which classic render pass this pipeline is built for (see VkRenderPasses);
         //the pass must have the same attachment formats as the pipeline.
         public String renderPassUsage = VkRenderPasses.LOAD;
+
+        /** A copy of every field, for a pipeline that differs from this one in a few of them. */
+        public GfxDesc copy() {
+            var c = new GfxDesc();
+            c.name = this.name;
+            c.vertGlsl = this.vertGlsl;
+            c.fragGlsl = this.fragGlsl;
+            c.pushConstantBytes = this.pushConstantBytes;
+            c.bindings = new ArrayList<>(this.bindings);
+            c.colorFormat = this.colorFormat;
+            c.depthFormat = this.depthFormat;
+            c.stencilFormat = this.stencilFormat;
+            c.depthTest = this.depthTest;
+            c.depthWrite = this.depthWrite;
+            c.depthCompare = this.depthCompare;
+            c.blend = this.blend;
+            c.colorWrite = this.colorWrite;
+            c.stencilTestEqual1 = this.stencilTestEqual1;
+            c.stencilConsumeOnce = this.stencilConsumeOnce;
+            c.stencilTestAtLeast1 = this.stencilTestAtLeast1;
+            c.stencilWriteAlways1 = this.stencilWriteAlways1;
+            c.stencilWriteRef = this.stencilWriteRef;
+            c.stencilRule = this.stencilRule;
+            c.depthBiasConstant = this.depthBiasConstant;
+            c.depthBiasSlope = this.depthBiasSlope;
+            c.topology = this.topology;
+            c.renderPassUsage = this.renderPassUsage;
+            return c;
+        }
     }
+
+    /**
+     * One stencil test, the same for front and back faces. The fragment passes where
+     * {@code (reference & compareMask) compareOp (stored & compareMask)}; when it also passes the depth test,
+     * {@code passOp} changes the bits in {@code writeMask}. A fragment that fails either test changes nothing.
+     */
+    public record StencilRule(int compareOp, int reference, int compareMask, int writeMask, int passOp) {}
 
     private static boolean isStripTopology(int topology) {
         return topology == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP
@@ -119,10 +175,11 @@ public final class VkShaderPipeline {
         this.pushStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         this.bindings = List.copyOf(d.bindings);
         var vctx = ctx.vk();
+        long vertModule = VK_NULL_HANDLE;
+        long fragModule = VK_NULL_HANDLE;
         try (MemoryStack stack = stackPush()) {
-            long vertModule = createModule(vctx, ShadercCompiler.compile(d.vertGlsl, ShaderType.VERTEX, d.name + ".vert"), stack);
-            long fragModule = createModule(vctx, ShadercCompiler.compile(d.fragGlsl, ShaderType.FRAGMENT, d.name + ".frag"), stack);
-            this.modules = new long[]{vertModule, fragModule};
+            vertModule = createModule(vctx, ShadercCompiler.compile(d.vertGlsl, ShaderType.VERTEX, d.name + ".vert"), stack);
+            fragModule = createModule(vctx, ShadercCompiler.compile(d.fragGlsl, ShaderType.FRAGMENT, d.name + ".frag"), stack);
             this.descriptorSetLayout = createSetLayout(vctx, stack, d.bindings, this.pushStages);
             this.pipelineLayout = createPipelineLayout(vctx, stack, this.descriptorSetLayout, d.pushConstantBytes, this.pushStages);
 
@@ -147,22 +204,34 @@ public final class VkShaderPipeline {
                     .viewportCount(1).scissorCount(1);
             var raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
                     .polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_NONE)//GL path disables cull face
-                    .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1);
+                    .frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1)
+                    .depthBiasEnable(d.depthBiasConstant != 0f || d.depthBiasSlope != 0f)
+                    .depthBiasConstantFactor(d.depthBiasConstant).depthBiasSlopeFactor(d.depthBiasSlope);
             var msaa = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
                     .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
 
             var depthState = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
                     .depthTestEnable(d.depthTest).depthWriteEnable(d.depthWrite).depthCompareOp(d.depthCompare);
-            if (d.stencilTestEqual1 || d.stencilWriteAlways1 || d.stencilConsumeOnce) {
+            if (d.stencilRule != null || d.stencilTestEqual1 || d.stencilWriteAlways1 || d.stencilConsumeOnce
+                    || d.stencilTestAtLeast1) {
                 depthState.stencilTestEnable(true);
                 var op = depthState.front();
-                if (d.stencilWriteAlways1) {
+                if (d.stencilRule != null) {
+                    var rule = d.stencilRule;
+                    op.failOp(VK_STENCIL_OP_KEEP).passOp(rule.passOp()).depthFailOp(VK_STENCIL_OP_KEEP)
+                            .compareOp(rule.compareOp()).compareMask(rule.compareMask())
+                            .writeMask(rule.writeMask()).reference(rule.reference());
+                } else if (d.stencilWriteAlways1) {
                     op.failOp(VK_STENCIL_OP_KEEP).passOp(VK_STENCIL_OP_REPLACE).depthFailOp(VK_STENCIL_OP_KEEP)
                             .compareOp(VK_COMPARE_OP_ALWAYS).compareMask(0xFF).writeMask(0xFF).reference(d.stencilWriteRef);
                 } else if (d.stencilConsumeOnce) {
                     op.failOp(VK_STENCIL_OP_KEEP).passOp(VK_STENCIL_OP_INCREMENT_AND_CLAMP)
                             .depthFailOp(VK_STENCIL_OP_KEEP)
                             .compareOp(VK_COMPARE_OP_EQUAL).compareMask(0xFF).writeMask(0xFF).reference(1);
+                } else if (d.stencilTestAtLeast1) {
+                    //The test is reference OP stored value, so 1 <= stencil
+                    op.failOp(VK_STENCIL_OP_KEEP).passOp(VK_STENCIL_OP_KEEP).depthFailOp(VK_STENCIL_OP_KEEP)
+                            .compareOp(VK_COMPARE_OP_LESS_OR_EQUAL).compareMask(0xFF).writeMask(0x00).reference(1);
                 } else {
                     op.failOp(VK_STENCIL_OP_KEEP).passOp(VK_STENCIL_OP_KEEP).depthFailOp(VK_STENCIL_OP_KEEP)
                             .compareOp(VK_COMPARE_OP_EQUAL).compareMask(0xFF).writeMask(0x00).reference(1);
@@ -211,6 +280,11 @@ public final class VkShaderPipeline {
             var pPipe = stack.mallocLong(1);
             check(vkCreateGraphicsPipelines(vctx.device, VK_NULL_HANDLE, gpci, null, pPipe), "vkCreateGraphicsPipelines(" + d.name + ")");
             this.pipeline = pPipe.get(0);
+        } finally {
+            //As in the compute constructor: the pipeline no longer needs its modules once it exists.
+            //vkDestroyShaderModule ignores VK_NULL_HANDLE, so a failed compile leaves nothing behind.
+            vkDestroyShaderModule(vctx.device, vertModule, null);
+            vkDestroyShaderModule(vctx.device, fragModule, null);
         }
     }
 
@@ -224,16 +298,11 @@ public final class VkShaderPipeline {
     }
 
     private static long createSetLayout(VulkanContext vctx, MemoryStack stack, List<Binding> bindings, int stages) {
-        //Intern by (bindings hash + stages): pipelines with identical binding
-        // tables (e.g. terrainOpaque and terrainTranslucent share the same
-        // bindings list) reuse one VkDescriptorSetLayout handle instead of each
-        // building + destroying its own.
-        long key = stages;
-        for (var b : bindings) {
-            key = key * 31L + b.binding() * 7L + b.type();
-        }
+        //Pipelines with identical binding tables (the terrain passes share one bindings list)
+        // reuse one VkDescriptorSetLayout handle instead of each building its own.
+        var key = new LayoutKey(List.copyOf(bindings), stages);
         long deviceAddr = vctx.device.address();
-        var perDevice = LAYOUT_CACHE.computeIfAbsent(deviceAddr, k -> new java.util.concurrent.ConcurrentHashMap<>());
+        var perDevice = LAYOUT_CACHE.computeIfAbsent(deviceAddr, k -> new ConcurrentHashMap<>());
         Long cached = perDevice.get(key);
         if (cached != null) return cached;
 
@@ -268,6 +337,18 @@ public final class VkShaderPipeline {
 
     public void pushConstants(VkCommandBuffer cmd, ByteBuffer data) {
         vkCmdPushConstants(cmd, this.pipelineLayout, this.pushStages, 0, data);
+    }
+
+    /**
+     * Whether the descriptor set layout has this binding. A caller that shares one binder chain between pipelines
+     * checks this before writing a binding only some of them have, since a write to a binding the layout lacks is
+     * invalid.
+     */
+    public boolean hasBinding(int binding) {
+        for (var b : this.bindings) {
+            if (b.binding() == binding) return true;
+        }
+        return false;
     }
 
     /** Accumulates descriptor writes then pushes them; render-thread scratch use only. */
@@ -401,20 +482,42 @@ public final class VkShaderPipeline {
         }
     }
 
+    /**
+     * Destroys the pipeline, its pipeline layout and its descriptor pools once no frame in flight
+     * can use them (see {@link VkFrameCtx#deferDestroy(Runnable)}). Pipelines are freed and rebuilt
+     * during play, when the frame Minecraft submitted last may still be running on the GPU.
+     * A second call does nothing.
+     *
+     * <p>The descriptor set layout is shared with every pipeline of the same binding table, so it
+     * stays until {@link #destroyCachedLayouts} runs.
+     */
     public void free() {
+        if (this.freed) return;
+        this.freed = true;
         var device = this.ctx.vk().device;
-        for (long pool : this.pools) {
-            vkDestroyDescriptorPool(device, pool, null);
-        }
+        long[] pools = this.pools.stream().mapToLong(Long::longValue).toArray();
+        long pipeline = this.pipeline;
+        long pipelineLayout = this.pipelineLayout;
         this.pools.clear();
         this.ring = null;
-        vkDestroyPipeline(device, this.pipeline, null);
-        vkDestroyPipelineLayout(device, this.pipelineLayout, null);
-        //descriptorSetLayout is interned (shared across pipelines with identical
-        // bindings); never freed per-pipeline. Leaks are bounded by the device
-        // lifetime and the binding-table cardinality (a handful of distinct layouts).
-        for (long module : this.modules) {
-            vkDestroyShaderModule(device, module, null);
+        this.ctx.deferDestroy(() -> {
+            for (long pool : pools) {
+                vkDestroyDescriptorPool(device, pool, null);
+            }
+            vkDestroyPipeline(device, pipeline, null);
+            vkDestroyPipelineLayout(device, pipelineLayout, null);
+        });
+    }
+
+    /**
+     * Destroys the shared descriptor set layouts of {@code device}. Called only while Minecraft
+     * closes that device, after every pipeline that uses them has been destroyed or abandoned.
+     */
+    public static void destroyCachedLayouts(VkDevice device) {
+        var layouts = LAYOUT_CACHE.remove(device.address());
+        if (layouts == null) return;
+        for (long layout : layouts.values()) {
+            vkDestroyDescriptorSetLayout(device, layout, null);
         }
     }
 }
