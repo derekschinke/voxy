@@ -451,3 +451,21 @@ if (!isInGHA) {
         }
     }
 }*/
+
+// Run the binary format fixtures without starting Minecraft.
+sourceSets {
+    dhTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+def checkDHColumns = tasks.register('checkDHColumns', JavaExec) {
+    dependsOn dhTestClasses
+    classpath = sourceSets.dhTest.runtimeClasspath
+    mainClass = 'me.cortex.voxy.commonImpl.importers.DHColumnReaderTest'
+}
+
+tasks.named('check') {
+    dependsOn checkDHColumns
+}

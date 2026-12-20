@@ -3,7 +3,6 @@ package me.cortex.voxy.commonImpl.importers;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.thread.Service;
 import me.cortex.voxy.common.thread.ServiceManager;
-import me.cortex.voxy.common.util.ByteBufferBackedInputStream;
 import me.cortex.voxy.common.util.Pair;
 import me.cortex.voxy.common.voxelization.VoxelizedSection;
 import me.cortex.voxy.common.voxelization.WorldVoxilizedSectionMipper;
@@ -20,25 +19,20 @@ import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import org.apache.commons.io.IOUtils;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.zstd.Zstd;
-import org.tukaani.xz.BasicArrayCache;
-import org.tukaani.xz.ResettableArrayCache;
 import org.tukaani.xz.XZInputStream;
 
+import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.channels.Channels;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -49,7 +43,6 @@ public class DHImporter implements IDataImporter {
     private final Connection db;
     private final WorldEngine engine;
     private final Service service;
-    private final Level world;
     private final int bottomOfWorld;
     private final int worldHeightSections;
     private final Holder.Reference<Biome> defaultBiome;
@@ -67,64 +60,42 @@ public class DHImporter implements IDataImporter {
         }
     }
     private final ConcurrentLinkedDeque<Task> tasks = new ConcurrentLinkedDeque<>();
+    private final AtomicInteger visitedChunks = new AtomicInteger();
+    private final AtomicInteger failedSections = new AtomicInteger();
+    private final AtomicInteger partialChunks = new AtomicInteger();
+
     private static final class WorkCTX {
-        private final PreparedStatement stmt;
-        private final ResettableArrayCache cache;
-        private final long[] storageCache;
-        private final byte[] colScratch;
-        private final VoxelizedSection section;
+        private final long[] storage;
+        private final VoxelizedSection section = VoxelizedSection.createEmpty();
 
-        private ByteBuffer zstdScratch;
-        private ByteBuffer zstdScratch2;
-        private final long zstdDCtx;
-
-        public WorkCTX(PreparedStatement stmt, int worldHeight) {
-            this.stmt = stmt;
-            this.cache = new ResettableArrayCache(new BasicArrayCache());
-            this.storageCache = new long[64*16*worldHeight];
-            this.colScratch = new byte[1<<16];
-            this.section = VoxelizedSection.createEmpty();
-            this.zstdDCtx = Zstd.ZSTD_createDCtx();
-        }
-
-        public void free() {
-            if (this.zstdScratch != null) {
-                MemoryUtil.memFree(this.zstdScratch);
-                MemoryUtil.memFree(this.zstdScratch2);
-                Zstd.ZSTD_freeDCtx(this.zstdDCtx);
-            }
+        WorkCTX(int worldHeight) {
+            this.storage = new long[16 * 16 * worldHeight];
         }
     }
 
     public DHImporter(File file, WorldEngine worldEngine, Level mcWorld, ServiceManager servicePool, BooleanSupplier rateLimiter) {
         this.engine = worldEngine;
-        this.world = mcWorld;
         this.biomeRegistry = mcWorld.registryAccess().lookupOrThrow(Registries.BIOME);
         this.defaultBiome = this.biomeRegistry.getOrThrow(Biomes.PLAINS);
         this.blockRegistry = mcWorld.registryAccess().lookupOrThrow(Registries.BLOCK);
-
         this.bottomOfWorld = mcWorld.getMinY();
-        int worldHeight = mcWorld.getHeight();
-        this.worldHeightSections = (worldHeight+15)/16;
+        this.worldHeightSections = (mcWorld.getHeight() + 15) / 16;
 
-        String con = "jdbc:sqlite:" + file.getPath();
         try {
-            this.db = DriverManager.getConnection(con);
+            this.db = DriverManager.getConnection("jdbc:sqlite:" + file.toPath().toUri().toASCIIString() + "?mode=ro");
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
-        this.service = servicePool.createService(()->{
+        this.service = servicePool.createService(() -> {
             try {
-                var dataFetchStmt = this.db.prepareStatement("SELECT Data,ColumnGenerationStep,Mapping FROM FullData WHERE DetailLevel = 0 AND PosX = ? AND PosZ = ?;");
-                var ctx = new WorkCTX(dataFetchStmt, this.worldHeightSections*16);
-                return new Pair<>(()->{
-                    this.importSection(dataFetchStmt, ctx, this.tasks.poll());
-                },()->{
-                    ctx.free();
+                // Older format 1 databases have no adjacency columns.
+                var stmt = this.db.prepareStatement("SELECT * FROM FullData WHERE DetailLevel = 0 AND PosX = ? AND PosZ = ?");
+                var ctx = new WorkCTX(this.worldHeightSections * 16);
+                return new Pair<>(() -> this.importSection(stmt, ctx, this.tasks.poll()), () -> {
                     try {
-                        dataFetchStmt.close();
+                        stmt.close();
                     } catch (SQLException e) {
-                        throw new RuntimeException(e);
+                        Logger.warn("Could not close DH statement", e);
                     }
                 });
             } catch (SQLException e) {
@@ -139,60 +110,61 @@ public class DHImporter implements IDataImporter {
         }
         this.engine.acquireRef();
         this.updateCallback = updateCallback;
-        this.runner = new Thread(()-> {
-            Queue<Task> taskQ = new PriorityQueue<>(Comparator.comparingLong(Task::distanceFromZero));
-            try (var stmt = this.db.createStatement()) {
-                var resSet = stmt.executeQuery("SELECT PosX,PosZ,CompressionMode,DataFormatVersion FROM FullData WHERE DetailLevel = 0;");
-                while (resSet.next()) {
-                    int x = resSet.getInt(1);
-                    int z = resSet.getInt(2);
-                    int compression = resSet.getInt(3);
-                    int format = resSet.getInt(4);
-                    if (format != 1) {
-                        Logger.warn("Unknown format mode: " + format);
-                        continue;
-                    }
-                    if (compression != 3 && compression != 4) {
-                        Logger.warn("Unknown compression mode: " + compression);
-                        continue;
-                    }
-                    taskQ.add(new Task(x, z, format, compression));
-                }
-                resSet.close();
-
+        this.runner = new Thread(() -> {
+            try {
+                this.queueSections();
             } catch (SQLException e) {
-                throw new RuntimeException(e);
-            }
-
-            this.totalChunks = taskQ.size() * (4*4);//(since there are 4*4 chunks to every dh section)
-
-            while (this.isRunning&&!taskQ.isEmpty()) {
-                this.tasks.add(taskQ.poll());
-                this.service.execute();
-
-                while (this.tasks.size() > 100 && this.isRunning) {
-                    try {
-                        Thread.sleep(500);
-                    } catch (InterruptedException e) {
-                        throw new RuntimeException(e);
-                    }
-                }
-            }
-
-            while (!this.tasks.isEmpty()) {
+                Logger.error("Could not read DH sections", e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                // The queue can empty while workers are still writing their last chunks.
+                this.service.shutdown();
                 try {
-                    Thread.sleep(500);
-                } catch (InterruptedException e) {
-                    throw new RuntimeException(e);
+                    this.db.close();
+                } catch (SQLException e) {
+                    Logger.warn("Could not close DH database", e);
                 }
+                this.engine.releaseRef();
+                this.isRunning = false;
+                Logger.info("DH import wrote " + this.processedChunks.get() + " chunks, " +
+                        this.failedSections.get() + " sections failed, skipped " +
+                        this.partialChunks.get() + " incomplete chunks");
+                completionCallback.onCompletion(this.processedChunks.get());
             }
-
-            completionCallback.onCompletion(this.processedChunks.get());
-            this.shutdown();
-        });
+        }, "DH Importer");
         this.isRunning = true;
         this.runner.setDaemon(true);
         this.runner.start();
+    }
+
+    private void queueSections() throws SQLException, InterruptedException {
+        Queue<Task> queue = new PriorityQueue<>(Comparator.comparingLong(Task::distanceFromZero));
+        try (var stmt = this.db.createStatement();
+             var rows = stmt.executeQuery("SELECT PosX,PosZ,CompressionMode,DataFormatVersion FROM FullData WHERE DetailLevel = 0")) {
+            while (this.isRunning && rows.next()) {
+                int compression = rows.getInt(3);
+                int format = rows.getInt(4);
+                if (format < 1 || format > 3 || (compression != 3 && compression != 4)) {
+                    Logger.warn("Unsupported DH format " + format + " or compression " + compression);
+                    this.failedSections.incrementAndGet();
+                    continue;
+                }
+                queue.add(new Task(rows.getInt(1), rows.getInt(2), format, compression));
+            }
+        }
+
+        this.totalChunks = queue.size() * 16;
+        while (this.isRunning && !queue.isEmpty()) {
+            this.tasks.add(queue.remove());
+            this.service.execute();
+            while (this.isRunning && this.tasks.size() > 100) {
+                Thread.sleep(50);
+            }
+        }
+        while (this.isRunning && !this.tasks.isEmpty()) {
+            Thread.sleep(10);
+        }
     }
 
     private static String getSerialBlockState(BlockState state) {
@@ -210,23 +182,28 @@ public class DHImporter implements IDataImporter {
     }
 
     //TODO: add global mapping cache (with thread local secondary cache)
-    private long[] readMappings(InputStream in, WorkCTX ctx) throws IOException {
+    private long[] readMappings(InputStream in) throws IOException {
         final String BLOCK_STATE_SEPARATOR_STRING = "_DH-BSW_";
         final String STATE_STRING_SEPARATOR = "_STATE_";
         var stream = new DataInputStream(in);
         int entries = stream.readInt();
-        if (entries < 0)
-            throw new IllegalStateException();
+        if (entries < 0 || entries > 1 << 22) {
+            throw new IOException("Invalid DH mapping count: " + entries);
+        }
         long[] out = new long[entries];
         for (int i = 0; i < entries; i++) {
             int biomeId;
             int blockId;
             String encEntry = stream.readUTF();
             int idx = encEntry.indexOf(BLOCK_STATE_SEPARATOR_STRING);
-            if (idx == -1)
-                throw new IllegalStateException();
+            if (idx == -1) {
+                throw new IOException("Invalid DH mapping at index " + i);
+            }
             {
-                var biomeRes = Identifier.parse(encEntry.substring(0, idx));
+                var biomeRes = Identifier.tryParse(encEntry.substring(0, idx));
+                if (biomeRes == null) {
+                    throw new IOException("Invalid biome identifier at DH mapping " + i);
+                }
                 var biome = this.biomeRegistry.get(biomeRes).orElse(this.defaultBiome);
                 biomeId = this.engine.getMapper().getIdForBiome(biome);
             }
@@ -240,7 +217,10 @@ public class DHImporter implements IDataImporter {
                     if (sIdx != -1) {
                         bStateStr = encEntry.substring(sIdx + STATE_STRING_SEPARATOR.length());
                     }
-                    var bId = Identifier.parse(encEntry.substring(b, sIdx != -1 ? sIdx : encEntry.length()));
+                    var bId = Identifier.tryParse(encEntry.substring(b, sIdx != -1 ? sIdx : encEntry.length()));
+                    if (bId == null) {
+                        throw new IOException("Invalid block identifier at DH mapping " + i);
+                    }
                     var maybeBlock = this.blockRegistry.get(bId);
                     Block block = Blocks.AIR;
                     if (maybeBlock.isPresent()) {
@@ -268,7 +248,9 @@ public class DHImporter implements IDataImporter {
             }
             out[i] = Mapper.composeMappingId((byte) 0, blockId, biomeId);
         }
-        stream.close();
+        if (stream.read() != -1) {
+            throw new IOException("Trailing DH mapping data");
+        }
         return out;
     }
 
@@ -292,150 +274,143 @@ public class DHImporter implements IDataImporter {
         return (int)((dp>>>(32+12+12+4))&0xF);
     }
 
-    private static InputStream createDecompressedStream(int decompressor, InputStream in, WorkCTX ctx) throws IOException {
-        if (decompressor == 3) {
-            ctx.cache.reset();
-            return new XZInputStream(IOUtils.toBufferedInputStream(in), -1, false, ctx.cache);
-        } else if (decompressor == 4) {
-            if (ctx.zstdScratch == null) {
-                ctx.zstdScratch = MemoryUtil.memAlloc(8196);
-                ctx.zstdScratch2 = MemoryUtil.memAlloc(8196);
+    private static InputStream decompress(ResultSet row, String column, int compression) throws SQLException, IOException {
+        byte[] bytes = row.getBytes(column);
+        if (bytes == null || bytes.length == 0) {
+            throw new IOException("Missing DH stream " + column);
+        }
+        if (compression == 3) {
+            return new XZInputStream(new ByteArrayInputStream(bytes), 64 * 1024);
+        }
+
+        // Each of the five column streams must stay valid while the others are decoded.
+        ByteBuffer source = MemoryUtil.memAlloc(bytes.length);
+        try {
+            source.put(bytes).flip();
+            long size = Zstd.ZSTD_getFrameContentSize(source);
+            if (size < 0 || size > 64 * 1024 * 1024) {
+                throw new IOException("Invalid DH Zstandard frame size for " + column + ": " + size);
             }
-            ctx.zstdScratch.clear();
-            ctx.zstdScratch2.clear();
-            try(var channel = Channels.newChannel(in)) {
-                while (IOUtils.read(channel, ctx.zstdScratch) == 0) {
-                    var newBuffer = MemoryUtil.memAlloc(ctx.zstdScratch.position()*2);
-                    newBuffer.put(ctx.zstdScratch.rewind());
-                    MemoryUtil.memFree(ctx.zstdScratch);
-                    ctx.zstdScratch = newBuffer;
+            ByteBuffer destination = MemoryUtil.memAlloc((int) size);
+            try {
+                long written = Zstd.ZSTD_decompress(destination, source);
+                if (Zstd.ZSTD_isError(written)) {
+                    throw new IOException("Could not decode " + column + ": " + Zstd.ZSTD_getErrorName(written));
                 }
+                byte[] decoded = new byte[(int) written];
+                destination.get(decoded);
+                return new ByteArrayInputStream(decoded);
+            } finally {
+                MemoryUtil.memFree(destination);
             }
-            ctx.zstdScratch.limit(ctx.zstdScratch.position()).rewind();
-            {
-                int decompSize = (int) Zstd.ZSTD_getFrameContentSize(ctx.zstdScratch);
-                if (ctx.zstdScratch2.capacity() < decompSize) {
-                    MemoryUtil.memFree(ctx.zstdScratch2);
-                    ctx.zstdScratch2 = MemoryUtil.memAlloc((int) (decompSize * 1.1));
-                }
-            }
-            long size = Zstd.ZSTD_decompressDCtx(ctx.zstdDCtx, ctx.zstdScratch, ctx.zstdScratch2);
-            if (Zstd.ZSTD_isError(size)) {
-                throw new IllegalStateException("ZSTD EXCEPTION: " + Zstd.ZSTD_getErrorName(size));
-            }
-            ctx.zstdScratch2.limit((int) size);
-            return new ByteBufferBackedInputStream(ctx.zstdScratch2);
-        } else {
-            throw new IllegalArgumentException("Unknown compressor " + decompressor);
+        } finally {
+            MemoryUtil.memFree(source);
         }
     }
 
-    //TODO: create VoxelizedSection of 32*32*32
-    private void readColumnData(int X, int Z, InputStream in, WorkCTX ctx, long[] mapping) throws IOException {
-        //TODO: add datacache betweein XZ input stream
-        var stream = new DataInputStream(in);
-        long[] storage = ctx.storageCache;
-        VoxelizedSection section = ctx.section;
-        byte[] col = ctx.colScratch;
-        for (int x = 0; x < 64; x++) {
-            for (int z = 0; z < 64; z++) {
-                int bPos = Integer.expand(x&0xF, 0b00_00_0000_0000_1111) |
-                           Integer.expand(z, 0b00_11_0000_1111_0000);
-                short cl = stream.readShort();
-                if (cl < 0) {
-                    throw new IllegalStateException();
-                }
-                stream.read(col, 0, cl*8);
-                for (int j = 0; j < cl; j++) {
-                    long entry = (long) LONG.get(col, j*8);
-                    long mEntry = Mapper.withLight(mapping[getId(entry)], (getBlockLight(entry) << 4) | getSkyLight(entry));
-                    int startY = getMinHeight(entry);
-                    int tall = getHeight(entry);
-                    int endY = Math.min(startY+tall, this.worldHeightSections*16);
-                    //if (endY < startY+tall && ((this.worldHeightSections*16)+1 != startY+tall)) {
-                    //    int a = 0;
-                    //}
-                    //Insert all entries into data cache
-                    startY = Integer.expand(startY, 0b11111111_00_1111_0000_0000);
-                    endY = Integer.expand(endY, 0b11111111_00_1111_0000_0000);
-                    final int Msk = 0b11111111_00_1111_0000_0000;
-                    final int iMsk1 = (~Msk)+1;
-                    for (int y = startY; y != endY; y = (y+iMsk1)&Msk) {
-                        storage[y+bPos] = mEntry;
-                        //touched[(idx >>> 12)>>6] |= 1L<<(idx&0x3f);
-                    }
-                }
+    private long[][] readColumns(ResultSet row, Task task, int mappingSize) throws SQLException, IOException {
+        int worldHeight = this.worldHeightSections * 16;
+        try (var data = decompress(row, "Data", task.compression)) {
+            if (task.fmt == 1) {
+                return DHColumnReader.readLegacy(data, mappingSize, worldHeight);
             }
-
-            if ((x+1)%16==0) {
-                for (int sz = 0; sz < 4; sz++) {
-                    for (int sy = 0; sy < this.worldHeightSections; sy++) {
-                        {
-                            int base = (sz|(sy<<2))<<12;
-                            int nonAirCount = 0;
-                            final var dat = section.section;
-                            for (int i = 0; i < 4096; i++) {
-                                nonAirCount += Mapper.isAir(dat[i] = storage[i+base])?0:1;
-                            }
-                            section.lvl0NonAirCount = nonAirCount;
-                        }
-
-                        WorldVoxilizedSectionMipper.mipSection(section, this.engine.getMapper());
-
-                        section.setPosition(X*4+(x>>4), sy+(this.bottomOfWorld>>4), (Z*4)+sz);
-                        WorldUpdater.insertUpdate(this.engine, section);
-                    }
-
-                    int count = this.processedChunks.incrementAndGet();
-                    this.updateCallback.onUpdate(count, this.totalChunks);
-                }
-                Arrays.fill(storage, 0);
-                //Process batch
+            try (var north = decompress(row, "NorthAdjData", task.compression);
+                 var south = decompress(row, "SouthAdjData", task.compression);
+                 var east = decompress(row, "EastAdjData", task.compression);
+                 var west = decompress(row, "WestAdjData", task.compression)) {
+                return DHColumnReader.read(data, north, south, east, west, mappingSize, worldHeight);
             }
         }
-        stream.close();
     }
-    private void importSection(PreparedStatement dataFetchStmt, WorkCTX ctx, Task task) {
-        if (!this.isRunning) {
+
+    private void importSection(PreparedStatement stmt, WorkCTX ctx, Task task) {
+        if (!this.isRunning || task == null) {
             return;
         }
+        long[] mapping;
+        long[][] columns;
         try {
-            dataFetchStmt.setInt(1, task.x);
-            dataFetchStmt.setInt(2, task.z);
-            try (var rs = dataFetchStmt.executeQuery()) {
-                var mapping = readMappings(createDecompressedStream(task.compression, rs.getBinaryStream(3), ctx), ctx);
-                //var columnGenStep = new byte[64*64];
-                //readStream(rs.getBinaryStream(2), cache, columnGenStep);
-                readColumnData(task.x, task.z, createDecompressedStream(task.compression, rs.getBinaryStream(1), ctx), ctx, mapping);
-            };
-        } catch (SQLException | IOException e) {
-            throw new RuntimeException(e);
+            stmt.setInt(1, task.x);
+            stmt.setInt(2, task.z);
+            try (var row = stmt.executeQuery()) {
+                if (!row.next()) {
+                    throw new IOException("Missing DH section");
+                }
+                try (var stream = decompress(row, "Mapping", task.compression)) {
+                    mapping = this.readMappings(stream);
+                }
+                columns = this.readColumns(row, task, mapping.length);
+            }
+        } catch (SQLException | IOException | IllegalArgumentException e) {
+            this.failedSections.incrementAndGet();
+            Logger.warn("Skipping DH section " + task.x + ", " + task.z + " in format " + task.fmt, e);
+            this.updateCallback.onUpdate(this.visitedChunks.addAndGet(16), this.totalChunks);
+            return;
+        }
+
+        for (int cx = 0; cx < 4; cx++) {
+            for (int cz = 0; cz < 4; cz++) {
+                if (!this.isRunning) {
+                    return;
+                }
+                // Voxy replaces whole sections. Missing columns would erase saved terrain.
+                int populated = DHColumnReader.countColumns(columns, cx, cz);
+                if (populated == 256) {
+                    this.fillChunk(ctx.storage, columns, mapping, cx, cz);
+                    this.insertChunk(ctx, task.x * 4 + cx, task.z * 4 + cz);
+                    this.processedChunks.incrementAndGet();
+                } else if (populated != 0) {
+                    this.partialChunks.incrementAndGet();
+                }
+                this.updateCallback.onUpdate(this.visitedChunks.incrementAndGet(), this.totalChunks);
+            }
+        }
+    }
+
+    private void fillChunk(long[] storage, long[][] columns, long[] mapping, int cx, int cz) {
+        Arrays.fill(storage, 0);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                long[] column = columns[(cx * 16 + x) * 64 + cz * 16 + z];
+                for (long point : column) {
+                    long block = Mapper.withLight(mapping[getId(point)], (getBlockLight(point) << 4) | getSkyLight(point));
+                    int start = getMinHeight(point);
+                    int end = Math.min(start + getHeight(point), this.worldHeightSections * 16);
+                    for (int y = start; y < end; y++) {
+                        storage[(y << 8) | (z << 4) | x] = block;
+                    }
+                }
+            }
+        }
+    }
+
+    private void insertChunk(WorkCTX ctx, int chunkX, int chunkZ) {
+        VoxelizedSection section = ctx.section;
+        for (int sy = 0; sy < this.worldHeightSections; sy++) {
+            int nonAirCount = 0;
+            for (int i = 0; i < 4096; i++) {
+                long block = ctx.storage[sy * 4096 + i];
+                section.section[i] = block;
+                if (!Mapper.isAir(block)) {
+                    nonAirCount++;
+                }
+            }
+            section.lvl0NonAirCount = nonAirCount;
+            WorldVoxilizedSectionMipper.mipSection(section, this.engine.getMapper());
+            section.setPosition(chunkX, sy + (this.bottomOfWorld >> 4), chunkZ);
+            WorldUpdater.insertUpdate(this.engine, section);
         }
     }
 
     public void shutdown() {
-        if (!this.isRunning) {
-            return;
-        }
         this.isRunning = false;
-        while (!this.tasks.isEmpty())
-            this.tasks.poll();
-        try {
-            if (this.runner != Thread.currentThread()) {
+        if (this.runner != null && this.runner != Thread.currentThread()) {
+            try {
                 this.runner.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
         }
-        this.service.shutdown();
-        this.engine.releaseRef();
-        try {
-            this.db.close();
-        } catch (SQLException e) {
-            throw new RuntimeException(e);
-        }
-        this.updateCallback = null;
-        this.runner = null;
     }
 
     @Override
@@ -448,13 +423,8 @@ public class DHImporter implements IDataImporter {
         return this.engine;
     }
 
-    private static VarHandle create(Class<?> viewArrayClass) {
-        return MethodHandles.byteArrayViewVarHandle(viewArrayClass, ByteOrder.BIG_ENDIAN);
-    }
-
     public static final boolean HasRequiredLibraries;
 
-    private static final VarHandle LONG = create(long[].class);
     static {
         boolean hasJDBC = false;
         try {

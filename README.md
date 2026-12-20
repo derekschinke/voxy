@@ -55,6 +55,20 @@ and Mac OpenGL 4.1. Other packs are unverified. If a pack lacks compatible
 Voxy shaders, Voxy uses its own lighting. Voxy reads the pack’s shadow maps
 and draws shadows from distant terrain separately.
 
+## Import terrain from Distant Horizons
+
+Voxy reads full-detail terrain from [Distant Horizons database formats 1, 2
+and 3](https://gitlab.com/distant-horizons-team/distant-horizons-core/-/raw/main/core/src/main/java/com/seibel/distanthorizons/core/sql/dto/FullDataSourceV2DTO.java) with XZ or Zstandard compression.
+
+1. Close Minecraft and copy the dimension’s `DistantHorizons.sqlite` file to
+   your Minecraft instance folder.
+2. Open the matching world and dimension with Voxy enabled. The import can
+   replace terrain in Voxy’s cache at the same coordinates.
+3. Run `/voxy import distant_horizons DistantHorizons.sqlite` in chat.
+   Voxy opens the database read-only. The game log reports how many chunks
+   Voxy wrote and how many sections failed. Voxy skips chunks with missing
+   columns to preserve existing terrain.
+
 ## Credits
 
 [MCRcortex and the Voxy contributors](https://github.com/MCRcortex/voxy)
