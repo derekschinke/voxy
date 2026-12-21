@@ -27,7 +27,7 @@ public class Service {
         this.executor = new PerThreadContextExecutor(ctxSupplier, e->sm.handleException(this, e));
     }
 
-    public void execute() {
+    public synchronized void execute() {
         if (this.isStopping) {
             Logger.error("Tried executing on a dead service");
             return;
@@ -36,18 +36,20 @@ public class Service {
         this.sm.execute(this);
     }
 
+    private int reserved;
+
     boolean runJob() {
-        if (this.isStopping||!this.isLive) {
-            return false;
+        synchronized (this) {
+            if (this.isStopping || !this.tasks.tryAcquire()) return false;
+            this.reserved++;
         }
-        if (!this.tasks.tryAcquire()) {
-            //Failed to get the job, probably due to a race condition
-            return false;
+        try {
+            return this.executor.run();
+        } finally {
+            synchronized (this) {
+                if (--this.reserved == 0 && this.isStopping) this.notifyAll();
+            }
         }
-        if (!this.executor.run()) {//Run the job
-            throw new IllegalStateException("Executor failed to run");
-        }
-        return true;
     }
 
     public boolean isLive() {
@@ -70,12 +72,25 @@ public class Service {
     }
 
     public int shutdown() {
-        if (this.isStopping) {
-            throw new IllegalStateException("Service not live");
+        synchronized (this) {
+            if (this.isStopping) throw new IllegalStateException("Service not live");
+            this.isStopping = true;
         }
-        this.isStopping = true;//First mark the service as stopping
-        this.sm.removeService(this);//Remove the service this is so that new jobs are never executed
-        this.executor.shutdown();//Await shutdown of all running jobs
+        this.sm.removeService(this);
+        // A worker can have removed a permit but not yet entered the executor.
+        // Closing its context now would strand the manager's job count.
+        boolean interrupted = false;
+        synchronized (this) {
+            while (this.reserved != 0) {
+                try {
+                    this.wait();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+        this.executor.shutdown();
         int remaining = this.tasks.drainPermits();//Drain the remaining tasks to 0
         this.isLive = false;//Mark the service as dead
         this.sm.remJobs(remaining);

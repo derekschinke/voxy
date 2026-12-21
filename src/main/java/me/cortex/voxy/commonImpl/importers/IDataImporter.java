@@ -8,6 +8,11 @@ public interface IDataImporter {
 
     void runImport(IUpdateCallback updateCallback, ICompletionCallback completionCallback);
 
+    enum Outcome { COMPLETED, CANCELLED, FAILED, PARTIAL }
+
+    /** Completion is also the cleanup notification for a cancelled or failed import. */
+    default Outcome outcome() { return Outcome.COMPLETED; }
+
     WorldEngine getEngine();
 
     void shutdown();

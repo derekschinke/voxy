@@ -43,7 +43,14 @@ public class ClientImportManager extends ImportManager {
                 Minecraft.getInstance().gui.hud.getBossOverlay().events.remove(this.bossbarUUID);
                 long delta = Math.max(System.currentTimeMillis() - this.startTime, 1);
 
-                String msg = "Voxy world import finished in " + (delta/1000) + " seconds, averaging " + (int)(total/(delta/1000f)) + " chunks per second";
+                String result = switch (this.importer.outcome()) {
+                    case COMPLETED -> "finished";
+                    case CANCELLED -> "cancelled";
+                    case FAILED -> "failed (see log)";
+                    case PARTIAL -> "finished with errors (see log)";
+                };
+                String msg = "Voxy world import " + result + ", " + total + " chunks in " + (delta/1000)
+                        + " seconds, averaging " + (int)(total/(delta/1000f)) + " chunks per second";
                 Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(Component.literal(msg));
                 Logger.info(msg);
             });

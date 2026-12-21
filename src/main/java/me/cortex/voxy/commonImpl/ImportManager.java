@@ -35,7 +35,7 @@ public class ImportManager {
             this.importer.runImport(this::onUpdate, this::onCompleted);
         }
 
-        protected boolean onUpdate(int completed, int outOf) {
+        protected synchronized boolean onUpdate(int completed, int outOf) {
             if (System.currentTimeMillis() - this.timer < this.updateEvery)
                 return false;
             this.timer = System.currentTimeMillis();
@@ -62,34 +62,24 @@ public class ImportManager {
         return new ImportTask(importer);
     }
 
-    public boolean tryRunImport(IDataImporter importer) {
-        ImportTask task;
-        synchronized (this) {
-            {
-                var importerTask = this.activeImporters.get(importer.getEngine());
-                if (importerTask != null) {
-                    if (!importerTask.isCompleted()) {
-                        return false;
-                    } else {
-                        throw new IllegalStateException();
-                    }
-                }
-            }
-            task = this.createImportTask(importer);
-            this.activeImporters.put(importer.getEngine(), task);
+    public synchronized boolean tryRunImport(IDataImporter importer) {
+        var engine = importer.getEngine();
+        if (this.activeImporters.containsKey(engine)) return false;
+        var task = this.createImportTask(importer);
+        this.activeImporters.put(engine, task);
+        try {
+            task.start();
+            return true;
+        } catch (RuntimeException | Error failure) {
+            this.jobFinished(task);
+            throw failure;
         }
-        task.start();
-        return true;
     }
 
-    public boolean makeAndRunIfNone(WorldEngine engine, Supplier<IDataImporter> factory) {
+    public synchronized boolean makeAndRunIfNone(WorldEngine engine, Supplier<IDataImporter> factory) {
+        if (this.activeImporters.containsKey(engine)) return false;
+        engine.acquireRef();
         try {
-            engine.acquireRef();
-            synchronized (this) {
-                if (this.activeImporters.containsKey(engine)) {
-                    return false;
-                }
-            }
             return this.tryRunImport(factory.get());
         } finally {
             engine.releaseRef();
@@ -100,27 +90,16 @@ public class ImportManager {
         ImportTask task;
         synchronized (this) {
             task = this.activeImporters.get(engine);
-            if (task == null) {
-                return false;
-            }
+            if (task == null) return false;
         }
+        // Joining the worker under the monitor would deadlock its completion callback.
         task.shutdown();
-        synchronized (this) {
-            this.activeImporters.remove(engine);
-        }
+        this.jobFinished(task);
         return true;
     }
 
     private synchronized void jobFinished(ImportTask task) {
-        //if (!task.isCompleted()) {
-        //    throw new IllegalStateException();
-        //}
-
-        var remTask = this.activeImporters.remove(task.importer.getEngine());
-        if (remTask != null) {
-            if (remTask != task) {
-                throw new IllegalStateException();
-            }
-        }
+        // A delayed cancellation must never remove a new import for the same world.
+        this.activeImporters.remove(task.importer.getEngine(), task);
     }
 }
