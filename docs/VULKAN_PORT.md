@@ -558,6 +558,31 @@ Java properties one at a time, then remove them to restore normal rendering.
    shaders on. With shaders off or Iris absent, only `atPass` should advance
    on Sodium 0.9.4. Both paths should report one frame per image.
 
+### Check the MoltenVK primitive restart warning
+
+If the console reports `Metal does not support disabling primitive restart`,
+compare launches with and without Voxy. Capture both standard output and
+standard error from startup through shutdown. MoltenVK writes this warning
+outside Minecraft's logger.
+
+Use a fresh copy of the same world for each launch. Keep the camera, render
+distance and shader pack settings fixed. Check for `Using graphics backend Vulkan`
+and confirm the loaded mods before counting the warning in each console log.
+
+On an Apple M1 Max with Minecraft 26.4 and MoltenVK 1.4.2, the test driver
+opened the Overworld at five chunks, waited for terrain to load and took a
+screenshot. Each row shows one launch per configuration.
+
+| Mods loaded with Fabric Loader and the test driver | Without Voxy | With Voxy |
+| --- | ---: | ---: |
+| No additional mods | 3 | Requires Sodium and Fabric API |
+| Fabric API and Sodium 0.9.4 | 3 | 3 |
+| Fabric API, Sodium 0.9.4 and Iris 1.12.4 with Complementary Unbound r5.10.1 | 18 | 18 |
+
+Adding Voxy did not change the count in either pair. These counts describe
+this scene only. If adding Voxy increases the count, compare the pipeline
+creation messages around each warning before changing the renderer.
+
 ## Still open
 
 | Item | What is missing |
