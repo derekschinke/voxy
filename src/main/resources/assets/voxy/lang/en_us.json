@@ -1,5 +1,9 @@
 {
   "voxy.config.title": "Voxy",
+  "voxy.command.disabled": "Enable Voxy and join a world before using this command.",
+  "voxy.command.reload_failed": "Voxy could not open this world’s terrain cache. Check config.json and the game log.",
+  "voxy.command.singleplayer": "This command requires a singleplayer world.",
+  "voxy.command.no_region": "No region folder was found for the current dimension.",
 
   "voxy.config.general": "General",
   "voxy.config.rendering": "Rendering",

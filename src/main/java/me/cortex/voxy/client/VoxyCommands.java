@@ -6,6 +6,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
 import me.cortex.voxy.common.DebugUtils;
 import me.cortex.voxy.commonImpl.VoxyCommon;
@@ -76,9 +77,8 @@ public class VoxyCommands {
     }
 
     private static int reloadInstance(CommandContext<FabricClientCommandSource> ctx) {
-        var instance = (VoxyClientInstance)VoxyCommon.getInstance();
-        if (instance == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+        if (!VoxyCommon.isAvailable() || !VoxyConfig.CONFIG.enabled || Minecraft.getInstance().level == null) {
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
 
@@ -88,8 +88,11 @@ public class VoxyCommands {
         }
 
         VoxyCommon.shutdownInstance();
-        System.gc();
         VoxyCommon.createInstance();
+        if (VoxyCommon.getInstance() == null) {
+            ctx.getSource().sendError(Component.translatable("voxy.command.reload_failed"));
+            return 1;
+        }
 
         var r = Minecraft.getInstance().levelExtractor;
         if (r != null) r.allChanged();
@@ -99,7 +102,7 @@ public class VoxyCommands {
     private static int verifyTLNs(CommandContext<FabricClientCommandSource> ctx, boolean attemptRepair) {
         var instance = VoxyCommon.getInstance();
         if (instance == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
         if (Minecraft.getInstance().level == null) {
@@ -117,7 +120,7 @@ public class VoxyCommands {
     private static int importDistantHorizons(CommandContext<FabricClientCommandSource> ctx) {
         var instance = (VoxyClientInstance)VoxyCommon.getInstance();
         if (instance == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
         var dbFile = new File(ctx.getArgument("sqlDbPath", String.class));
@@ -155,7 +158,7 @@ public class VoxyCommands {
 
     private static int importRaw(CommandContext<FabricClientCommandSource> ctx) {
         if (VoxyCommon.getInstance() == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
 
@@ -164,7 +167,7 @@ public class VoxyCommands {
 
     private static int importBobby(CommandContext<FabricClientCommandSource> ctx) {
         if (VoxyCommon.getInstance() == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
 
@@ -215,18 +218,18 @@ public class VoxyCommands {
 
     private static int importCurrentWorldIn(CommandContext<FabricClientCommandSource> ctx) {
         if (VoxyCommon.getInstance() == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
 
         var localServer = Minecraft.getInstance().getSingleplayerServer();
         if (localServer == null) {
-            ctx.getSource().sendError(Component.translatable("You must be in single player to use this command"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.singleplayer"));
             return 1;
         }
         var regionPath = DimensionType.getStorageFolder(Minecraft.getInstance().level.dimension(), localServer.getWorldPath(LevelResource.ROOT)).resolve("region");
         if ((!regionPath.toFile().exists())||!regionPath.toFile().isDirectory()) {
-            ctx.getSource().sendError(Component.translatable("Cannot find region folder for current dimension"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.no_region"));
             return 1;
         }
         return fileBasedImporter(regionPath.toFile())?0:1;
@@ -234,7 +237,7 @@ public class VoxyCommands {
 
     private static int importWorld(CommandContext<FabricClientCommandSource> ctx) {
         if (VoxyCommon.getInstance() == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
 
@@ -265,7 +268,7 @@ public class VoxyCommands {
 
         var instance = (VoxyClientInstance)VoxyCommon.getInstance();
         if (instance == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
         String finalInnerDir = innerDir;
@@ -284,7 +287,7 @@ public class VoxyCommands {
     private static int cancelImport(CommandContext<FabricClientCommandSource> ctx) {
         var instance = (VoxyClientInstance)VoxyCommon.getInstance();
         if (instance == null) {
-            ctx.getSource().sendError(Component.translatable("Voxy must be enabled in settings to use this"));
+            ctx.getSource().sendError(Component.translatable("voxy.command.disabled"));
             return 1;
         }
         var world = WorldIdentifier.ofEngineNullable(Minecraft.getInstance().level);

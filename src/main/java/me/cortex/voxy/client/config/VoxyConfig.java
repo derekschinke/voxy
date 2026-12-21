@@ -78,6 +78,16 @@ public class VoxyConfig {
     }
 
 
+    void sanitize() {
+        serviceThreads = Math.clamp(serviceThreads, 1, Math.max(1, CpuLayout.getCoreCount()));
+        subDivisionSize = Float.isFinite(subDivisionSize) ? Math.clamp(subDivisionSize, 28f, 256f) : 64f;
+        // Persist the desktop range. Only the active renderer applies the GL 4.1 cap.
+        sectionRenderDistance = Float.isFinite(sectionRenderDistance)
+                ? Math.clamp(sectionRenderDistance, 10 / 16f, 64f) : 16f;
+        netherFogDistance = Math.clamp(netherFogDistance, 0, MAX_FOG_DISTANCE);
+        endFogDistance = Math.clamp(endFogDistance, 0, MAX_FOG_DISTANCE);
+    }
+
     private static VoxyConfig loadOrCreate() {
         if (VoxyCommon.isAvailable()) {
             var path = getConfigPath();
@@ -85,8 +95,7 @@ public class VoxyConfig {
                 try (FileReader reader = new FileReader(path.toFile())) {
                     var conf = GSON.fromJson(reader, VoxyConfig.class);
                     if (conf != null) {
-                        conf.netherFogDistance = Math.clamp(conf.netherFogDistance, 0, MAX_FOG_DISTANCE);
-                        conf.endFogDistance = Math.clamp(conf.endFogDistance, 0, MAX_FOG_DISTANCE);
+                        conf.sanitize();
                         conf.save();
                         return conf;
                     } else {

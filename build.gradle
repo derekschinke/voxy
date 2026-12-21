@@ -510,6 +510,8 @@ regressionTest('checkGl45', 'client.core.gl.shader.Gl45Test')
 regressionTest('checkWorldImport', 'commonImpl.importers.WorldImportTest')
 regressionTest('checkStorageConfig', 'common.StorageConfigTest')
 
+regressionTest('checkConfig', 'client.config.ConfigRegressionTest')
+
 // Build this separate Fabric mod only for an opt-in test in a disposable world.
 tasks.register('importRegressionJar', Jar) {
     dependsOn dhTestClasses

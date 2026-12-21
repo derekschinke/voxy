@@ -172,15 +172,16 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
     private static final double SUBDIV_MAX = 256;
     private static final double SUBDIV_CONST = Math.log(SUBDIV_MAX/SUBDIV_MIN)/Math.log(2);
 
-    //In range is 0->200
+    //Input range is 0 to 100
     //Out range is 28->256
-    private static float ln2subDiv(int in) {
+    static float ln2subDiv(int in) {
         return (float) (SUBDIV_MIN*Math.pow(2, SUBDIV_CONST*((double)in/SUBDIV_IN_MAX)));
     }
 
     //In range is ... any?
-    //Out range is 0->200
-    private static int subDiv2ln(float in) {
-        return (int) (((Math.log(((double)in)/SUBDIV_MIN)/Math.log(2))/SUBDIV_CONST)*SUBDIV_IN_MAX);
+    //Output range is 0 to 100
+    static int subDiv2ln(float in) {
+        double position = Math.log(in / SUBDIV_MIN) / Math.log(2) / SUBDIV_CONST;
+        return Math.clamp(Math.round(position * SUBDIV_IN_MAX), 0, SUBDIV_IN_MAX);
     }
 }
