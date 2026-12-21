@@ -7,7 +7,6 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.config.IMappingStorage;
-import me.cortex.voxy.common.util.Pair;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
@@ -17,7 +16,6 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -30,7 +28,6 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -55,8 +52,8 @@ public class Mapper {
     private final ConcurrentHashMap<String, BiomeEntry> biome2biomeEntry = new ConcurrentHashMap<>(2000,0.75f, 10);
     private final ObjectArrayList<BiomeEntry> biomeId2biomeEntry = new ObjectArrayList<>();
 
-    private Consumer<StateEntry> newStateCallback;
-    private Consumer<BiomeEntry> newBiomeCallback;
+    private volatile Consumer<StateEntry> newStateCallback;
+    private volatile Consumer<BiomeEntry> newBiomeCallback;
     public Mapper(IMappingStorage storage) {
         this.storage = storage;
         //Insert air since its a special entry (index 0)
@@ -125,7 +122,6 @@ public class Mapper {
         var mappings = this.storage.getIdMappingsData();
         List<StateEntry> sentries = new ArrayList<>();
         List<BiomeEntry> bentries = new ArrayList<>();
-        List<Pair<byte[], Integer>> sentryErrors = new ArrayList<>();
 
         boolean[] forceResave = new boolean[1];
         for (ObjectIterator<Int2ObjectMap.Entry<byte[]>> it = mappings.int2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
@@ -134,9 +130,11 @@ public class Mapper {
             int id = entry.getIntKey() & ((1<<30)-1);
             if (entryType == BLOCK_STATE_TYPE) {
                 var sentry = StateEntry.deserialize(id, entry.getValue(), forceResave);
-                if (sentry.state.isAir()) {
-                    Logger.error("Deserialization was air, removed block");
-                    sentryErrors.add(new Pair<>(entry.getValue(), id));
+                if (sentry.state.isAir() || sentry.incomplete) {
+                    // Keep the numeric slot addressable without registering this fallback
+                    // as a real mapping. A later launch with the mod can decode it again.
+                    Logger.warn("Preserving undecodable block mapping", id, "until its block is available");
+                    sentries.add(sentry);
                     continue;
                 }
                 sentries.add(sentry);
@@ -153,21 +151,6 @@ public class Mapper {
                 }
             } else {
                 throw new IllegalStateException("Unknown entryType");
-            }
-        }
-
-        if (!sentryErrors.isEmpty()) {
-            forceResave[0] |= true;
-            //Insert garbage types into the mapping for those blocks, TODO:FIXME: Need to upgrade the type or have a solution to error blocks
-            var rand = new Random();
-            for (var error : sentryErrors) {
-                while (true) {
-                    var state = new StateEntry(error.right(), Block.BLOCK_STATE_REGISTRY.byId(rand.nextInt(Block.BLOCK_STATE_REGISTRY.size() - 1)));
-                    if (this.block2stateEntry.put(state.state, state) == null) {
-                        sentries.add(state);
-                        break;
-                    }
-                }
             }
         }
 
@@ -196,55 +179,53 @@ public class Mapper {
         return this.blockId2stateEntry.size();
     }
 
-    private StateEntry registerNewBlockState(BlockState state) {
-        this.blockLock.lock();
-        var entry = this.block2stateEntry.get(state);
-        if (entry != null) {
-            this.blockLock.unlock();
-            return entry;
-        }
-
-        entry = new StateEntry(this.blockId2stateEntry.size(), state);
-        this.blockId2stateEntry.add(entry);
-        this.block2stateEntry.put(state, entry);
-        this.blockLock.unlock();
-
-        byte[] serialized = entry.serialize();
+    private void writeMapping(int key, byte[] serialized) {
         ByteBuffer buffer = MemoryUtil.memAlloc(serialized.length);
-        buffer.put(serialized);
-        buffer.rewind();
-        this.storage.putIdMapping(entry.id | (BLOCK_STATE_TYPE<<30), buffer);
-        MemoryUtil.memFree(buffer);
-        //this.storage.flush();
+        try {
+            this.storage.putIdMapping(key, buffer.put(serialized).flip());
+        } finally {
+            MemoryUtil.memFree(buffer);
+        }
+    }
 
-        if (this.newStateCallback!=null)this.newStateCallback.accept(entry);
+    private StateEntry registerNewBlockState(BlockState state) {
+        StateEntry entry;
+        this.blockLock.lock();
+        try {
+            entry = this.block2stateEntry.get(state);
+            if (entry != null) return entry;
+            if (this.blockId2stateEntry.size() >= (1 << 20)) throw new IllegalStateException("Block ID overflow");
+            entry = new StateEntry(this.blockId2stateEntry.size(), state);
+            // A concurrent section save must never reference an uncommitted mapping.
+            this.writeMapping(entry.id | (BLOCK_STATE_TYPE << 30), entry.serialize());
+            this.blockId2stateEntry.add(entry);
+            this.block2stateEntry.put(state, entry);
+        } finally {
+            this.blockLock.unlock();
+        }
+        var callback = this.newStateCallback;
+        if (callback != null) callback.accept(entry);
         return entry;
     }
 
     private BiomeEntry registerNewBiome(String biome) {
+        BiomeEntry entry;
         this.biomeLock.lock();
-        var entry = this.biome2biomeEntry.get(biome);
-        if (entry != null) {
+        try {
+            entry = this.biome2biomeEntry.get(biome);
+            if (entry != null) return entry;
+            if (this.biomeId2biomeEntry.size() >= (1 << 9)) throw new IllegalStateException("Biome ID overflow");
+            entry = new BiomeEntry(this.biomeId2biomeEntry.size(), biome);
+            this.writeMapping(entry.id | (BIOME_TYPE << 30), entry.serialize());
+            this.biomeId2biomeEntry.add(entry);
+            this.biome2biomeEntry.put(biome, entry);
+        } finally {
             this.biomeLock.unlock();
-            return entry;
         }
-        entry = new BiomeEntry(this.biomeId2biomeEntry.size(), biome);
-        this.biomeId2biomeEntry.add(entry);
-        this.biome2biomeEntry.put(biome, entry);
-        this.biomeLock.unlock();
-
-        byte[] serialized = entry.serialize();
-        ByteBuffer buffer = MemoryUtil.memAlloc(serialized.length);
-        buffer.put(serialized);
-        buffer.rewind();
-        this.storage.putIdMapping(entry.id | (BIOME_TYPE<<30), buffer);
-        MemoryUtil.memFree(buffer);
-        //this.storage.flush();
-
-        if (this.newBiomeCallback!=null)this.newBiomeCallback.accept(entry);
+        var callback = this.newBiomeCallback;
+        if (callback != null) callback.accept(entry);
         return entry;
     }
-
 
     //TODO:FIXME: IS VERY SLOW NEED TO MAKE IT LOCK FREE, or at minimum use a concurrent map
     public long getBaseId(byte light, BlockState state, Holder<Biome> biome) {
@@ -339,12 +320,7 @@ public class Mapper {
             if (this.blockId2stateEntry.indexOf(entry) != entry.id) {
                 throw new IllegalStateException("State Id NOT THE SAME, very critically bad. arr:" + this.blockId2stateEntry.indexOf(entry) + " entry: " + entry.id);
             }
-            byte[] serialized = entry.serialize();
-            ByteBuffer buffer = MemoryUtil.memAlloc(serialized.length);
-            buffer.put(serialized);
-            buffer.rewind();
-            this.storage.putIdMapping(entry.id | (BLOCK_STATE_TYPE<<30), buffer);
-            MemoryUtil.memFree(buffer);
+            this.writeMapping(entry.id | (BLOCK_STATE_TYPE << 30), entry.serialize());
         }
 
         for (var entry : biomes) {
@@ -352,12 +328,7 @@ public class Mapper {
                 throw new IllegalStateException("Biome Id NOT THE SAME, very critically bad");
             }
 
-            byte[] serialized = entry.serialize();
-            ByteBuffer buffer = MemoryUtil.memAlloc(serialized.length);
-            buffer.put(serialized);
-            buffer.rewind();
-            this.storage.putIdMapping(entry.id | (BIOME_TYPE<<30), buffer);
-            MemoryUtil.memFree(buffer);
+            this.writeMapping(entry.id | (BIOME_TYPE << 30), entry.serialize());
         }
 
         this.storage.flush();
@@ -375,7 +346,14 @@ public class Mapper {
         //Kept so the mipper can tell water from ground without asking the block state
         //for a fluid state on every cell it reduces.
         public final boolean fluid;
+        private final boolean incomplete;
+
         public StateEntry(int id, BlockState state) {
+            this(id, state, false);
+        }
+
+        private StateEntry(int id, BlockState state, boolean incomplete) {
+            this.incomplete = incomplete;
             this.id = id;
             this.state = state;
             this.fluid = !state.getFluidState().isEmpty();
@@ -406,7 +384,7 @@ public class Mapper {
 
         public static StateEntry deserialize(int id, byte[] data, boolean[] forceResave) {
             try {
-                var compound = NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.unlimitedHeap());
+                var compound = NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.create(4L << 20));
                 if (compound.getIntOr("id", -1) != id) {
                     throw new IllegalStateException("Encoded id != expected id");
                 }
@@ -429,9 +407,9 @@ public class Mapper {
                 }
                 if (state.isError() && state.hasResultOrPartial()) {
                     Logger.error("Decode result only had a partial value, using it anyway. id:" + id + " tag:"+bsc + " error: " + state.error().map(DataResult.Error::message));
-                    forceResave[0] |= true;
+                    return new StateEntry(id, state.getPartialOrThrow(), true);
                 }
-                return new StateEntry(id, state.getPartialOrThrow());
+                return new StateEntry(id, state.getOrThrow());
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -462,7 +440,7 @@ public class Mapper {
 
         public static BiomeEntry deserialize(int id, byte[] data) {
             try {
-                var compound = NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.unlimitedHeap());
+                var compound = NbtIo.readCompressed(new ByteArrayInputStream(data), NbtAccounter.create(4L << 20));
                 if (compound.getIntOr("id", -1) != id) {
                     throw new IllegalStateException("Encoded id != expected id");
                 }

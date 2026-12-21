@@ -3,6 +3,7 @@ package me.cortex.voxy.commonImpl.importers;
 import com.mojang.serialization.Lifecycle;
 import me.cortex.voxy.common.config.section.SectionSerializationStorage;
 import me.cortex.voxy.common.config.storage.lmdb.LMDBStorageBackend;
+import me.cortex.voxy.common.config.storage.inmemory.MemoryStorageBackend;
 import me.cortex.voxy.common.thread.UnifiedServiceThreadPool;
 import me.cortex.voxy.common.voxelization.VoxelizedSection;
 import me.cortex.voxy.common.world.WorldEngine;
@@ -49,6 +50,7 @@ public final class WorldImportTest {
         testStreamingCodec();
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        checkMappingRecovery();
         var biomes = new MappedRegistry<>(Registries.BIOME, Lifecycle.stable());
         var plains = VanillaRegistries.createWorldLookup().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS);
         biomes.register(Biomes.PLAINS, plains.value(), RegistrationInfo.BUILT_IN);
@@ -117,6 +119,46 @@ public final class WorldImportTest {
             try (var paths = Files.walk(dir)) {
                 for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
+        }
+    }
+
+    private static void checkMappingRecovery() throws Exception {
+        var storage = new MemoryStorageBackend() {
+            boolean fail;
+            @Override
+            public void putIdMapping(int key, ByteBuffer value) {
+                if (this.fail) throw new IllegalStateException("Injected mapping failure");
+                super.putIdMapping(key, value);
+            }
+        };
+        try {
+            var missing = new CompoundTag();
+            missing.putString("id", "absent_mod:missing_block");
+            var record = new CompoundTag();
+            record.putInt("id", 1);
+            record.put("block_state", missing);
+            record.putInt("version", SharedConstants.getCurrentVersion().dataVersion().version());
+            var bytes = new ByteArrayOutputStream();
+            NbtIo.writeCompressed(record, bytes);
+            int key = (1 << 30) | 1;
+            storage.putIdMapping(key, ByteBuffer.allocateDirect(bytes.size()).put(bytes.toByteArray()).flip());
+            var mapper = new Mapper(storage);
+            check(mapper.getBlockStateFromBlockId(1).isAir(), "Unresolved modded state randomized");
+            storage.fail = true;
+            try {
+                mapper.getIdForBlockState(Blocks.STONE.defaultBlockState());
+                throw new AssertionError("Failed mapping write reported success");
+            } catch (IllegalStateException failure) {
+                check("Injected mapping failure".equals(failure.getMessage()), "Unexpected mapping failure");
+            }
+            storage.fail = false;
+            check(mapper.getBlockStateCount() == 2, "Published a block after storage failure");
+            check(mapper.getIdForBlockState(Blocks.STONE.defaultBlockState()) == 2, "Failed mapping left an ID gap");
+            mapper.forceResaveStates();
+            check(Arrays.equals(bytes.toByteArray(), storage.getIdMappingsData().get(key)), "Lost original modded mapping");
+            System.out.println("Unknown modded mapping preserved byte-for-byte through resave");
+        } finally {
+            storage.close();
         }
     }
 
