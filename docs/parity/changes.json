@@ -1,0 +1,46 @@
+{
+  "runtime": {
+    "reference": "26.3 client and matching dependencies absent from the local Loom cache.",
+    "desktop-gl": "No supported display for a compute OpenGL client. See runtime/display.log.",
+    "apple-gl41": "No display exposed to SDL. See runtime/baseline-gl/client.log.",
+    "native-vulkan": "No native GPU exposed to this session.",
+    "moltenvk": "Zero Metal devices. See runtime/baseline-vk/client.log.",
+    "archive": "Six previous 26.4 sessions and two reload runs rechecked in runtime/archive-recheck.log. Historical captures only."
+  },
+  "external": ["bu03","in36","in37","in38","in39","da25"],
+  "gl41Only": ["co08","co10","in08","re09","re11","re24","re26","mo05","mo06","mo07","mo08","mo09","mo10","mo11","mo12","mo18","mo23","mo28","mo29","ir07","ir10","ir18","ir26"],
+  "vulkanOnly": ["co13","co37","in43","re32","re34","re36","ir21","ir22"],
+  "additional": [
+    {"id":"x01","category":"re","feature":"Staging allocation arithmetic","upstream":"GPU transfers must fit their target and staging buffer.","baseline":"Long offsets could wrap, and transfer sizes narrowed before validation.","discrepancy":"A request above 4 GiB could reserve a much smaller staging range.","forkSource":["client/core/rendering/util/IDeviceBuffer.java"]},
+    {"id":"x02","category":"re","feature":"Shader-off atmosphere after pack switching","upstream":"Revert to the ordinary terrain path when Iris is disabled.","baseline":"Archived GL and Vulkan shots differ in haze after shaders were switched off.","discrepancy":"Mean absolute RGB delta 20.7658, 35.4029% of pixels exceed 32 units in a channel.","forkSource":["client/core/Gl41TerrainRenderer.java"]}
+  ],
+  "limits": {
+    "bu03":"26.4 release uses Sodium 0.9.4. No matching 0.9.3 compatibility test.",
+    "in15":"26.4 login and spawn packets do not provide the old seed. Unknown resets behind one endpoint can collide.",
+    "in17":"The prior obfuscated seed and base directory are required to reopen a legacy database without guessing.",
+    "co10":"GL 4.1 retains the 512-chunk safety limit until a measured allocation budget replaces it.",
+    "in38":"The pinned Vivecraft metadata excludes 26.4. Per-eye captures remain unverified.",
+    "in39":"Pinned Nvidium requires a different game version and NVIDIA hardware.",
+    "ir18":"Apple GL 4.1 lacks native SSBO access. Arbitrary shader reads and writes cannot be handled by an unconditional uniform substitution.",
+    "co55":"Flat ocean is opt-in and remains a fixed-height approximation. The cap applies to serialized overlay payload.",
+    "mo36":"Fixed height overlay only. Normal fluid geometry is retained when admission reaches its limit."
+  },
+  "actions": {
+    "in15":"Use a known world discriminator. Check reconnects to a proxy with two worlds and a reset.",
+    "co10":"Measure resident CPU and GPU bytes during motion. Implement and verify eviction under pressure before extending the range.",
+    "ir18":"Classify read-only blocks eligible for texture buffer conversion and exercise writable blocks on an SSBO-capable renderer.",
+    "re24":"Compare the cost and false occlusion rate of conservative CPU depth tiles against frustum-only selection."
+  },
+  "updates": [
+    {"ids":"da46","commit":"06fbc042","status":"Verified improvement","current":"Restored 15 primitive and array entry points with native-order MemorySegment access.","test":"MemoryCopyTest","evidence":"first-pass.log"},
+    {"ids":"co20 co21 co22","commit":"2351955e","status":"Implemented, verification pending","current":"Completion and execution share a root. Paths round-trip through Brigadier and directory streams close.","test":"CommandSuggestionsTest","evidence":"first-pass.log"},
+    {"ids":"da15 da20 da21 da22 da23 da24 da26 da27 da28 da32","commit":"fc1e15c4","status":"Implemented, verification pending","current":"Storage integrity and round-trip checks, including failed-load recovery and LZ4 length validation.","test":"StorageRoundTripTest","evidence":"storage-after.log"},
+    {"ids":"co55 mo36","commit":"f3008813","status":"Implemented, verification pending","current":"Recording follows resident geometry. After 100,000 replacements payload was zero by default and 96 bytes when enabled.","test":"FlatWaterRegressionTest","evidence":"flat-water.log"},
+    {"ids":"ir21 ir22","commit":"d4572e7a","status":"Implemented, verification pending","backends":["native-vulkan","moltenvk"],"current":"Factor conversion, device limits and scaled attachments checked before pipeline use.","test":"VulkanParityTest","evidence":"first-pass.log"},
+    {"ids":"ir03 ir04 ir07 ir13 ir21 co08 in08","commit":"7d08c500","status":"Implemented, verification pending","current":"Validate shader bindings and pack inputs, include Apple GL in reload handling.","test":"IrisShaderPatchRegression covers parser behavior. Live toggles still required.","evidence":"first-pass.log"},
+    {"ids":"co37 re20","commit":"a398fd24","status":"Implemented, verification pending","backends":["native-vulkan","moltenvk"],"current":"Bound the configured geometry size by device storage limits.","test":"VulkanParityTest","evidence":"first-pass.log"},
+    {"ids":"bu05 bu16 bu17","commit":"df332d18","status":"Implemented, verification pending","current":"Clean Java 25 build and asset validation using pinned nested libraries. Gradle local lock socket denied.","test":"tools/offline-26.4.py","evidence":"first-pass.log"},
+    {"ids":"mo21","commit":"e195811b","status":"Implemented, verification pending","current":"Wider terrain index range and scratch checks. Verify all GPU consumers.","test":"MeshCapacityTest","evidence":"mesh-capacity.log"},
+    {"ids":"x01 re22","commit":"cafa70d4","status":"Implemented, verification pending","current":"Both APIs reject overflowing staging and target ranges before narrowing.","test":"TransferRangeTest","evidence":"src/dhTest/java/me/cortex/voxy/client/core/rendering/TransferRangeTest.java"}
+  ]
+}
