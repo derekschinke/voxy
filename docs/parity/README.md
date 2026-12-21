@@ -1,41 +1,41 @@
 # Voxy 26.4 parity checkpoint
 
-**December 21, 2026. Test only.** All three M1 Max OpenGL trials exited cleanly on 93c5ba1e after crashes on c88e9a2a. Unbound still fell back to terrain lighting. The current package, 9e3b3bcc, corrects the unsigned face test. Three packs passed software rendering checks. See the [native report](native.md) for the focused Apple test and the two-chunk shoreline gap.
+**December 21, 2026. Test only.** On the M1 Max, 18222d6c linked the opaque and water programs from Unbound, Reimagined and BSL. Unbound also completed the 8 to 2 to 8 chunk game route with Voxy lighting and water active. The [Mac report](native.md) separates those checks from remaining visual and cross-device risks. Avoid 9e3b3bcc with active packs on Apple GL. It crashed in the native linker.
 
 | Item | Reproducible reference |
 | --- | --- |
 | Upstream dev | [1db539c0](https://github.com/MCRcortex/voxy/commit/1db539c05e86e9d655f4ba4af1a349ef239c938f), Minecraft 26.3 |
 | Fork vulkan-26.4-fixes | [dfcd3742](https://github.com/derekschinke/voxy/commit/dfcd3742c700a5efc67758771d47fea1388a8bd6), Minecraft 26.4 |
 | Local branch | `parity/26.4-dfcd3742` in `voxy-merged`. All commits are local and unsigned. No branch was pushed. |
-| Packaged source | `9e3b3bcc0a6b9e568dd8ad53a90b145ec1f95fdb`. Later documentation and evidence commits do not change the mod. |
-| Distribution | [voxy-26.4-parity-9e3b3bcc.jar](../../../dist/parity-implementation/voxy-26.4-parity-9e3b3bcc.jar) with [checksum](../../../dist/parity-implementation/voxy-26.4-parity-9e3b3bcc.jar.sha256) |
-| SHA-256 | `388fe67a18f8639bdf3a98c88bc6a445439da9a56cde1500cc79e6f19e0ffad9` |
+| Packaged source | `18222d6c32f3154944d1f468cf22af61a71ff323`. Later documentation and evidence commits do not change the mod. |
+| Distribution | [voxy-26.4-parity-18222d6c.jar](../../../dist/parity-implementation/voxy-26.4-parity-18222d6c.jar) with [checksum](../../../dist/parity-implementation/voxy-26.4-parity-18222d6c.jar.sha256) |
+| SHA-256 | `ab47e7ccd4f003388082550a4fa40b1603c423f727fcfc4920f5bf9596060012` |
 | Decision | Keep as a test build. Native-device coverage, matching reference images, performance and the unresolved implementation cases are required before a parity release. |
 
 Both GitHub branch heads matched the supplied audit. The local checkout started clean at the fork tip. Upstream was already its ancestor, with 0 missing and 307 additional fork commits. The [sibling worktree comparison](../../../verification-26.4/parity-implementation/other-worktrees.txt) includes the GL, Vulkan, Mac and route experiments. No unrelated tree was reset or merged wholesale. The original fork commit remains a recovery point.
 
 ## Read the evidence
 
-- [Feature index](features.md) covers 308 original IDs and 24 additional findings. [Register](register.json) preserves the 91 retained, 118 changed, 58 limited, 33 added and 8 open classifications, along with per-feature sources and revision histories. [Case list](cases.csv) has one row for each of 3,984 unique renderer and Iris combinations.
+- [Feature index](features.md) covers 308 original IDs and 25 additional findings. [Register](register.json) preserves the 91 retained, 118 changed, 58 limited, 33 added and 8 open classifications, along with per-feature sources and revision histories. [Case list](cases.csv) has one row for each of 3,996 unique renderer and Iris combinations.
 - The initial classification describes the old fork. Read the scoped history for changes. An ID can cover several implementations. The latest note in the index summarizes one observation. The full history takes precedence for other renderers. A source-only review, retained symbol or successful load cannot establish visual equivalence. An implementation can still need hardware checks even when the case names a different primary blocker.
-- Of 63 cases marked verified improvement, 60 repeat five renderer-independent results over twelve combinations each. These address native memory utility behavior, nested compression, biome resolution, overlay migration and region coordinates. The remaining three cover the Apple upload crash on one Mac in three Iris states. None establish full renderer parity.
+- Of 65 cases marked verified improvement, 60 repeat five renderer-independent results over twelve combinations each. These address native memory utility behavior, nested compression, biome resolution, overlay migration and region coordinates. Three cover the Apple upload crash on one Mac in three Iris states. Two more cover the opaque face compilation and program link fixes under active Iris on the same Mac. None establish full renderer parity.
 - [Storage](storage.md), [GL 4.1](gl41.md), [Vulkan](vulkan.md), [Iris](iris.md), [API declarations](declarations.csv) and [system properties](properties.csv) describe the implementation and outstanding checks. [Comparison](comparison.md) connects the runtime results to the exact builds and captures.
-- The [runtime archive](../../../verification-26.4/parity-implementation/runtime/README.md) includes significant earlier builds. Directories beginning with `final-` refer to the review revision `0c15b7cf`. The `rc-` group used `efce55ab`, except the old `rc-control`. The `verified-` group used `49abc165`. The `package-` and `mac-20261221-123209-46pgyt3a-` groups used `c88e9a2a`. The `repair-` and `mac-20261221-124917-enu45xl1-` groups used `93c5ba1e`. The `face-` group and `coast-face-off` used `9e3b3bcc`. Use the input hashes for every comparison.
+- The [runtime archive](../../../verification-26.4/parity-implementation/runtime/README.md) includes significant earlier builds. Directories beginning with `final-` refer to the review revision `0c15b7cf`. The `rc-` group used `efce55ab`, except the old `rc-control`. The `verified-` group used `49abc165`. The `package-` and `mac-20261221-123209-46pgyt3a-` groups used `c88e9a2a`. The `repair-` and `mac-20261221-124917-enu45xl1-` groups used `93c5ba1e`. The `face-` group, `coast-face-off` and `mac-20261221-130555-armmt4c5-opengl-unbound` used `9e3b3bcc`. The three named `link-` pack tests and `mac-20261221-131549-_b5kidej-opengl-unbound` used `18222d6c`. The `link-orig-unbound` directory is a diagnostic copy of the earlier build. Use the input hashes for every comparison.
 
 | Primary status | Cases |
 | --- | ---: |
-| Implemented, verification pending | 1,916 |
-| Investigating | 1,167 |
+| Implemented, verification pending | 1,915 |
+| Investigating | 1,178 |
 | Requires hardware verification | 599 |
 | Blocked by external dependency | 192 |
-| Verified improvement | 63 |
+| Verified improvement | 65 |
 | Implementation required | 46 |
 | Architecturally constrained | 1 |
 | Verified equivalent or confirmed equivalent | 0 |
 
 The 46 cases explicitly requiring implementation concern co10, co38, ir19, ir25, ir31, re09, re11, re24, re29, re34 and re36. The other open statuses can also require code changes. Use [cases.csv](cases.csv) to filter by ID, backend and mode. The 192 external cases include automatic reset detection in15. The server-name mapping in16 is a manual alternative.
 
-The [current package](../../../verification-26.4/parity-implementation/native-review/face/register.log) completed three active pack sessions and a shaders-off shoreline check with 11 total captures. The shoreline and skyline still show intermittent defects. The previous 93c5ba1e JAR completed five offscreen sessions with 13 captures across all three Iris states. See the [93c5ba1e session checks](../../../verification-26.4/parity-implementation/native-review/repair-register.log). The earlier c88e9a2a JAR completed 13 offscreen client sessions with 46 captures. The [session and file checks](../../../verification-26.4/parity-implementation/package-register.log) verify the tested artifact and requested outputs. The [image review](comparison.md) records failed comparisons separately, including an invalid ocean shot, a mismatched cross-build driver and visible changes on reload.
+The [current software checks](../../../verification-26.4/parity-implementation/native-review/linker/register.log) include an eight and two chunk view per pack and a single six-image switching sequence. The [Apple hardware checks](../../../verification-26.4/parity-implementation/native-review/linker/native.log) cover six links and one game launch. The previous [9e3b3bcc build](../../../verification-26.4/parity-implementation/native-review/face/register.log) completed three active pack sessions and a shaders-off shoreline check with 11 total captures. The shoreline and skyline still show intermittent defects. The previous 93c5ba1e JAR completed five offscreen sessions with 13 captures across all three Iris states. See the [93c5ba1e session checks](../../../verification-26.4/parity-implementation/native-review/repair-register.log). The earlier c88e9a2a JAR completed 13 offscreen client sessions with 46 captures. The [session and file checks](../../../verification-26.4/parity-implementation/package-register.log) verify the tested artifact and requested outputs. The [image review](comparison.md) records failed comparisons separately, including an invalid ocean shot, a mismatched cross-build driver and visible changes on reload.
 
 ## What changed
 
@@ -65,8 +65,8 @@ From `voxy-merged` with Java 25, Python 3, glslangValidator and spirv-val on PAT
 ```bash
 ev="$PWD/../verification-26.4/parity-implementation"
 kit="$ev/Voxy-evidence"
-rev=9e3b3bcc0a6b9e568dd8ad53a90b145ec1f95fdb
-jar="$PWD/../dist/parity-implementation/voxy-26.4-parity-9e3b3bcc.jar"
+rev=18222d6c32f3154944d1f468cf22af61a71ff323
+jar="$PWD/../dist/parity-implementation/voxy-26.4-parity-18222d6c.jar"
 tmp=$(mktemp -d)
 python3 tools/offline-26.4.py "$kit" "$tmp/candidate.jar" --revision "$rev"
 cmp "$tmp/candidate.jar" "$jar"
@@ -74,7 +74,10 @@ python3 tools/parity-surface.py "$kit"
 python3 tools/parity-register.py "$kit"
 python3 "$ev/native-review/verify-results.py"
 python3 "$ev/native-review/face/verify.py"
-python3 tools/parity-verify.py "$jar" face-unbound face-reimagined face-bsl coast-face-off
+python3 "$ev/native-review/linker/verify.py"
+python3 "$ev/native-review/linker/verify-native.py"
+python3 "$ev/native-review/linker/verify-switch.py"
+python3 tools/parity-verify.py "$jar" link-unbound link-reimagined link-bsl link-switch
 export VOXY_TEST_CP="$(python3 "$kit/classpath.py")"
 bash "$kit/model-compare.sh" 1db539c05e86e9d655f4ba4af1a349ef239c938f "$rev"
 python3 "$ev/current-mipper.py"
@@ -87,9 +90,9 @@ Run the original `bash "$kit/audit.sh"` with the classpath above to reproduce th
 
 1. **Reference and GPU matrix.** The 26.3 reference and client are now available. Complete its asset and native dependencies and use a GL 4.6 host. Run identical camera routes, saves and weather on native desktop GL, Apple GL 4.1, native Vulkan and MoltenVK. The Mac Terminal saw one display and one Metal device. The sandbox exposed neither. The isolated Vulkan ICD lacks Minecraft's required `shaderDrawParameters` and `vertexAttributeInstanceRateDivisor`. The desktop GL substitute was Mesa software rendering on a test surface. The device failures are in the [comparison report](comparison.md).
 2. **Visible differences.** Check the brightness gap, angular water boundary, reload differences, short-distance pools, shadow wall, lava and the exact arrival time of distant terrain. Compare material and depth data before changing lighting. The software camera checks detect gross omissions but cannot certify identical depth or motion.
-3. **CPU rendering.** Preserve the 512-chunk safety limit while testing cache eviction under pressure, per-eye resize, conservative depth tiles, non-cubic coarse meshes, transparency intersections and resource-pack animation. Integer 2D lookup textures and CPU meshing supply vertex data. Arbitrary writable shader storage still needs a compatible implementation or pack fallback. Run the focused Apple GL Unbound check and reproduce the shoreline observation at fixed frame intervals.
+3. **CPU rendering.** Preserve the 512-chunk safety limit while testing cache eviction under pressure, per-eye resize, conservative depth tiles, non-cubic coarse meshes, transparency intersections and resource-pack animation. Integer 2D lookup textures and CPU meshing supply vertex data. Arbitrary writable shader storage still needs a compatible implementation or pack fallback. Check pack switches and reloads on Apple GL and reproduce the shoreline observation at fixed frame intervals.
 4. **Vulkan.** Match traversal and culling jitter to pack vertices, measure count fallback during rapid movement, verify subgroup results per device, and validate capture completion with outstanding submissions. Test real independent and dual-source attachments, failed shader fallback, repeated allocation pressure and destruction under validation. The menu checks terrain-patch presence and can still disagree with a late compositor fallback.
 5. **Integration and portability.** Live Redis, multiplayer resets and Realm changes, Chunky, Flashback, Vivecraft, Nvidium, Flawless Frames, actual heavy storage migration and additional native architectures need compatible environments. The client-only architecture provides no remote terrain protocol. Conditional storage and LZMA2 storage were unimplemented upstream. XZ import is a separate path.
 6. **Distribution.** Run Gradle clean build and check, the hosted workflow, native library startup, paired resource-pack captures and prolonged stress in disposable profiles. Keep shader warnings and failed probes alongside successful runs. Recheck after every source change. A new package needs a new commit hash and a fresh evidence row.
 
-Independent review found the cache-upgrade conflict, masked coordinate alias, incomplete group cleanup, stale sparse errors, leaked startup resources and missing hill despite positive draw counters. Corrections and regression tests are recorded under x04 to x19. The follow-up x20 records delayed compute refinement at two chunks. The Mac sessions added x21 for the GL driver crash, x22 for the Unbound canopy transition, x23 for the Apple shader error and x24 for the shoreline gap. Remaining risks include allocation failure inside other partially constructed components and optional mod-specific lifecycle paths. No release or upstream submission was made.
+Independent review found the cache-upgrade conflict, masked coordinate alias, incomplete group cleanup, stale sparse errors, leaked startup resources and missing hill despite positive draw counters. Corrections and regression tests are recorded under x04 to x19. The follow-up x20 records delayed compute refinement at two chunks. The Mac sessions added x21 for the GL driver crash, x22 for the Unbound canopy transition, x23 for the Apple shader error, x24 for the shoreline gap and x25 for the Apple program linker crash. Remaining risks include allocation failure inside other partially constructed components and optional mod-specific lifecycle paths. No release or upstream submission was made.

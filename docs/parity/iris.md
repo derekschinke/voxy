@@ -2,6 +2,22 @@
 
 The feature IDs refer to the supplied `Voxy-evidence/features.csv`. The changes below apply to the local parity branch. Runtime evidence lives under `../verification-26.4/parity-implementation` relative to the Git root. Each run describes a specific build and device. Source inspection, standalone tests and in-game captures answer different questions.
 
+## Choosing a Mac test
+
+The [Mac runner](../../../verification-26.4/parity-implementation/mac-release.py) uses disposable profiles. Each mode has a different scope. The [native report](native.md) records the M1 Max results for 18222d6c.
+
+| Question | Option | Coverage |
+| --- | --- | --- |
+| Can Apple link the staged programs? | `--link-only` | Six hardware links in separate processes. No game. |
+| Does switching packs preserve Voxy lighting? | `--packs` | Six links followed by one game with three packs, shaders off and back on, and a reload. |
+| Does the distance change still draw terrain? | `--unbound` | Six links and a single Unbound game at 8, 2 and 8 chunks. |
+| Do absent Iris, disabled shaders and active shaders start independently? | `--retest` | Three fresh OpenGL sessions. |
+| Do both builds and both Mac rendering backends work? | `--run` | Clean builds and six separate Mac games. |
+
+The [software switching control](../../../verification-26.4/parity-implementation/native-review/linker/switch.log) passed all seven ordered states and six image checks on 18222d6c. The three packs exercised their own opaque and water targets. This sequence still needs native hardware verification.
+
+The first two modes skip the network and Vulkan probes. The link check uses previously captured shader pairs, with a manifest binding them to one JAR. Capture fresh pairs after changing shader generation or pack settings. A link cannot test draw output, dynamic bindings or reload behavior. Switching off cannot simulate launching without the Iris mod installed.
+
 ## A failure that passed the draw counter
 
 With Complementary Unbound r5.10.1 and two chunks of vanilla terrain, the first GL 4.1 compatibility build submitted faces and still showed only sky. The compatibility renderer was running on Mesa 23.3.1 llvmpipe with a 4.5 core context. It used a minus-one-to-one projection while the context had zero-to-one clipping. Commit `fb233a38` corrected the projection, the matrices supplied to Iris and depth writeback. A check that counted the first successful fragments then passed. The image at two chunks remained empty.

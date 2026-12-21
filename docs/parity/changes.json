@@ -2,12 +2,12 @@
   "runtime": {
     "reference": "Upstream 1db539c0 built with Gradle on the Mac. A 26.3 client is now cached. Unmodified required GLSL 4.60 shaders fail on the available software GL 4.5 implementation. See native-review/reference.md. No 26.3 game captures.",
     "desktop-gl": "Mesa 23.3.1 llvmpipe GL 4.5 on an offscreen surface. See package-compute, package-compute-off, package-compute-iris and package-age. final-sw24 used 0c15b7cf. Native 4.6 and vendor drivers untested.",
-    "apple-gl41": "On the M1 Max all three c88e9a2a GL trials crashed. All three 93c5ba1e trials drew terrain and shut down cleanly. Unbound fell back to terrain lighting. Confirm the 9e3b3bcc shader correction on Apple.",
+    "apple-gl41": "Apple M1 Max GL 4.1 Metal 91.7 linked the opaque and water programs for Unbound, Reimagined and BSL on 18222d6c. The Unbound game used pack lighting and water for all three captures and shut down normally. The other two packs need full native game checks. See docs/parity/native.md.",
     "native-vulkan": "runtime/final-swift/client.log rejects the software device at Minecraft requirements. Vulkan commands and readbacks only in vulkan-attachment-validation.log.",
     "moltenvk": "M1 Max, MoltenVK 1.4.2, c88e9a2a. Three native 8 to 2 to 8 chunk sessions with nine images. See native-review/vulkan.csv. No parity inference for other revisions, hardware or scenes.",
     "archive": "Historical 26.4 images remeasured in runtime/archive-recheck.log. Never transferred to this build as fresh results.",
     "cases": "Each assessment supplies the shared intent, baseline, remediation, history and acceptance test. A case inherits that evidence plus the named renderer and Iris mode. A mode-independent algorithm test has no game-frame implication. See each history scope. Unavailable switch, driver and host combinations remain unverified.",
-    "packaged": "9e3b3bcc. The face-* and coast-face-off runs used this version. See native-review/face/build.log and rebuild.log. The repair-* and mac-20261221-124917-enu45xl1-* runs used 93c5ba1e. The package-* and mac-20261221-123209-46pgyt3a-* runs used c88e9a2a.",
+    "packaged": "18222d6c. The link-unbound, link-reimagined, link-bsl and link-switch software runs used this JAR. See native-review/linker/build.log and rebuild.log. The face-* and coast-face-off runs and the mac-20261221-130555-armmt4c5 game used 9e3b3bcc. Earlier versions are listed in the README.",
     "control": "rc-control ran the original 26.4 distribution dfcd3742. Matched 24-frame test in runtime/package-compare.csv. Compare identical game, config, camera and test driver inputs, with the mod JAR replaced.",
     "softwareProfiles": {
       "cpu-absent": [
@@ -22,6 +22,7 @@
         "package-coast"
       ],
       "cpu-off": [
+        "link-switch",
         "coast-face-off",
         "repair-off",
         "package-off",
@@ -30,6 +31,10 @@
         "repair-coast"
       ],
       "cpu-active": [
+        "link-switch",
+        "link-unbound",
+        "link-reimagined",
+        "link-bsl",
         "face-unbound",
         "face-reimagined",
         "face-bsl",
@@ -57,7 +62,7 @@
       ]
     },
     "softwareScope": "Entries are relative to runtime/. They identify available sessions, not a pass for every feature. inputs.sha256 ties each to a JAR. Scope is the inspection or test named in review and history.",
-    "packageMeasurements": "See docs/parity/native.md and native-review/face/captures.csv. Previous 93c5ba1e and c88e9a2a results are in native-review/repair-captures.csv, runtime/package-summary.csv and docs/parity/comparison.md.",
+    "packageMeasurements": "See docs/parity/native.md, native-review/linker/all-captures.csv and native-review/linker/verify.log. Earlier results are in native-review/face, native-review/repair-captures.csv and docs/parity/comparison.md.",
     "macTests": {
       "build": "preflight-20261221-123209-ZtZiB7/summary.txt",
       "run": "mac-20261221-123209-46pgyt3a/results.json",
@@ -65,7 +70,14 @@
       "priorRevision": "c88e9a2a357246f7f417a9698fd88cf9500ad6e8",
       "glRetest": "mac-20261221-124917-enu45xl1/results.json",
       "glRetestRevision": "93c5ba1ec9dd1dd8d80e883c0ab1b912317cc543",
-      "glMeasurements": "native-review/gl-retest.csv"
+      "glMeasurements": "native-review/gl-retest.csv",
+      "opaqueLink": "mac-20261221-130555-armmt4c5/results.json",
+      "opaqueLinkRevision": "9e3b3bcc0a6b9e568dd8ad53a90b145ec1f95fdb",
+      "offlinePairs": "native-review/linker/pairs/manifest.json",
+      "linkRetest": "mac-20261221-131549-_b5kidej/results.json",
+      "linkRetestRevision": "18222d6c32f3154944d1f468cf22af61a71ff323",
+      "linkVerification": "native-review/linker/native.log",
+      "switchControl": "native-review/linker/switch.log"
     }
   },
   "external": [
@@ -113,7 +125,8 @@
     "x19",
     "x21",
     "x23",
-    "x24"
+    "x24",
+    "x25"
   ],
   "vulkanOnly": [
     "co13",
@@ -404,6 +417,19 @@
         "src/main/java/me/cortex/voxy/client/core/Gl41TerrainMesh.java",
         "src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java"
       ]
+    },
+    {
+      "id": "x25",
+      "category": "ir",
+      "feature": "Apple program linker crash in the opaque terrain pass",
+      "upstream": "Keep Iris terrain, depth and material outputs consistent on supported packs. Upstream has no native GL 4.1 CPU path.",
+      "baseline": "The M1 Max had previously linked Unbound on the original Mac rendering path. The full vector depth rewrite also appeared in an older build with the same crash.",
+      "discrepancy": "On 9e3b3bcc the opaque shader compiled but macOS faulted during sampler and buffer analysis in glLinkProgram before any screenshots.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/Gl41PackShader.java",
+        "src/main/java/me/cortex/voxy/client/core/Gl41PackLighting.java",
+        "src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java"
+      ]
     }
   ],
   "limits": {
@@ -450,8 +476,9 @@
     "x20": "After an Unbound reload the right forest still showed coarse blocks at 24 frames. Trace arrival by visible node level on real devices before tuning request priority. Record worst-case latency under pressure and compare missed near sections.",
     "x21": "No upload crash in three 93c5ba1e Apple runs. This covers one device and one route. Extended stress and other drivers remain untested.",
     "x22": "One M1 Max, one pack, one camera. Separate shading and mesh transitions using loaded coverage, mip, material and depth overlays and a repeat after settling.",
-    "x23": "Mesa accepts the original mixed-sign expression. Confirm this correction on Apple before accepting Unbound. Other packs require independent native trials.",
-    "x24": "The pixel window is retrospective. Timing, section coverage and geometry are possible contributors. No cause has been established."
+    "x23": "The three packs linked on one accelerated Apple device. Only Unbound completed the native in-game route on this revision.",
+    "x24": "The pixel window is retrospective. Timing, section coverage and geometry are possible contributors. No cause has been established.",
+    "x25": "The original Apple crash did not recur with the new shader. The precise driver defect is unknown. One driver and one native client route cannot guarantee all packs or devices."
   },
   "actions": {
     "in15": "Use a known world discriminator. Check reconnects to a proxy with two worlds and a reset.",
@@ -461,8 +488,9 @@
     "x20": "Trace the rebuild and request queue, then evaluate screen-area prioritization within the existing bounded queue. Validate motion, CPU time and geometry pressure before raising limits.",
     "x21": "Repeat the distance cycle after model growth and resource reloads. Track driver failures and teardown separately from pack compatibility.",
     "x22": "Compare the same Unbound pose with synchronized time, geometry residency, per-LOD IDs, shadows and anti-aliasing. Inspect a motion sequence before changing the shader.",
-    "x23": "Run python3 mac-release.py --unbound on the M1 Max. Check for Voxy pack lighting, water, depth samples, 8 to 2 to 8 images and clean exit.",
-    "x24": "Repeat at fixed frame intervals, inspect depth and section masks and verify the same shoreline under slight camera motion."
+    "x23": "Use the multi-pack camera sequence to exercise real rendering, switches, disable, re-enable and reload. Check after pack updates.",
+    "x24": "Repeat at fixed frame intervals, inspect depth and section masks and verify the same shoreline under slight camera motion.",
+    "x25": "Use the isolated six-program link check before native client tests. Repeat on other Apple drivers with the same shader captures."
   },
   "updates": [
     {
@@ -1374,6 +1402,62 @@
       "current": "The same diagonal gap appeared on software GL after 32 requested frames. It cleared by 64 and appeared again on the return to eight chunks. Detached green rectangles also appeared over the ridge.",
       "test": "Hold the pose and compare the shoreline and skyline after 16, 32 and 64 frames, then return to eight chunks.",
       "evidence": "native-review/face/shore.md"
+    },
+    {
+      "ids": "x23",
+      "commit": "9e3b3bcc",
+      "backends": [
+        "apple-gl41"
+      ],
+      "iris": [
+        "active"
+      ],
+      "status": "Implemented, verification pending",
+      "current": "Apple compiled the corrected opaque mask. Native execution stopped while linking that shader. Translucent execution remains unverified.",
+      "test": "Check for the earlier line 4165 error, the exact failing bytecode offset and actual pack draws.",
+      "evidence": "native-review/linker/verify.log"
+    },
+    {
+      "ids": "x25",
+      "commit": "9e3b3bcc",
+      "backends": [
+        "apple-gl41"
+      ],
+      "iris": [
+        "active"
+      ],
+      "status": "Investigating",
+      "current": "The M1 Max driver crashed in glpLLVMGetFunctionGlobalVariableUse while linking the opaque Unbound program. No screenshots were written.",
+      "test": "Match the crash stack to the actual JAR and compare the two native input manifests.",
+      "evidence": "mac-20261221-130555-armmt4c5/opengl-unbound.log"
+    },
+    {
+      "ids": "x25",
+      "commit": "18222d6c",
+      "backends": [
+        "apple-gl41"
+      ],
+      "iris": [
+        "active"
+      ],
+      "status": "Implemented, verification pending",
+      "current": "Leave depth-independent screen components alone. Inline depth conversion where needed. All six opaque and water programs linked on Apple software GL. The accelerated test remains open.",
+      "test": "Check direct, mixed, indexed and vector depth reads, then link actual programs outside Minecraft before running the native game.",
+      "evidence": "docs/parity/native.md"
+    },
+    {
+      "ids": "x23 x25",
+      "commit": "18222d6c",
+      "backends": [
+        "apple-gl41"
+      ],
+      "iris": [
+        "active"
+      ],
+      "status": "Verified improvement",
+      "current": "All six opaque and water programs for Unbound, Reimagined and BSL linked on the M1 Max. Unbound also activated pack lighting and water at 8, 2 and restored 8 chunks with a clean exit. Earlier runs fell back or crashed.",
+      "test": "Verify staged shader hashes, six accelerated links, three active Unbound pack draws, visible samples, screenshot hashes and native shutdown.",
+      "evidence": "native-review/linker/native.log"
     }
   ],
   "reviews": [
@@ -1612,7 +1696,7 @@
       "next": "Complete the remaining scope described in iris.md for this ID, with the same camera, dimension and pack on matched native devices."
     }
   ],
-  "candidate": "9e3b3bcc0a6b9e568dd8ad53a90b145ec1f95fdb",
+  "candidate": "18222d6c32f3154944d1f468cf22af61a71ff323",
   "caseOverrides": {
     "co33": {
       "desktop-gl": "Investigating"
@@ -1663,6 +1747,6 @@
       "moltenvk": "Investigating"
     }
   },
-  "packageLog": "native-review/face/build.log",
-  "captureLog": "native-review/face/captures.csv"
+  "packageLog": "native-review/linker/build.log",
+  "captureLog": "native-review/linker/all-captures.csv"
 }

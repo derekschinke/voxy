@@ -67,7 +67,7 @@ assert not subprocess.check_output(['git','ls-files','--others','--exclude-stand
 print('PASS release archive', digest, meta['custom']['commit'])
 profiles = reg['runtime']['softwareProfiles']
 manifest = evidence / summary.get('captureLog','runtime/package-captures.csv')
-images = {(r['run'],r['file']): r for r in rows(manifest)} if manifest.is_file() else {}
+images = {(r['run'],r['file']): r for r in rows(manifest)} if sys.argv[2:] else {}
 for run in sys.argv[2:]:
     p = evidence / 'runtime' / run
     assert digest + '  game/mods/voxy.jar' in (p / 'inputs.sha256').read_text(), run
@@ -106,8 +106,7 @@ for run in sys.argv[2:]:
     for name,f in pngs.items():
         data = f.read_bytes()
         assert data[:8]==b'\x89PNG\r\n\x1a\n' and data[-8:]==b'IEND\xaeB\x60\x82', f
-        if run.startswith(('package-', 'repair-', 'face-', 'coast-face-')):
-            entry = images[run,name]
-            assert hashlib.sha256(data).hexdigest()==entry['sha256'], f
-            assert struct.unpack('>II',data[16:24])==(int(entry['width']),int(entry['height'])), f
+        entry = images[run,name]
+        assert len(data)==int(entry['bytes']) and hashlib.sha256(data).hexdigest()==entry['sha256'], f
+        assert struct.unpack('>II',data[16:24])==(int(entry['width']),int(entry['height'])), f
     print('PASS', run, len(pngs), 'frames, matching jar, client, renderer and clean shutdown')

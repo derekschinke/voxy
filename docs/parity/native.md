@@ -1,6 +1,24 @@
 # M1 Max verification and Apple OpenGL repair
 
-**Keep the build in testing.** On December 21, 2026, the M1 Max completed all three OpenGL sessions on 93c5ba1e. The previous build crashed in all three. Iris loaded Unbound but Voxy used fallback lighting. The updated 9e3b3bcc package corrects the expression that failed. Its Apple compiler result remains open.
+**The M1 Max retest passed on 18222d6c.** Apple GL 4.1 Metal 91.7 linked six programs in separate processes. One Unbound game rendered the three views with pack lighting, shadow maps and water active. Keep this package in testing. Reimagined and BSL still need in-game checks on Apple hardware.
+
+## x25. Native program linking and the fast test
+
+On 9e3b3bcc the original mixed-sign error disappeared. The [game](../../../verification-26.4/parity-implementation/mac-20261221-130555-armmt4c5/opengl-unbound.log) crashed after submitting 16,835 terrain faces. The [JVM report](../../../verification-26.4/parity-implementation/runtime/mac-20261221-130555-armmt4c5-opengl-unbound/game/hs_err_pid83758.log) shows Apple’s glpLLVMGetFunctionGlobalVariableUse in glLinkProgram. Bytecode offset 339 in Gl41PackLighting.refreshPack selects the opaque program. The process exited by signal and the harness reported 250. No screenshots survived. The earlier table upload crash followed a different call path.
+
+A previous [failure](../../../verification-26.4/parity/opengl-unbound-packed/client.log) and [success](../../../verification-26.4/parity/opengl-unbound-overlap/client.log) suggested narrowing the coordinate rewrite. In the failing version a global pixel coordinate read introduced a call to a depth helper. Commit 18222d6c leaves depth-independent components such as `gl_FragCoord.xy` alone, inlines the depth conversion and preserves mixed components, vectors and indexing. This change uses the GLSL access pattern across packs. The precise cause inside the Apple driver is unknown.
+
+The [new regression test](../../../verification-26.4/parity-implementation/native-review/linker/negative.log) failed against 9e3b3bcc. Three [Mesa draw cycles](../../../verification-26.4/parity-implementation/native-review/linker/lookup.log) then exercised forward and reversed depth in both fragment passes. [Build](../../../verification-26.4/parity-implementation/native-review/linker/build.log) and [rebuild](../../../verification-26.4/parity-implementation/native-review/linker/rebuild.log) produced identical bytes after 24 regression programs and 12 compute variants. The software checks used the distributed JAR. A separate test driver captured the generated program pairs before linking. Its capture code is excluded from the JAR. The Apple Software Renderer linked all six and [also accepted the older opaque shader](../../../verification-26.4/parity-implementation/native-review/linker/link-orig/original-opaque.log), which is why the hardware test matters.
+
+| Shader pack | M1 Max opaque and water links | M1 Max game | Mesa game, 8 and 2 chunks |
+| --- | --- | --- | --- |
+| Complementary Unbound r5.10.1 | Both passed | Three views passed | [Passed](../../../verification-26.4/parity-implementation/native-review/linker/unbound-delta.csv) |
+| Complementary Reimagined r5.10.1 | Both passed | Pending | [Passed](../../../verification-26.4/parity-implementation/native-review/linker/reimagined-delta.csv) |
+| BSL v10.1.10 | Both passed | Pending | [Passed](../../../verification-26.4/parity-implementation/native-review/linker/bsl-delta.csv) |
+
+The [Mac results](../../../verification-26.4/parity-implementation/mac-20261221-131549-_b5kidej/results.json) and [independent checks](../../../verification-26.4/parity-implementation/native-review/linker/native.log) verify 12 shader files, six successful accelerated links and the in-game JAR. The six programs took approximately one second from the checker build log to the last link log, excluding preparation. The Unbound client took 55.58 seconds and exited 0. The preflight warning is the standalone Vulkan portability probe. It did not prevent OpenGL rendering.
+
+The [eight-chunk](../../../verification-26.4/parity-implementation/runtime/mac-20261221-131549-_b5kidej-opengl-unbound/screenshots/check-ridge.png), [two-chunk](../../../verification-26.4/parity-implementation/runtime/mac-20261221-131549-_b5kidej-opengl-unbound/screenshots/check-short.png) and [restored](../../../verification-26.4/parity-implementation/runtime/mac-20261221-131549-_b5kidej-opengl-unbound/screenshots/check-restored.png) views each contain terrain at 1708 by 960. The short view shows coarser foliage and snow and several isolated shapes above the right ridge. These are visual review items even though the game assertions passed. The [log](../../../verification-26.4/parity-implementation/runtime/mac-20261221-131549-_b5kidej-opengl-unbound/client.log) records lighting and positive depth samples on all three initializations.
 
 ## Apple GL 4.1 retest on 93c5ba1e
 
@@ -18,7 +36,7 @@ The Apple driver rejected an unsigned face ID combined with a signed mask on lin
 
 The [new test](../../../verification-26.4/parity-implementation/native-review/face/negative.log) failed against the previous renderer. It passed against the candidate, and the [Mesa 4.1 draw test](../../../verification-26.4/parity-implementation/native-review/face/lookup.log) exercised both passes three times. The [build](../../../verification-26.4/parity-implementation/native-review/face/build.log) and [rebuild](../../../verification-26.4/parity-implementation/native-review/face/rebuild.log) passed 24 programs and 12 compute variants with identical JAR bytes.
 
-The packaged 9e3b3bcc client recorded Voxy pack lighting and water in [Unbound](../../../verification-26.4/parity-implementation/runtime/face-unbound/client.log), [Reimagined](../../../verification-26.4/parity-implementation/runtime/face-reimagined/client.log) and [BSL](../../../verification-26.4/parity-implementation/runtime/face-bsl/client.log) on Mesa. All six active pack [images](../../../verification-26.4/parity-implementation/native-review/face/captures.csv) passed the terrain checks. The [Unbound image comparison](../../../verification-26.4/parity-implementation/native-review/face/unbound-delta.csv) against 93c5ba1e measured mean absolute RGB differences of 0.5163 at eight chunks and 0.3289 at two on a 0 to 255 scale. Mesa already accepted the old expression. Only a native rerun can confirm Apple accepts this shader.
+The packaged 9e3b3bcc client recorded Voxy pack lighting and water in [Unbound](../../../verification-26.4/parity-implementation/runtime/face-unbound/client.log), [Reimagined](../../../verification-26.4/parity-implementation/runtime/face-reimagined/client.log) and [BSL](../../../verification-26.4/parity-implementation/runtime/face-bsl/client.log) on Mesa. All six active pack [images](../../../verification-26.4/parity-implementation/native-review/face/captures.csv) passed the terrain checks. The [Unbound image comparison](../../../verification-26.4/parity-implementation/native-review/face/unbound-delta.csv) against 93c5ba1e measured mean absolute RGB differences of 0.5163 at eight chunks and 0.3289 at two on a 0 to 255 scale. Mesa already accepted the old expression. Apple compiled the corrected opaque pass on 9e3b3bcc but crashed in the linker. See x25 for the subsequent passing rerun.
 
 ## x24. Short-distance shoreline
 
@@ -58,9 +76,9 @@ The stationary [Unbound eight-chunk](../../../verification-26.4/parity-implement
 
 The [26.3 reference probe](../../../verification-26.4/parity-implementation/native-review/reference.md) shows why a successful build does not establish a runtime control. The upstream renderer emits GLSL 4.60. The available software device supports GLSL 4.50 and rejected two mandatory upstream shaders. Apple GL 4.1 also falls short. The upstream implementation explicitly rejects Vulkan. A genuine desktop GL 4.6 comparison with matching assets, native libraries and a disposable 26.3 fixture remains necessary.
 
-On the test Mac, run the focused check from the project root. It verifies the 9e3b3bcc JAR and launches one OpenGL game with a disposable world. The runner rejects any pack fallback even if Iris reports Unbound active. Use `--retest` for all three GL modes or `--run` for both builds and all six Mac trials.
+Choose the smallest applicable test from the project root. Use `--link-only` for the six captured programs. It checks the staged sources and JAR against the manifest. Recapture after changes to the shader generator or packs. Use `--packs` to exercise pack switches, disabling, reactivation and reload within one disposable game. Use `--unbound` for the full distance cycle, `--retest` for all three GL modes or `--run` for both builds and all six Mac trials. The accelerated links validate the staged programs. Actual game tests still matter because pack options and backend-specific preprocessing can change the generated source.
 
 ```bash
 cd verification-26.4/parity-implementation
-python3 mac-release.py --unbound
+python3 mac-release.py --link-only
 ```
