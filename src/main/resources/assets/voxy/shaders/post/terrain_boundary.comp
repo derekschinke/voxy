@@ -31,12 +31,24 @@ vec3 positionAt(mat4 inverseMatrix, vec2 uv, float depth) {
     return p.xyz / p.w;
 }
 
+// The End beams run vertically. A median along that axis removes point
+// lights from the sky estimate without smearing one beam into the next.
+vec3 endSkyLight(ivec2 pixel, ivec2 size, vec3 scene) {
+    int radius = max(3, size.y / 160);
+    ivec2 top = ivec2(pixel.x, max(0, pixel.y - radius));
+    ivec2 bottom = ivec2(pixel.x, min(size.y - 1, pixel.y + radius));
+    vec3 a = texelFetch(depthTex, top, 0).r == NEAR ? scene : texelFetch(sceneTex, top, 0).rgb;
+    vec3 b = texelFetch(depthTex, bottom, 0).r == NEAR ? scene : texelFetch(sceneTex, bottom, 0).rgb;
+    return clamp(scene, min(a, b), max(a, b));
+}
+
 // Estimate the same final color that the composite produces, including
 // environmental fog and the pack's sky at this pixel.
 vec3 compositeColor(vec4 terrain, vec3 scene, vec3 point) {
     float distanceToCamera = length(point);
     float fog = clamp(distanceToCamera * endParams.x + endParams.y, 0.0, endParams.z) * fogColour.a;
     vec3 lit = mix(terrain.rgb / terrain.a, fogColour.rgb, fog);
+    if (useEndBeams()) lit = addEndBeams(lit, scene, point);
     return mix(scene, lit, terrain.a * terrainTransmission(point));
 }
 
@@ -51,10 +63,15 @@ void main() {
     nearby[lane] = vec4(0.0);
     distant[lane] = vec4(0.0);
     contrast[lane] = vec4(0.0);
+    vec4 sky = vec4(0.0);
     if (all(lessThan(pixel, size))) {
         float depth = texelFetch(depthTex, pixel, 0).r;
         vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
         vec3 scene = textureLod(sceneTex, uv, 0.0).rgb;
+        if (useEndBeams() && depth != NEAR) {
+            scene = endSkyLight(pixel, size, scene);
+            sky = vec4(scene, 1.0);
+        }
         // Alternate axes so horizontal and vertical leaf edges have equal weight.
         ivec2 other = pixel - ((lane & 1u) == 0u ? ivec2(1, 0) : ivec2(0, 1));
         vec2 uvOther = (vec2(other) + 0.5) / vec2(size);
@@ -76,7 +93,9 @@ void main() {
                 if (adjacent != FAR && adjacent != NEAR) {
                     vec4 neighbor = texelFetch(terrainTex, other, 0);
                     if (neighbor.a > 0.95) {
-                        vec3 adjacentColor = compositeColor(neighbor, textureLod(sceneTex, uvOther, 0.0).rgb, p);
+                        vec3 background = textureLod(sceneTex, uvOther, 0.0).rgb;
+                        if (useEndBeams()) background = endSkyLight(other, size, background);
+                        vec3 adjacentColor = compositeColor(neighbor, background, p);
                         contrast[lane].zw = vec2(detail(distant[lane].rgb, adjacentColor), 1.0);
                     }
                 }
@@ -85,10 +104,10 @@ void main() {
     }
     // The sign distinguishes loaded terrain from distant opaque surfaces.
     // Zero excludes sky, the hand, nearby objects and transparent samples.
-    if (boundary.w > 0.0) {
+    if (boundary.w > 0.0 || useEndBeams()) {
         uint start = 5u * gl_NumWorkGroups.x * gl_NumWorkGroups.y;
         uint index = gl_GlobalInvocationID.y * (gl_NumWorkGroups.x * 8u) + gl_GlobalInvocationID.x;
-        tiles[start + index] = nearby[lane] - distant[lane];
+        tiles[start + index] = useEndBeams() ? sky : nearby[lane] - distant[lane];
     }
     barrier();
     for (uint stepSize = 32u; stepSize > 0u; stepSize >>= 1u) {

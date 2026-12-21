@@ -543,7 +543,10 @@ public class VkCompositor {
             // unfiltered fog color into terrain after the pack has finished.
             var renderer = IVoxyRenderSystemHolder.getNullable();
             if (renderer != null && renderer.dimensionFog != null && IrisUtil.irisPipelineActive() && IrisDimensionFog.active()) {
-                skyMixRate = -1f;
+                // Only the lighting pass saves the sky samples needed to recover End beams.
+                boolean beams = matchLighting && level != null && level.dimension() == net.minecraft.world.level.Level.END
+                        && IrisDimensionFog.endBeamsActive();
+                skyMixRate = beams ? -2f : -1f;
                 f3 = 0f;
             }
             MemoryUtil.memPutFloat(ptr + 12, skyMixRate);
@@ -687,7 +690,7 @@ public class VkCompositor {
         var viewport = rt.viewport;
         int columns = (viewport.width + 47) / 48;
         int rows = (viewport.height + 47) / 48;
-        // Three measurements, two fitted colors and an 8 x 8 grid of rain samples.
+        // Three measurements, two fitted colors and an 8 x 8 grid for rain or End beams.
         long bytes = (5L + 64L) * 16L * columns * rows;
         if (tileColors.size() < bytes) {
             tileColors.free();

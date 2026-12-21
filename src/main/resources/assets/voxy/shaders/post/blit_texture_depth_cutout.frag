@@ -104,13 +104,18 @@ void main() {
     // and this changes nothing.
     colour.rgb /= colour.a;
     #ifdef VOXY_VULKAN
+    vec4 endSky = filteredEndSky(UV.xy);
+    if (endSky.a > 0.0) colour.rgb = addEndBeams(colour.rgb, endSky.rgb, point);
     colour.rgb = matchBoundary(colour.rgb, UV.xy, point);
     #endif
     #ifdef HAS_FOG
     #ifdef VOXY_VULKAN
     // Only sky pixels survive the world depth mask. The destination already
     // contains the sky and atmosphere that Iris rendered for this view.
-    colour.a *= terrainTransmission(point);
+    // Keep the original coverage over the filtered End sky. Reducing alpha
+    // here would reveal the individual stars behind solid terrain.
+    if (endSky.a > 0.0) colour.rgb = mix(endSky.rgb, colour.rgb, terrainTransmission(point));
+    else colour.a *= terrainTransmission(point);
     #endif
     if (fogColour.a>0.0){
         float fogLerp = clamp(fma(length(point.xyz),endParams.x,endParams.y),0,endParams.z);//512 is 32*16 which is the render distance in blocks

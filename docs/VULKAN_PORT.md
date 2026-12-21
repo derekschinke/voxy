@@ -405,6 +405,12 @@ With Complementary Unbound or Reimagined r5.10.1, these distances apply even
 when the pack's border fog is off. Voxy changes the fog calculation in memory
 and keeps the pack's sky colors. Other packs may use their own fog calculations.
 
+On Vulkan, Voxy draws distant terrain after Iris has added the End's light
+beams. With a compatible Complementary pack, Voxy estimates this light
+from nearby sky samples before applying the selected fog distance.
+This keeps the effect visible as pillars cross the loaded terrain boundary.
+The result can differ from the pack's full lighting pass on nearby blocks.
+
 In the Overworld, with Complementary's border fog enabled, Voxy moves the pack's border fog
 to the larger of the two terrain distances. This keeps the ridge visible
 beyond the loaded chunks. The change applies in memory to compatible shader

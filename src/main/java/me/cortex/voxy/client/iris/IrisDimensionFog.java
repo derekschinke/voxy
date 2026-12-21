@@ -23,6 +23,21 @@ public final class IrisDimensionFog {
         return false;
     }
 
+    // Iris has removed disabled lighting options before it builds these programs.
+    public static boolean usesEndBeams(ProgramSet programs) {
+        for (var pass : programs.getComposite(ProgramArrayId.Composite)) {
+            if (pass != null && pass.getFragmentSource().orElse("").contains("DrawEnderBeams(vlFactor")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean endBeamsActive() {
+        return Iris.getPipelineManager().getPipelineNullable() instanceof IGetIrisVoxyPipelineData pipeline
+                && pipeline.voxy$usesEndBeams();
+    }
+
     public static boolean active() {
         return Iris.getPipelineManager().getPipelineNullable() instanceof IGetIrisVoxyPipelineData pipeline
                 && pipeline.voxy$usesDimensionFog();

@@ -26,6 +26,7 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
     @Shadow private ShaderStorageBufferHolder shaderStorageBufferHolder;
     @Unique IrisShaderPatch patchData;
     @Unique private boolean voxy$dimensionFog;
+    @Unique private boolean voxy$endBeams;
     @Unique
     IrisVoxyRenderPipelineData pipeline;
 
@@ -33,14 +34,20 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
     private void voxy$injectPatchDataStore(ProgramSet programSet, CallbackInfo ci) {
         this.patchData = ((IGetVoxyPatchData) programSet).voxy$getPatchData();
         this.voxy$dimensionFog = IrisDimensionFog.usesDimensionFog(programSet);
+        this.voxy$endBeams = this.voxy$dimensionFog && IrisDimensionFog.usesEndBeams(programSet);
         if (this.voxy$dimensionFog && Boolean.getBoolean("voxy.debug")) {
-            me.cortex.voxy.common.Logger.info("Iris is using Voxy fog in the deferred pass");
+            me.cortex.voxy.common.Logger.info("Iris is using Voxy fog in the deferred pass, End beams=" + this.voxy$endBeams);
         }
     }
 
     @Override
     public boolean voxy$usesDimensionFog() {
         return this.voxy$dimensionFog;
+    }
+
+    @Override
+    public boolean voxy$usesEndBeams() {
+        return this.voxy$endBeams;
     }
 
     @Override

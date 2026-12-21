@@ -17,3 +17,25 @@ float terrainTransmission(vec3 point) {
     }
     return (1.0 - valleyHaze(point)) / (1.0 + length(point) * endParams.w);
 }
+
+// Vulkan draws distant terrain after Complementary adds the End beams.
+// Estimate that light from the resolved sky before applying the fog slider.
+bool useEndBeams() {
+    return endParams.w < -1.5;
+}
+
+vec3 addEndBeams(vec3 terrain, vec3 sky, vec3 point) {
+    // Match Complementary's End ray extension and volumetric sample weights.
+    float distanceToEye = length(point);
+    float ratio = distanceToEye / boundary.x;
+    float extension = 1.0 - exp(-3.0 * ratio * ratio * ratio * ratio);
+    float path = mix(min(distanceToEye / 1536.0, 1.0), 1.0, extension);
+    float weight = smoothstep(0.0, 1.0, pow(path, 0.55));
+
+    // The resolved sky includes the dim background. Only the brighter
+    // shafts contribute light. Approximate the pack's linear-light addition
+    // with a screen blend so bright surfaces retain their detail.
+    float brightness = dot(sky, vec3(0.2126, 0.7152, 0.0722));
+    vec3 light = sky * sky * smoothstep(0.05, 0.5, brightness) * weight;
+    return sqrt(mix(terrain * terrain, vec3(1.0), light));
+}

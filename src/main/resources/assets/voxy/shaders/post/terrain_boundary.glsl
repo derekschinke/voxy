@@ -86,6 +86,24 @@ vec4 localBackground(ivec2 tile, ivec2 grid) {
     return tiles[4 * grid.x * grid.y + tile.y * grid.x + tile.x];
 }
 
+// The End has no rain. Reuse its sample grid to interpolate sky light,
+// excluding nearby geometry and samples beyond the viewport.
+vec4 endSkySample(ivec2 p, ivec2 grid) {
+    p = clamp(p, ivec2(0), 8 * grid - 1);
+    return tiles[5 * grid.x * grid.y + p.y * (8 * grid.x) + p.x];
+}
+
+vec4 filteredEndSky(vec2 uv) {
+    if (!useEndBeams() || boundary.x <= 0.0) return vec4(0.0);
+    ivec2 grid = ivec2(boundary.yz);
+    vec2 cell = (uv * vec2(textureSize(depthTex, 0)) - 3.5) / 6.0;
+    ivec2 p = ivec2(floor(cell));
+    vec2 t = fract(cell);
+    vec4 sky = mix(mix(endSkySample(p, grid), endSkySample(p + ivec2(1, 0), grid), t.x),
+                   mix(endSkySample(p + ivec2(0, 1), grid), endSkySample(p + 1, grid), t.x), t.y);
+    return sky.a > 0.0 ? vec4(sky.rgb / sky.a, 1.0) : vec4(0.0);
+}
+
 vec3 matchBoundary(vec3 color, vec2 uv, vec3 point) {
     if (boundary.x <= 0.0) return color;
     float distanceRatio = length(point.xz) / boundary.x;
