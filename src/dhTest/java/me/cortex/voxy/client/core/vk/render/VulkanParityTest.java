@@ -1,0 +1,56 @@
+package me.cortex.voxy.client.core.vk.render;
+
+import me.cortex.voxy.client.core.vk.VkShaderPipeline.Blend;
+import org.lwjgl.opengl.GL33C;
+import org.lwjgl.vulkan.VK10;
+
+/** CPU-only coverage of the Vulkan decisions made before any draw is submitted. */
+public final class VulkanParityTest {
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+
+    private static void rejects(Runnable operation, String message) {
+        try {
+            operation.run();
+            throw new AssertionError(message);
+        } catch (IllegalArgumentException | IllegalStateException expected) {
+            require(expected.getMessage().contains(message), expected.getMessage());
+        }
+    }
+
+    private static void blends() throws ReflectiveOperationException {
+        String[] names = ("ZERO ONE SRC_COLOR ONE_MINUS_SRC_COLOR SRC_ALPHA ONE_MINUS_SRC_ALPHA "
+                + "DST_ALPHA ONE_MINUS_DST_ALPHA DST_COLOR ONE_MINUS_DST_COLOR SRC_ALPHA_SATURATE "
+                + "SRC1_COLOR ONE_MINUS_SRC1_COLOR SRC1_ALPHA ONE_MINUS_SRC1_ALPHA "
+                + "CONSTANT_COLOR ONE_MINUS_CONSTANT_COLOR CONSTANT_ALPHA ONE_MINUS_CONSTANT_ALPHA").split(" ");
+        for (String name : names) {
+            int gl = GL33C.class.getField("GL_" + name).getInt(null);
+            int vk = VK10.class.getField("VK_BLEND_FACTOR_" + name).getInt(null);
+            require(VkIrisTerrain.factor(gl) == vk, name);
+            if (!name.contains("SRC1")) continue;
+            for (int i = 0; i < 4; i++) {
+                int[] factors = new int[4];
+                factors[i] = vk;
+                Blend rule = new Blend(factors[0], factors[1], factors[2], factors[3]);
+                VkIrisTerrain.validateBlends(new Blend[]{rule}, false, 1);
+                rejects(() -> VkIrisTerrain.validateBlends(new Blend[]{rule}, true, 0), "dual-source");
+                rejects(() -> VkIrisTerrain.validateBlends(new Blend[]{rule, null}, true, 1), "dual-source");
+            }
+        }
+        rejects(() -> VkIrisTerrain.factor(-1), "Unsupported");
+        var standard = new Blend(1, 0, 1, 0);
+        VkIrisTerrain.validateBlends(new Blend[]{standard, standard}, false, 0);
+        VkIrisTerrain.validateBlends(new Blend[]{null, standard}, true, 0);
+        rejects(() -> VkIrisTerrain.validateBlends(new Blend[]{null, standard}, false, 0), "independent");
+    }
+
+    public static void main(String[] args) throws ReflectiveOperationException {
+        blends();
+        require(VkIrisTerrain.covers(1024, 768, 1024, 768), "exact target");
+        require(VkIrisTerrain.covers(1024, 768, 512, 576), "nonuniform render scale");
+        require(!VkIrisTerrain.covers(1024, 768, 1025, 576), "short width");
+        require(!VkIrisTerrain.covers(1024, 768, 512, 769), "short height");
+        require(!VkIrisTerrain.covers(1024, 768, 512, 0), "minimized");
+    }
+}

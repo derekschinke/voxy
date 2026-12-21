@@ -79,7 +79,7 @@ public final class VulkanDevicePatcher {
             }
             int result = VK12.vkCreateDevice(physicalDevice, info, allocator, pDevice);
             if (result == VK10.VK_SUCCESS) {
-                recordEnabledFeatures(info);
+                recordEnabledFeatures(physicalDevice, info, stack);
             }
             return result;
         }
@@ -142,8 +142,10 @@ public final class VulkanDevicePatcher {
         return dynamicRenderingExtensionEnabled;
     }
 
-    public static boolean independentBlend;
-    public static int maxColorAttachments = 1;
+    public static volatile boolean independentBlend;
+    public static volatile int maxColorAttachments = 1;
+    // Zero means that the created device cannot use any SRC1 blend factor.
+    public static volatile int maxDualSourceAttachments;
 
     private static void patch(VkPhysicalDevice physicalDevice, VkDeviceCreateInfo info, MemoryStack stack) {
         var supported = VkPhysicalDeviceFeatures.calloc(stack);
@@ -160,10 +162,11 @@ public final class VulkanDevicePatcher {
         boolean shaderInt64 = false;
         var properties = org.lwjgl.vulkan.VkPhysicalDeviceProperties.calloc(stack);
         VK10.vkGetPhysicalDeviceProperties(physicalDevice, properties);
-        maxColorAttachments = properties.limits().maxColorAttachments();
-        independentBlend = features != null && supported.independentBlend();
+        boolean coreRendering = physicalDevice.getCapabilities().apiVersion >= VK13.VK_API_VERSION_1_3
+                && properties.apiVersion() >= VK13.VK_API_VERSION_1_3;
         if (features != null) {
-            if (independentBlend) features.independentBlend(true);
+            if (supported.independentBlend()) features.independentBlend(true);
+            if (supported.dualSrcBlend()) features.dualSrcBlend(true);
             if (supported.vertexPipelineStoresAndAtomics()) {
                 features.vertexPipelineStoresAndAtomics(true);
                 vertexStores = true;
@@ -187,9 +190,9 @@ public final class VulkanDevicePatcher {
         }
 
         boolean dynamicRenderingFeature = false;
-        if (dynamicRendering) {
-            dynamicRenderingFeature = enableDynamicRenderingFeature(info, stack);
-            addExtension(info, DYNAMIC_RENDERING, stack);
+        if ((coreRendering || dynamicRendering) && supportsDynamicRendering(physicalDevice, stack)) {
+            dynamicRenderingFeature = enableDynamicRenderingFeature(info);
+            if (!coreRendering) addExtension(info, DYNAMIC_RENDERING, stack);
         }
 
         Logger.info("Voxy VK device patch: vertexPipelineStoresAndAtomics=" + vertexStores
@@ -200,8 +203,15 @@ public final class VulkanDevicePatcher {
                 + ", dynamicRenderingFeature=" + dynamicRenderingFeature);
     }
 
-    private static void recordEnabledFeatures(VkDeviceCreateInfo info) {
+    private static void recordEnabledFeatures(VkPhysicalDevice physicalDevice, VkDeviceCreateInfo info, MemoryStack stack) {
         var features = enabledCoreFeatures(info);
+        // Read the successful create info even when the device patch is disabled.
+        var properties = org.lwjgl.vulkan.VkPhysicalDeviceProperties.calloc(stack);
+        VK10.vkGetPhysicalDeviceProperties(physicalDevice, properties);
+        maxColorAttachments = properties.limits().maxColorAttachments();
+        independentBlend = features != null && features.independentBlend();
+        maxDualSourceAttachments = features != null && features.dualSrcBlend()
+                ? properties.limits().maxFragmentDualSrcAttachments() : 0;
         vertexPipelineStoresAndAtomicsEnabled = features != null && features.vertexPipelineStoresAndAtomics();
         fragmentStoresAndAtomicsEnabled = features != null && features.fragmentStoresAndAtomics();
         shaderInt64Enabled = features != null && features.shaderInt64();
@@ -214,6 +224,8 @@ public final class VulkanDevicePatcher {
                 + ", fragmentStoresAndAtomics=" + fragmentStoresAndAtomicsEnabled
                 + ", shaderInt64=" + shaderInt64Enabled
                 + ", drawIndirectCount=" + drawIndirectCountEnabled
+                + ", independentBlend=" + independentBlend
+                + ", maxDualSourceAttachments=" + maxDualSourceAttachments
                 + ", dynamicRenderingFeature=" + dynamicRenderingFeatureEnabled
                 + ", dynamicRenderingExtension=" + dynamicRenderingExtensionEnabled);
     }
@@ -254,6 +266,13 @@ public final class VulkanDevicePatcher {
             if (MemoryUtil.memUTF8(names.get(i)).equals(name)) return true;
         }
         return false;
+    }
+
+    static boolean supportsDynamicRendering(VkPhysicalDevice physicalDevice, MemoryStack stack) {
+        var rendering = VkPhysicalDeviceDynamicRenderingFeatures.calloc(stack).sType$Default();
+        var features = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default().pNext(rendering.address());
+        VK11.vkGetPhysicalDeviceFeatures2(physicalDevice, features);
+        return rendering.dynamicRendering();
     }
 
     private static boolean supportsDrawIndirectCount(VkPhysicalDevice physicalDevice, MemoryStack stack) {
@@ -310,11 +329,8 @@ public final class VulkanDevicePatcher {
      * struct when Minecraft already has one, otherwise on a new one added in front.
      * Returns true when the flag ends up enabled.
      */
-    private static boolean enableDynamicRenderingFeature(VkDeviceCreateInfo info, MemoryStack stack) {
+    private static boolean enableDynamicRenderingFeature(VkDeviceCreateInfo info) {
         long head = info.pNext();
-        if (head == 0) {
-            return false;
-        }
         long node = head;
         while (node != 0) {
             var base = VkBaseOutStructure.createSafe(node);
@@ -349,13 +365,13 @@ public final class VulkanDevicePatcher {
         var existing = info.ppEnabledExtensionNames();
         int count = existing == null ? 0 : existing.remaining();
         Logger.info("Voxy VK device patch: Minecraft asked for " + count + " device extensions");
-        var nameBuffer = MemoryUtil.memUTF8(name);
-        KEEP_ALIVE.add(nameBuffer);
-        long address = MemoryUtil.memAddress(nameBuffer);
         for (int i = 0; i < count; i++) {
             var existingName = MemoryUtil.memUTF8(existing.get(i));
             if (existingName.equals(name)) return;
         }
+        var nameBuffer = MemoryUtil.memUTF8(name);
+        KEEP_ALIVE.add(nameBuffer);
+        long address = MemoryUtil.memAddress(nameBuffer);
         var names = MemoryUtil.memAllocPointer(count + 1);
         KEEP_ALIVE.add(names);
         for (int i = 0; i < count; i++) {

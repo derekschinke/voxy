@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.lwjgl.vulkan.VK10.*;
+import static org.lwjgl.opengl.GL33C.*;
 
 /** Supplies the pack's terrain buffers before Iris starts deferred shading. */
 public final class VkIrisTerrain {
@@ -43,6 +44,7 @@ public final class VkIrisTerrain {
     private boolean keepMaskedDepth;
     private WeakReference<Object> failed = new WeakReference<>(null);
     private WeakReference<Object> logged = new WeakReference<>(null);
+    private WeakReference<Object> mismatched = new WeakReference<>(null);
     // Pipeline compilation is synchronous on Minecraft's render thread. Never retain a borrowed view.
     private static Targets compiling;
 
@@ -64,7 +66,14 @@ public final class VkIrisTerrain {
                     throw new IllegalArgumentException("Too many color targets for this Vulkan device");
                 }
                 for (var view : set) {
-                    if (!matches(view, width, height)) return false;
+                    if (!matches(view, width, height)) {
+                        if (mismatched.get() != patch) {
+                            mismatched = new WeakReference<>(patch);
+                            Logger.warn("Missing or undersized Iris attachment for Vulkan viewport "
+                                    + width + "x" + height + ". Using the late composite until targets are ready.");
+                        }
+                        return false;
+                    }
                 }
             }
             viewport.setScreenSize(width, height);
@@ -106,28 +115,63 @@ public final class VkIrisTerrain {
                 desc.packBlends[i] = new VkShaderPipeline.Blend(VK_BLEND_FACTOR_SRC_ALPHA,
                         VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
             } else if (state != null && !state.off()) {
-                desc.packBlends[i] = new VkShaderPipeline.Blend(factor(state.sRGB()), factor(state.dRGB()),
+                desc.packBlends[i] = new VkShaderPipeline.Blend(colorFactor(state.sRGB()), colorFactor(state.dRGB()),
                         factor(state.sA()), factor(state.dA()));
             }
-            if (!VulkanDevicePatcher.independentBlend && !java.util.Objects.equals(desc.packBlends[i], desc.packBlends[0])) {
+        }
+        validateBlends(desc.packBlends, VulkanDevicePatcher.independentBlend,
+                VulkanDevicePatcher.maxDualSourceAttachments);
+    }
+
+    static void validateBlends(VkShaderPipeline.Blend[] blends, boolean independent, int maxDualSources) {
+        for (var blend : blends) {
+            if (!independent && !java.util.Objects.equals(blend, blends[0])) {
                 throw new IllegalStateException("This pack needs independent attachment blending");
+            }
+            if (blend != null && blends.length > maxDualSources && (dual(blend.srcRgb()) || dual(blend.dstRgb())
+                    || dual(blend.srcAlpha()) || dual(blend.dstAlpha()))) {
+                throw new IllegalStateException("This pack requests dual-source blending with " + blends.length
+                        + " attachments, device limit " + maxDualSources);
             }
         }
     }
 
-    private static int factor(int value) {
+    private static boolean dual(int factor) {
+        return factor == VK_BLEND_FACTOR_SRC1_COLOR || factor == VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR
+                || factor == VK_BLEND_FACTOR_SRC1_ALPHA || factor == VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
+    }
+
+    private static int colorFactor(int value) {
+        // The patch has no blend-color setter. All four constants are zero, so using
+        // CONSTANT_COLOR for RGB also works on portability devices without constantAlphaColorBlendFactors.
         return switch (value) {
-            case 0 -> VK_BLEND_FACTOR_ZERO;
-            case 1 -> VK_BLEND_FACTOR_ONE;
-            case 0x0300 -> VK_BLEND_FACTOR_SRC_COLOR;
-            case 0x0301 -> VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-            case 0x0302 -> VK_BLEND_FACTOR_SRC_ALPHA;
-            case 0x0303 -> VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-            case 0x0304 -> VK_BLEND_FACTOR_DST_ALPHA;
-            case 0x0305 -> VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-            case 0x0306 -> VK_BLEND_FACTOR_DST_COLOR;
-            case 0x0307 -> VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
-            case 0x0308 -> VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+            case GL_CONSTANT_ALPHA -> VK_BLEND_FACTOR_CONSTANT_COLOR;
+            case GL_ONE_MINUS_CONSTANT_ALPHA -> VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+            default -> factor(value);
+        };
+    }
+
+    static int factor(int value) {
+        return switch (value) {
+            case GL_ZERO -> VK_BLEND_FACTOR_ZERO;
+            case GL_ONE -> VK_BLEND_FACTOR_ONE;
+            case GL_SRC_COLOR -> VK_BLEND_FACTOR_SRC_COLOR;
+            case GL_ONE_MINUS_SRC_COLOR -> VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+            case GL_SRC_ALPHA -> VK_BLEND_FACTOR_SRC_ALPHA;
+            case GL_ONE_MINUS_SRC_ALPHA -> VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            case GL_DST_ALPHA -> VK_BLEND_FACTOR_DST_ALPHA;
+            case GL_ONE_MINUS_DST_ALPHA -> VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+            case GL_DST_COLOR -> VK_BLEND_FACTOR_DST_COLOR;
+            case GL_ONE_MINUS_DST_COLOR -> VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+            case GL_SRC_ALPHA_SATURATE -> VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+            case GL_SRC1_COLOR -> VK_BLEND_FACTOR_SRC1_COLOR;
+            case GL_ONE_MINUS_SRC1_COLOR -> VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+            case GL_SRC1_ALPHA -> VK_BLEND_FACTOR_SRC1_ALPHA;
+            case GL_ONE_MINUS_SRC1_ALPHA -> VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
+            case GL_CONSTANT_COLOR -> VK_BLEND_FACTOR_CONSTANT_COLOR;
+            case GL_ONE_MINUS_CONSTANT_COLOR -> VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+            case GL_CONSTANT_ALPHA -> VK_BLEND_FACTOR_CONSTANT_ALPHA;
+            case GL_ONE_MINUS_CONSTANT_ALPHA -> VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
             default -> throw new IllegalArgumentException("Unsupported Vulkan blend factor " + value);
         };
     }
@@ -154,7 +198,12 @@ public final class VkIrisTerrain {
 
     private static boolean matches(GpuTextureView view, int width, int height) {
         return view instanceof VulkanGpuTextureView vk && !vk.isClosed() && vk.vkImageView() != 0
-                && view.texture().getWidth(0) == width && view.texture().getHeight(0) == height;
+                && covers(view.getWidth(0), view.getHeight(0), width, height);
+    }
+
+    static boolean covers(int targetWidth, int targetHeight, int width, int height) {
+        // VkRenderPasses limits both the render area and scissor to the scaled viewport.
+        return width > 0 && height > 0 && targetWidth >= width && targetHeight >= height;
     }
 
     private VkImage2D depthImage(int width, int height) {
