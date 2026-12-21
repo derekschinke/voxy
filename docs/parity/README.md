@@ -1,5 +1,7 @@
 # Voxy 26.4 parity checkpoint
 
+**Local follow-up.** See the [ordered implementation results](ordered-results.md) for test candidate `0d0ace88`. The distribution, case counts and native evidence below describe the earlier Mac checkpoint.
+
 **December 21, 2026. Test only.** On the M1 Max, 18222d6c linked the opaque and water programs from Unbound, Reimagined and BSL. Unbound also completed the 8 to 2 to 8 chunk game route with Voxy lighting and water active. The [Mac report](native.md) separates those checks from remaining visual and cross-device risks. Avoid 9e3b3bcc with active packs on Apple GL. It crashed in the native linker.
 
 | Item | Reproducible reference |
