@@ -35,6 +35,18 @@ public class UploadStream extends AbstractUploadStream {
 
     private static final boolean USE_COHERENT = false;
 
+    public void upload(GlBuffer buffer, long destOffset, MemoryBuffer data) {
+        upload((IDeviceBuffer) buffer, destOffset, data);
+    }
+
+    public long upload(GlBuffer buffer, long destOffset, long size) {
+        return upload((IDeviceBuffer) buffer, destOffset, size);
+    }
+
+    public long uploadTo(GlBuffer buffer) {
+        return uploadTo((IDeviceBuffer) buffer);
+    }
+
     public UploadStream(long size) {
         this.uploadBuffer = new GlPersistentMappedBuffer(size,GL_CLIENT_STORAGE_BIT|GL_MAP_WRITE_BIT|GL_MAP_UNSYNCHRONIZED_BIT|(USE_COHERENT?GL_MAP_COHERENT_BIT:GL_MAP_FLUSH_EXPLICIT_BIT)).name("UploadStream");
         this.allocationArena.setLimit(size);

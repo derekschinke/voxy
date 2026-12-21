@@ -30,6 +30,28 @@ public class DownloadStream extends AbstractDownloadStream {
     private final Deque<DownloadData> downloadList = new ArrayDeque<>();
     private final ArrayList<DownloadData> thisFrameDownloadList = new ArrayList<>();
 
+    // Preserve GL descriptors for clients compiled against the pre-Vulkan interface.
+    @FunctionalInterface
+    public interface DownloadResultConsumer extends AbstractDownloadStream.DownloadResultConsumer {
+        @Override void consume(long ptr, long size);
+    }
+
+    public void download(GlBuffer buffer, DownloadResultConsumer consumer) {
+        download((IDeviceBuffer) buffer, consumer);
+    }
+
+    public void download(GlBuffer buffer, Consumer<MemoryBuffer> consumer) {
+        download((IDeviceBuffer) buffer, consumer);
+    }
+
+    public void download(GlBuffer buffer, long offset, long size, Consumer<MemoryBuffer> consumer) {
+        download((IDeviceBuffer) buffer, offset, size, consumer);
+    }
+
+    public void download(GlBuffer buffer, long offset, long size, DownloadResultConsumer consumer) {
+        download((IDeviceBuffer) buffer, offset, size, consumer);
+    }
+
     public DownloadStream(long size) {
         this.downloadBuffer = new GlPersistentMappedBuffer(size, GL_MAP_READ_BIT);//|GL_MAP_COHERENT_BIT
         this.allocationArena.setLimit(size);
@@ -39,7 +61,7 @@ public class DownloadStream extends AbstractDownloadStream {
     private long offset = 0;
 
     @Override
-    public void download(IDeviceBuffer buffer, long downloadOffset, long size, DownloadResultConsumer resultConsumer) {
+    public void download(IDeviceBuffer buffer, long downloadOffset, long size, AbstractDownloadStream.DownloadResultConsumer resultConsumer) {
         IDeviceBuffer.transferSize(buffer.sizeBytes(), downloadOffset, size);
 
         long addr;
@@ -159,7 +181,7 @@ public class DownloadStream extends AbstractDownloadStream {
     }
 
     private record DownloadFrame(GlFence fence, LongArrayList allocations, ArrayList<DownloadData> data) {}
-    private record DownloadData(GlBuffer target, long downloadStreamOffset, long targetOffset, long size, DownloadResultConsumer resultConsumer) {}
+    private record DownloadData(GlBuffer target, long downloadStreamOffset, long targetOffset, long size, AbstractDownloadStream.DownloadResultConsumer resultConsumer) {}
 
 
     @Override

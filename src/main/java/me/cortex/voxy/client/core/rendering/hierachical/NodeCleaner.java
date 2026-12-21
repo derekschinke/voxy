@@ -101,6 +101,10 @@ public class NodeCleaner implements INodeCleaner {
     }
 
 
+    public void tick(me.cortex.voxy.client.core.gl.GlBuffer nodeDataBuffer) {
+        tick((me.cortex.voxy.client.core.rendering.util.IDeviceBuffer) nodeDataBuffer);
+    }
+
     @Override
     public void tick(me.cortex.voxy.client.core.rendering.util.IDeviceBuffer nodeDataBufferIn) {
         GlBuffer nodeDataBuffer = (GlBuffer) nodeDataBufferIn;

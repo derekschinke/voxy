@@ -67,6 +67,10 @@ public class SoftwareModelTextureBakery {
         this.fr = new FluidRenderer(Minecraft.getInstance().getModelManager().getFluidStateModelSet());
     }
 
+    public void setupTexture() {
+        setupTexture(false);
+    }
+
     public void setupTexture(boolean readWholeLeafMip) {
         var view = Minecraft.getInstance().getTextureManager()
                 .getTexture(Identifier.fromNamespaceAndPath("minecraft", "textures/atlas/blocks.png"))

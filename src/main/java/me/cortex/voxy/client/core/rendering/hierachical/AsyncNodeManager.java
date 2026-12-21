@@ -88,6 +88,14 @@ public class AsyncNodeManager {
 
     private boolean needsWaitForSync = false;
 
+    public AsyncNodeManager(int maxNodeCount, IGeometryData geometryData, RenderGenerationService renderService) {
+        this(maxNodeCount, geometryData, renderService, new GlNodeGpuOps());
+    }
+
+    public void tick(me.cortex.voxy.client.core.gl.GlBuffer nodeBuffer, NodeCleaner cleaner) {
+        tick((me.cortex.voxy.client.core.rendering.util.IDeviceBuffer) nodeBuffer, cleaner);
+    }
+
     public AsyncNodeManager(int maxNodeCount, IGeometryData geometryData, RenderGenerationService renderService, INodeGpuOps gpuOps) {
         this.gpuOps = gpuOps;
         this.blendsWater = renderService.blendsWater();

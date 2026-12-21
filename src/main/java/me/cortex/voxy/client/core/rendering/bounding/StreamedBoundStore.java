@@ -20,6 +20,10 @@ public final class StreamedBoundStore implements IBoundStore {
     private int count;//NOTE: count here is in INTS, not LONGS (i.e. 1 pos is 2 ints)
     private boolean didChange = false;
     private int[] visibleSections = new int[INIT_MAX_CHUNK_COUNT*2];
+    public StreamedBoundStore() {
+        this(me.cortex.voxy.client.core.gl.GlBuffer::new);
+    }
+
     public StreamedBoundStore(LongFunction<IDeviceBuffer> allocator) {
         this.allocator = allocator;
         this.chunkPosBuffer = allocator.apply(INIT_MAX_CHUNK_COUNT*8);

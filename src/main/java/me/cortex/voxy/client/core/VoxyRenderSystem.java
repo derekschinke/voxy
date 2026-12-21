@@ -581,10 +581,11 @@ public class VoxyRenderSystem {
             return;
         }
         if (this.vkCore != null) {
-            debug.add("Voxy: " + me.cortex.voxy.client.core.vk.VulkanBackend.statusLine());
+            // VkRenderCore reports the active host and allocation counts.
             this.vkCore.addDebugInfo(debug);
             return;
         }
+        debug.add("Tex [#/MB, estimated]: [" + GlTexture.getCount() + "/" + GlTexture.getEstimatedTotalSize() / 1_000_000 + "]");
         debug.add("Buf [#/Mb]: [" + GlBuffer.getCount() + "/" + (GlBuffer.getTotalSize()/1_000_000) + "]");
         {
             this.modelService.addDebugData(debug);

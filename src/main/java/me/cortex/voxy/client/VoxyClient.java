@@ -45,6 +45,11 @@ public class VoxyClient implements ClientModInitializer {
         Logger.info("Voxy build: " + sha);
     }
 
+    /** For callers running after Minecraft has installed the render device. */
+    public static void initVoxyClient() {
+        initVoxyClient(com.mojang.blaze3d.systems.RenderSystem.getDevice());
+    }
+
     public static void initVoxyClient(GpuDevice device) {
         logBuild();
         VoxyGraphicsBackend.initialize(device);
@@ -86,6 +91,10 @@ public class VoxyClient implements ClientModInitializer {
             return;
         }
 
+        if (VoxyGraphicsBackend.current() != VoxyGraphicsBackend.OPENGL) {
+            Logger.warn("Voxy cannot initialize this graphics backend: " + device.getDeviceInfo().backendName());
+            return;
+        }
         // The compute probe itself uses OpenGL 4.3 entry points. Select the CPU renderer first.
         var gl = org.lwjgl.opengl.GL.getCapabilities();
         if (gl.OpenGL41 && (!gl.OpenGL43 || Boolean.getBoolean("voxy.gl41"))) {

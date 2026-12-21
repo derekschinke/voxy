@@ -103,6 +103,7 @@ public abstract class MixinLevelRenderer implements IVoxyRenderSystemHolder {
             this.renderer = new VoxyRenderSystem(world, instance.getServiceManager());
         } catch (RuntimeException e) {
             if (backend == VoxyGraphicsBackend.OPENGL && IrisUtil.irisShaderPackEnabled()) {
+                Logger.error("Failed to initialize the Voxy renderer with Iris active. Disabling shaders.", e);
                 IrisUtil.disableIrisShaders();
             } else {
                 throw e;

@@ -73,24 +73,26 @@ public class MipGen {
         }
     }
 
-    //spriteMipColours holds per face what each pixel shows at mip levels 1 and up (see
-    // SoftwareModelTextureBakery.getSpriteMipColours), or null for a face without them. A null array means no face has
-    // them.
-    //tintBitInjectionMask has bit i set for each face i that is only partly tinted; on those faces the lowest alpha bit
-    // of each level 0 texel says whether the texel takes the tint (read by isTintedFromTexture in lod/gl46/quads.frag)
-    //The alpha of the faces in alphaTestedFaces is scaled at each mip level so that the share of the face that passes
-    // the alpha test stays as it is at level 0, see scaleAlphaToCoverage. Ignored for darkened textures
-    public static void putTextures(boolean darkened, ColourDepthTextureData[] textures, int[][] spriteMipColours,
-                                   int tintBitInjectionMask, AlphaTestedFaces alphaTestedFaces, MemoryBuffer into) {
-        //if (MODEL_TEXTURE_SIZE != 16) {throw new IllegalStateException("THIS METHOD MUST BE REDONE IF THIS CONST CHANGES");}
+    /** Legacy callers do not supply sprite mip images or alpha-coverage metadata. */
+    public static void putTextures(boolean darkened, ColourDepthTextureData[] textures,
+                                   int tintBitInjectionMask, MemoryBuffer into) {
+        putTextures(darkened, textures, null, tintBitInjectionMask, AlphaTestedFaces.NONE, into);
+    }
 
-        //TODO: need to use a write mask to see what pixels must be used to contribute to mipping
-        // as in, using the depth/stencil info, check if pixel was written to, if so, use that pixel when blending, else dont
+    public static void putTexturesNoMip(ColourDepthTextureData[] textures, MemoryBuffer into) {
+        if (textures.length != 6 || into.size < 6L * MODEL_TEXTURE_SIZE * MODEL_TEXTURE_SIZE * Integer.BYTES) {
+            throw new IllegalArgumentException("Expected six complete atlas faces");
+        }
+        writeBaseLevel(textures, into.address);
+    }
 
-        final long addr = into.address;
+    private static byte writeBaseLevel(ColourDepthTextureData[] textures, long addr) {
         final int LENGTH_B = MODEL_TEXTURE_SIZE*3;
         byte solidMsk = 0;
         for (int i = 0; i < 6; i++) {
+            if (textures[i].colour().length != MODEL_TEXTURE_SIZE * MODEL_TEXTURE_SIZE) {
+                throw new IllegalArgumentException("Invalid atlas face size");
+            }
             int x = (i>>1)*MODEL_TEXTURE_SIZE;
             int y = (i&1)*MODEL_TEXTURE_SIZE;
             int j = 0;
@@ -103,6 +105,29 @@ public class MipGen {
             }
             solidMsk |= (anyTransparent?1:0)<<i;
         }
+        return solidMsk;
+    }
+
+    //spriteMipColours holds per face what each pixel shows at mip levels 1 and up (see
+    // SoftwareModelTextureBakery.getSpriteMipColours), or null for a face without them. A null array means no face has
+    // them.
+    //tintBitInjectionMask has bit i set for each face i that is only partly tinted; on those faces the lowest alpha bit
+    // of each level 0 texel says whether the texel takes the tint (read by isTintedFromTexture in lod/gl46/quads.frag)
+    //The alpha of the faces in alphaTestedFaces is scaled at each mip level so that the share of the face that passes
+    // the alpha test stays as it is at level 0, see scaleAlphaToCoverage. Ignored for darkened textures
+    public static void putTextures(boolean darkened, ColourDepthTextureData[] textures, int[][] spriteMipColours,
+                                   int tintBitInjectionMask, AlphaTestedFaces alphaTestedFaces, MemoryBuffer into) {
+        final int LENGTH_B = MODEL_TEXTURE_SIZE * 3;
+        int bytes = 0;
+        for (int i = 0; i < LAYERS; i++) bytes += (6 * MODEL_TEXTURE_SIZE * MODEL_TEXTURE_SIZE * Integer.BYTES) >> (2 * i);
+        if (textures.length != 6 || into.size < bytes) throw new IllegalArgumentException("Short mip atlas");
+        for (int face = 0; face < 6; face++) {
+            if ((tintBitInjectionMask & (1 << face)) != 0 && textures[face].depth().length != MODEL_TEXTURE_SIZE * MODEL_TEXTURE_SIZE) {
+                throw new IllegalArgumentException("Invalid tint mask size");
+            }
+        }
+        final long addr = into.address;
+        byte solidMsk = writeBaseLevel(textures, addr);
 
         if (!darkened) {
             var cache = CACHE.get();
