@@ -14,6 +14,13 @@ import java.io.File;
 @Mixin(value = FlashbackMeta.class, remap = false)
 public class MixinFlashbackMeta implements IFlashbackMeta {
     @Unique private File voxyPath;
+    @Unique private String voxyWorldId;
+
+    @Override
+    public void setVoxyWorldId(String id) { this.voxyWorldId = id; }
+
+    @Override
+    public String getVoxyWorldId() { return this.voxyWorldId; }
 
     @Override
     public void setVoxyPath(File path) {
@@ -28,18 +35,12 @@ public class MixinFlashbackMeta implements IFlashbackMeta {
     @Inject(method = "toJson", at = @At("RETURN"))
     private void voxy$injectSaveVoxyPath(CallbackInfoReturnable<JsonObject> cir) {
         var val = cir.getReturnValue();
-        if (val != null && this.voxyPath != null) {
-            val.addProperty("voxy_storage_path", this.voxyPath.getAbsoluteFile().getPath());
-        }
+        if (val != null) ((IFlashbackMeta)this).voxy$writeCache(val);
     }
 
     @Inject(method = "fromJson", at = @At("RETURN"))
     private static void voxy$injectGetVoxyPath(JsonObject meta, CallbackInfoReturnable<FlashbackMeta> cir) {
         var val = cir.getReturnValue();
-        if (val != null && meta != null) {
-            if (meta.has("voxy_storage_path")) {
-                ((IFlashbackMeta)val).setVoxyPath(new File(meta.get("voxy_storage_path").getAsString()));
-            }
-        }
+        if (val != null && meta != null) ((IFlashbackMeta)val).voxy$readCache(meta);
     }
 }

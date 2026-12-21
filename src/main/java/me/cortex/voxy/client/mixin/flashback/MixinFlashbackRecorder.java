@@ -22,7 +22,9 @@ public class MixinFlashbackRecorder {
         if (VoxyCommon.isAvailable()) {
             var instance = VoxyCommon.getInstance();
             if (instance instanceof VoxyClientInstance ci) {
-                ((IFlashbackMeta)this.metadata).setVoxyPath(ci.getStorageBasePath().toFile());
+                var meta = (IFlashbackMeta)this.metadata;
+                meta.setVoxyPath(ci.getStorageBasePath().toFile());
+                meta.setVoxyWorldId(ci.getSelectedWorldId());
             }
         }
     }

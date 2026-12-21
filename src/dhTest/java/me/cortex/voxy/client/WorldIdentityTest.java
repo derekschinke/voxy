@@ -29,6 +29,30 @@ public final class WorldIdentityTest {
         check(!slot.equals(ServerCachePath.realm(77, 2, false, -1)), "Realm slots shared a cache");
         check(!slot.equals(ServerCachePath.realm(77, 1, true, 1)), "Minigame reused the active slot");
 
+        class Recording implements me.cortex.voxy.client.compat.IFlashbackMeta {
+            java.io.File path;
+            String id;
+            public java.io.File getVoxyPath() { return path; }
+            public void setVoxyPath(java.io.File path) { this.path = path; }
+            public String getVoxyWorldId() { return id; }
+            public void setVoxyWorldId(String id) { this.id = id; }
+        }
+        var saved = new Recording();
+        saved.setVoxyPath(old.toFile());
+        saved.setVoxyWorldId("survival");
+        var json = new com.google.gson.JsonObject();
+        saved.voxy$writeCache(json);
+        var replay = new Recording();
+        replay.voxy$readCache(json);
+        check(replay.path.equals(old.toFile().getAbsoluteFile()) && "survival".equals(replay.id), "Replay changed proxy world");
+        json.remove("voxy_world_id");
+        replay.voxy$readCache(json);
+        check(replay.id == null && replay.path != null, "Legacy replay changed");
+        json.addProperty("voxy_storage_path", 5);
+        var broken = new Recording();
+        broken.voxy$readCache(json);
+        check(broken.path == null, "Malformed replay selected a storage path");
+
         var aliases = java.util.Map.of("Server A", "survival", "Server B", "creative");
         check("survival".equals(ServerCachePath.worldId("fallback", aliases, "Server A")), "Wrong proxy world");
         check("creative".equals(ServerCachePath.worldId(null, aliases, "Server B")), "Proxy worlds collided");

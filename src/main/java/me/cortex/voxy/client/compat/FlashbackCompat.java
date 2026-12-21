@@ -18,6 +18,16 @@ public class FlashbackCompat {
         return getReplayStoragePath0();
     }
 
+    public static String getReplayWorldId() {
+        return FLASHBACK_INSTALLED ? getReplayWorldId0() : null;
+    }
+
+    private static String getReplayWorldId0() {
+        var server = Flashback.getReplayServer();
+        var meta = server == null ? null : server.getMetadata();
+        return meta == null ? null : ((IFlashbackMeta)meta).getVoxyWorldId();
+    }
+
     private static Path getReplayStoragePath0() {
         ReplayServer replayServer = Flashback.getReplayServer();
         if (replayServer != null) {
