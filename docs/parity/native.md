@@ -1,8 +1,32 @@
 # M1 Max verification and Apple OpenGL repair
 
-**Keep the build in testing.** The native run on December 21, 2026 established that c88e9a2a works for the three MoltenVK camera checks and crashes on Apple OpenGL in all three Iris states. The replacement is 93c5ba1e. Its OpenGL upload and rendering tests passed on software GL. A native test of the replacement is required to close x21.
+**Keep the build in testing.** On December 21, 2026, the M1 Max completed all three OpenGL sessions on 93c5ba1e. The previous build crashed in all three. Iris loaded Unbound but Voxy used fallback lighting. The updated 9e3b3bcc package corrects the expression that failed. Its Apple compiler result remains open.
 
-## Results from the Mac
+## Apple GL 4.1 retest on 93c5ba1e
+
+The [runner results](../../../verification-26.4/parity-implementation/mac-20261221-124917-enu45xl1/results.json), [image review](../../../verification-26.4/parity-implementation/native-review/gl-retest.md) and [per-frame measurements](../../../verification-26.4/parity-implementation/native-review/gl-retest.csv) cover three isolated sessions. Each game used the same M1 Max, reached 8, 2 and 8 chunks at the fixed ridge camera, submitted terrain, reported positive depth samples, captured three 1708×960 images and exited 0. Only the Voxy JAR changed in the corresponding OpenGL input manifests. These results support the x21 upload correction on this route. They do not establish long-term driver stability.
+
+| Iris state | Game | Voxy lighting | Harness |
+| --- | --- | --- | --- |
+| [Absent](../../../verification-26.4/parity-implementation/runtime/mac-20261221-124917-enu45xl1-opengl-bare/client.log) | Clean exit | Default | Passed |
+| [Shaders off](../../../verification-26.4/parity-implementation/runtime/mac-20261221-124917-enu45xl1-opengl-off/client.log) | Clean exit | Default | Passed |
+| [Unbound](../../../verification-26.4/parity-implementation/runtime/mac-20261221-124917-enu45xl1-opengl-unbound/client.log) | Clean exit | Terrain fallback, three times | Failed |
+
+## x23. Unbound pack lighting
+
+The Apple driver rejected an unsigned face ID combined with a signed mask on line 4165. An instrumented 93c5ba1e copy on software GL captured the expanded Unbound shaders. That exact line was the face orientation check. The translucent shader had the same expression at line 15548. The [source check](../../../verification-26.4/parity-implementation/native-review/face/expanded.log) confirmed that the candidate changed only two literal suffixes per fragment, producing `(parameters.face & 1u) == 0u`. Pack files remain unchanged. The test also covers the depth wrapper, custom argument names, mixed spacing, signed fields on another object and already unsigned masks.
+
+The [new test](../../../verification-26.4/parity-implementation/native-review/face/negative.log) failed against the previous renderer. It passed against the candidate, and the [Mesa 4.1 draw test](../../../verification-26.4/parity-implementation/native-review/face/lookup.log) exercised both passes three times. The [build](../../../verification-26.4/parity-implementation/native-review/face/build.log) and [rebuild](../../../verification-26.4/parity-implementation/native-review/face/rebuild.log) passed 24 programs and 12 compute variants with identical JAR bytes.
+
+The packaged 9e3b3bcc client recorded Voxy pack lighting and water in [Unbound](../../../verification-26.4/parity-implementation/runtime/face-unbound/client.log), [Reimagined](../../../verification-26.4/parity-implementation/runtime/face-reimagined/client.log) and [BSL](../../../verification-26.4/parity-implementation/runtime/face-bsl/client.log) on Mesa. All six active pack [images](../../../verification-26.4/parity-implementation/native-review/face/captures.csv) passed the terrain checks. The [Unbound image comparison](../../../verification-26.4/parity-implementation/native-review/face/unbound-delta.csv) against 93c5ba1e measured mean absolute RGB differences of 0.5163 at eight chunks and 0.3289 at two on a 0 to 255 scale. Mesa already accepted the old expression. Only a native rerun can confirm Apple accepts this shader.
+
+## x24. Short-distance shoreline
+
+The [bare](../../../verification-26.4/parity-implementation/runtime/mac-20261221-124917-enu45xl1-opengl-bare/screenshots/check-short.png) and [shaders-off](../../../verification-26.4/parity-implementation/runtime/mac-20261221-124917-enu45xl1-opengl-off/screenshots/check-short.png) two-chunk views show a narrow slit in the lower-right rocky coast. Each contains 104 sky-colored and 41 near-black pixels in the same 64 by 60 region. Both counts were zero at eight chunks. The window was selected after inspection. Earlier MoltenVK frames used a different revision. Isolate mesh arrival, coverage and depth before changing the renderer.
+
+The [9e3b3bcc software check](../../../verification-26.4/parity-implementation/native-review/face/shore.md) reproduced the slit with shaders off. It was absent after 16 requested frames at two chunks, visible after [32](../../../verification-26.4/parity-implementation/runtime/coast-face-off/screenshots/check-after32.png), absent after [64](../../../verification-26.4/parity-implementation/runtime/coast-face-off/screenshots/check-after64.png) and visible again upon [return to eight](../../../verification-26.4/parity-implementation/runtime/coast-face-off/screenshots/check-restored.png). All 36 marked pixels in the 32-frame image matched the same color class in the corresponding 2 by 2 regions of the Apple capture. The 64-frame view also shows detached green rectangles above the ridge. The automated launch and draw checks passed despite these visual failures.
+
+## Original Mac run on c88e9a2a
 
 The [build summary](../../../verification-26.4/parity-implementation/preflight-20261221-123209-ZtZiB7/summary.txt) records clean Gradle builds of [26.3 upstream](../../../verification-26.4/parity-implementation/preflight-20261221-123209-ZtZiB7/reference-26.3.log) and [26.4 fork](../../../verification-26.4/parity-implementation/preflight-20261221-123209-ZtZiB7/candidate-26.4.log). The standalone SDL test failed to load a portability library. The game itself loaded MoltenVK 1.4.2, identified the Apple M1 Max and reported positive terrain draws. The [runner](../../../verification-26.4/parity-implementation/mac-20261221-123209-46pgyt3a/results.json) marked preflight incomplete. [Independent log verification](../../../verification-26.4/parity-implementation/native-review/native-trials.csv) separates the probe from the six actual launches.
 
@@ -12,7 +36,7 @@ The [build summary](../../../verification-26.4/parity-implementation/preflight-2
 | Installed, shaders off | [Coverage upload crash](../../../verification-26.4/parity-implementation/runtime/mac-20261221-123209-46pgyt3a-opengl-off/client.log) | [3 captures, clean exit](../../../verification-26.4/parity-implementation/runtime/mac-20261221-123209-46pgyt3a-vulkan-off/client.log) | 36.16 | 2,879,832,064 |
 | Unbound r5.10.1 | [Model upload crash](../../../verification-26.4/parity-implementation/runtime/mac-20261221-123209-46pgyt3a-opengl-unbound/client.log) | [3 captures, clean exit](../../../verification-26.4/parity-implementation/runtime/mac-20261221-123209-46pgyt3a-vulkan-unbound/client.log) | 56.81 | 3,692,199,936 |
 
-Times and process peak memory refer to the MoltenVK runs and include startup. Each test used a separate clone of the same verification save. No Apple OpenGL screenshot survived. The three JVM reports were hs_err_pid55931.log, hs_err_pid56086.log and hs_err_pid56268.log in the respective test game directories.
+Times and process peak memory refer to the MoltenVK runs and include startup. Each test used a separate clone of the same verification save. No Apple OpenGL screenshot survived the c88e9a2a crashes. The three JVM reports were hs_err_pid55931.log, hs_err_pid56086.log and hs_err_pid56268.log in the respective test game directories.
 
 The [JAR comparison](../../../verification-26.4/parity-implementation/native-review/build-compare.txt) verified all 549 Java classes, 79 shaders, 15 nested libraries, mixin descriptors and other runtime resources at c88e9a2a. The Gradle JAR and tested offline JAR differ in ZIP details, license filename, manifest toolchain fields and JSON escaping. The parsed Fabric descriptors are identical. The native run used the offline package with SHA-256 beginning 1b042026. These results do not certify a later JAR.
 
@@ -34,9 +58,9 @@ The stationary [Unbound eight-chunk](../../../verification-26.4/parity-implement
 
 The [26.3 reference probe](../../../verification-26.4/parity-implementation/native-review/reference.md) shows why a successful build does not establish a runtime control. The upstream renderer emits GLSL 4.60. The available software device supports GLSL 4.50 and rejected two mandatory upstream shaders. Apple GL 4.1 also falls short. The upstream implementation explicitly rejects Vulkan. A genuine desktop GL 4.6 comparison with matching assets, native libraries and a disposable 26.3 fixture remains necessary.
 
-On the test Mac, run the focused check from the project root. It verifies the repaired JAR hash and uses isolated test worlds. A crash stops the sequence. The full --run option rebuilds both revisions and tests all six Mac combinations.
+On the test Mac, run the focused check from the project root. It verifies the 9e3b3bcc JAR and launches one OpenGL game with a disposable world. The runner rejects any pack fallback even if Iris reports Unbound active. Use `--retest` for all three GL modes or `--run` for both builds and all six Mac trials.
 
 ```bash
 cd verification-26.4/parity-implementation
-python3 mac-release.py --retest
+python3 mac-release.py --unbound
 ```

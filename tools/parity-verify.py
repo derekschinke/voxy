@@ -81,6 +81,7 @@ for run in sys.argv[2:]:
     assert expected == re.findall(r'\[ShaderCheck\] Verified (\w+) in ', log), run
     cpu = 'OpenGL 4.1 with CPU terrain meshing' in log
     if cpu:
+        assert not re.search(r'Voxy (?:could not load OpenGL 4\.1 pack lighting|cannot bind OpenGL 4\.1 pack targets|GL 4\.1 (?:compile|link) failure)', log), run
         assert re.search(r'OpenGL 4.1 submitted [1-9]\d* terrain faces', log), run
         assert re.search(r'OpenGL 4.1 terrain passed [1-9]\d* depth samples', log), run
     else:
@@ -105,7 +106,7 @@ for run in sys.argv[2:]:
     for name,f in pngs.items():
         data = f.read_bytes()
         assert data[:8]==b'\x89PNG\r\n\x1a\n' and data[-8:]==b'IEND\xaeB\x60\x82', f
-        if run.startswith(('package-', 'repair-')):
+        if run.startswith(('package-', 'repair-', 'face-', 'coast-face-')):
             entry = images[run,name]
             assert hashlib.sha256(data).hexdigest()==entry['sha256'], f
             assert struct.unpack('>II',data[16:24])==(int(entry['width']),int(entry['height'])), f

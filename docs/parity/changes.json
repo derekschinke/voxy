@@ -2,12 +2,12 @@
   "runtime": {
     "reference": "Upstream 1db539c0 built with Gradle on the Mac. A 26.3 client is now cached. Unmodified required GLSL 4.60 shaders fail on the available software GL 4.5 implementation. See native-review/reference.md. No 26.3 game captures.",
     "desktop-gl": "Mesa 23.3.1 llvmpipe GL 4.5 on an offscreen surface. See package-compute, package-compute-off, package-compute-iris and package-age. final-sw24 used 0c15b7cf. Native 4.6 and vendor drivers untested.",
-    "apple-gl41": "On the M1 Max c88e9a2a crashed in Apple GLEngine during both kinds of texture-buffer uploads. All three Iris states were affected. The 93c5ba1e replacement passed software GL 4.1 and software 26.4 client checks. See docs/parity/native.md.",
+    "apple-gl41": "On the M1 Max all three c88e9a2a GL trials crashed. All three 93c5ba1e trials drew terrain and shut down cleanly. Unbound fell back to terrain lighting. Confirm the 9e3b3bcc shader correction on Apple.",
     "native-vulkan": "runtime/final-swift/client.log rejects the software device at Minecraft requirements. Vulkan commands and readbacks only in vulkan-attachment-validation.log.",
     "moltenvk": "M1 Max, MoltenVK 1.4.2, c88e9a2a. Three native 8 to 2 to 8 chunk sessions with nine images. See native-review/vulkan.csv. No parity inference for other revisions, hardware or scenes.",
     "archive": "Historical 26.4 images remeasured in runtime/archive-recheck.log. Never transferred to this build as fresh results.",
     "cases": "Each assessment supplies the shared intent, baseline, remediation, history and acceptance test. A case inherits that evidence plus the named renderer and Iris mode. A mode-independent algorithm test has no game-frame implication. See each history scope. Unavailable switch, driver and host combinations remain unverified.",
-    "packaged": "93c5ba1e. See native-review/repair-build.log and native-review/repair-rebuild.log. Only repair-* software runs use this version. package-* and mac-20261221-123209-46pgyt3a-* ran c88e9a2a. Earlier snapshots are documented in the runtime archive.",
+    "packaged": "9e3b3bcc. The face-* and coast-face-off runs used this version. See native-review/face/build.log and rebuild.log. The repair-* and mac-20261221-124917-enu45xl1-* runs used 93c5ba1e. The package-* and mac-20261221-123209-46pgyt3a-* runs used c88e9a2a.",
     "control": "rc-control ran the original 26.4 distribution dfcd3742. Matched 24-frame test in runtime/package-compare.csv. Compare identical game, config, camera and test driver inputs, with the mod JAR replaced.",
     "softwareProfiles": {
       "cpu-absent": [
@@ -22,6 +22,7 @@
         "package-coast"
       ],
       "cpu-off": [
+        "coast-face-off",
         "repair-off",
         "package-off",
         "baseline-off2",
@@ -29,6 +30,9 @@
         "repair-coast"
       ],
       "cpu-active": [
+        "face-unbound",
+        "face-reimagined",
+        "face-bsl",
         "repair-unbound",
         "package-iris",
         "final-mods",
@@ -53,12 +57,15 @@
       ]
     },
     "softwareScope": "Entries are relative to runtime/. They identify available sessions, not a pass for every feature. inputs.sha256 ties each to a JAR. Scope is the inspection or test named in review and history.",
-    "packageMeasurements": "Current GL 4.1 repair results are in docs/parity/native.md and native-review/repair-captures.csv. Previous c88e9a2a measurements are in runtime/package-summary.csv, runtime/package-captures.csv and docs/parity/comparison.md.",
+    "packageMeasurements": "See docs/parity/native.md and native-review/face/captures.csv. Previous 93c5ba1e and c88e9a2a results are in native-review/repair-captures.csv, runtime/package-summary.csv and docs/parity/comparison.md.",
     "macTests": {
       "build": "preflight-20261221-123209-ZtZiB7/summary.txt",
       "run": "mac-20261221-123209-46pgyt3a/results.json",
       "analysis": "docs/parity/native.md",
-      "priorRevision": "c88e9a2a357246f7f417a9698fd88cf9500ad6e8"
+      "priorRevision": "c88e9a2a357246f7f417a9698fd88cf9500ad6e8",
+      "glRetest": "mac-20261221-124917-enu45xl1/results.json",
+      "glRetestRevision": "93c5ba1ec9dd1dd8d80e883c0ab1b912317cc543",
+      "glMeasurements": "native-review/gl-retest.csv"
     }
   },
   "external": [
@@ -104,7 +111,9 @@
     "ir26",
     "x08",
     "x19",
-    "x21"
+    "x21",
+    "x23",
+    "x24"
   ],
   "vulkanOnly": [
     "co13",
@@ -369,6 +378,32 @@
         "src/main/java/me/cortex/voxy/client/core/vk/render/VkIrisTerrain.java",
         "src/main/resources/assets/voxy/shaders/lod/hierarchical/traversal_dev.comp"
       ]
+    },
+    {
+      "id": "x23",
+      "category": "ir",
+      "feature": "Apple GL rejects signed masks on unsigned pack face IDs",
+      "upstream": "Preserve the unsigned face ID and normal orientation when evaluating pack fragments.",
+      "baseline": "The old GL 4.1 adapter used signed face IDs. The parity interface uses uint.",
+      "discrepancy": "With Iris active, Unbound on Apple GL failed its opaque fragment compilation on line 4165. Voxy used terrain lighting for all three initializations.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/Gl41PackShader.java",
+        "src/main/java/me/cortex/voxy/client/core/Gl41PackLighting.java",
+        "src/dhTest/java/me/cortex/voxy/client/core/Gl41TerrainTest.java"
+      ]
+    },
+    {
+      "id": "x24",
+      "category": "re",
+      "feature": "Short-distance gap in the right rocky coast",
+      "upstream": "Verify a continuous boundary between loaded and distant terrain. No matched 26.3 reference is available.",
+      "baseline": "A stationary M1 Max capture at two chunks shows a narrow dark and sky-colored line with Iris absent and with shaders disabled.",
+      "discrepancy": "In the same 64 by 60 region both two-chunk views have 104 sky-color pixels and 41 near-black pixels. Both counts return to zero at eight chunks.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/Gl41Coverage.java",
+        "src/main/java/me/cortex/voxy/client/core/Gl41TerrainMesh.java",
+        "src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java"
+      ]
     }
   ],
   "limits": {
@@ -413,8 +448,10 @@
     "da33": "No conditional router exists in either revision. The test covers explicit rejection of an unavailable configuration. No routing behavior was validated.",
     "x07": "The sampled grid improved in the compute GL path. Check other weather and camera angles. CPU GL uses different shaders. Vulkan water and depth require live captures.",
     "x20": "After an Unbound reload the right forest still showed coarse blocks at 24 frames. Trace arrival by visible node level on real devices before tuning request priority. Record worst-case latency under pressure and compare missed near sections.",
-    "x21": "Verify first-frame stability, table growth, coverage updates and 8 to 2 to 8 camera captures on Apple OpenGL for all Iris states. GL 4.1 software testing cannot confirm Apple driver behavior.",
-    "x22": "One M1 Max, one pack, one camera. Separate shading and mesh transitions using loaded coverage, mip, material and depth overlays and a repeat after settling."
+    "x21": "No upload crash in three 93c5ba1e Apple runs. This covers one device and one route. Extended stress and other drivers remain untested.",
+    "x22": "One M1 Max, one pack, one camera. Separate shading and mesh transitions using loaded coverage, mip, material and depth overlays and a repeat after settling.",
+    "x23": "Mesa accepts the original mixed-sign expression. Confirm this correction on Apple before accepting Unbound. Other packs require independent native trials.",
+    "x24": "The pixel window is retrospective. Timing, section coverage and geometry are possible contributors. No cause has been established."
   },
   "actions": {
     "in15": "Use a known world discriminator. Check reconnects to a proxy with two worlds and a reset.",
@@ -422,8 +459,10 @@
     "ir18": "Classify read-only blocks eligible for texture buffer conversion and exercise writable blocks on an SSBO-capable renderer.",
     "re24": "Compare the cost and false occlusion rate of conservative CPU depth tiles against frustum-only selection.",
     "x20": "Trace the rebuild and request queue, then evaluate screen-area prioritization within the existing bounded queue. Validate motion, CPU time and geometry pressure before raising limits.",
-    "x21": "Run mac-release.py --retest with the 93c5ba1e package. Require the Apple GL renderer, visible samples, real terrain, the expected pack, correct camera and a clean exit.",
-    "x22": "Compare the same Unbound pose with synchronized time, geometry residency, per-LOD IDs, shadows and anti-aliasing. Inspect a motion sequence before changing the shader."
+    "x21": "Repeat the distance cycle after model growth and resource reloads. Track driver failures and teardown separately from pack compatibility.",
+    "x22": "Compare the same Unbound pose with synchronized time, geometry residency, per-LOD IDs, shadows and anti-aliasing. Inspect a motion sequence before changing the shader.",
+    "x23": "Run python3 mac-release.py --unbound on the M1 Max. Check for Voxy pack lighting, water, depth samples, 8 to 2 to 8 images and clean exit.",
+    "x24": "Repeat at fixed frame intervals, inspect depth and section masks and verify the same shoreline under slight camera motion."
   },
   "updates": [
     {
@@ -1270,6 +1309,71 @@
       "current": "Nine native captures retained terrain. Unbound changed canopy shading and edge detail at the near boundary.",
       "test": "Compare 8, 2 and restored 8 at a fixed pose, including the near-canopy region and draw counts.",
       "evidence": "native-review/vulkan.csv"
+    },
+    {
+      "ids": "x21",
+      "commit": "93c5ba1e",
+      "backends": [
+        "apple-gl41"
+      ],
+      "status": "Verified improvement",
+      "current": "Three M1 Max Apple GL runs with identical inputs apart from the JAR completed the 8 to 2 to 8 cycle with depth samples and clean exits. All three older runs crashed. See x23 for the separate pack failure.",
+      "test": "Compare original crash stacks against the retest process exits, upload path, draw markers and nine captures.",
+      "evidence": "native-review/gl-retest.md"
+    },
+    {
+      "ids": "re26",
+      "commit": "93c5ba1e",
+      "backends": [
+        "apple-gl41"
+      ],
+      "status": "Implemented, verification pending",
+      "current": "Apple loaded the 2D tables in all three modes. The two-chunk coastal gap still requires a coverage check.",
+      "test": "Compare the boundary before, during and after a distance change on the M1 Max.",
+      "evidence": "native-review/gl-retest.csv"
+    },
+    {
+      "ids": "x23 ir10",
+      "commit": "9e3b3bcc",
+      "backends": [
+        "apple-gl41"
+      ],
+      "iris": [
+        "active"
+      ],
+      "status": "Implemented, verification pending",
+      "current": "Use unsigned constants for the face parity test in opaque and translucent GL 4.1 pack fragments. Unbound, Reimagined and BSL used pack lighting on Mesa. Apple confirmation is pending.",
+      "test": "Check both expanded shaders and both draw passes. Require Voxy pack lighting even when Iris reports an active pack.",
+      "evidence": "docs/parity/native.md"
+    },
+    {
+      "ids": "x24",
+      "commit": "93c5ba1e",
+      "backends": [
+        "apple-gl41"
+      ],
+      "iris": [
+        "absent",
+        "off"
+      ],
+      "status": "Investigating",
+      "current": "A narrow sky-colored and dark line appears at two chunks with Iris absent or disabled on Apple GL. It disappears at eight.",
+      "test": "Compare the lower-right coast at the same pose across both distances and restoration.",
+      "evidence": "native-review/gl-retest.md"
+    },
+    {
+      "ids": "x24",
+      "commit": "9e3b3bcc",
+      "backends": [
+        "apple-gl41"
+      ],
+      "iris": [
+        "off"
+      ],
+      "status": "Investigating",
+      "current": "The same diagonal gap appeared on software GL after 32 requested frames. It cleared by 64 and appeared again on the return to eight chunks. Detached green rectangles also appeared over the ridge.",
+      "test": "Hold the pose and compare the shoreline and skyline after 16, 32 and 64 frames, then return to eight chunks.",
+      "evidence": "native-review/face/shore.md"
     }
   ],
   "reviews": [
@@ -1508,7 +1612,7 @@
       "next": "Complete the remaining scope described in iris.md for this ID, with the same camera, dimension and pack on matched native devices."
     }
   ],
-  "candidate": "93c5ba1ec9dd1dd8d80e883c0ab1b912317cc543",
+  "candidate": "9e3b3bcc0a6b9e568dd8ad53a90b145ec1f95fdb",
   "caseOverrides": {
     "co33": {
       "desktop-gl": "Investigating"
@@ -1559,6 +1663,6 @@
       "moltenvk": "Investigating"
     }
   },
-  "packageLog": "native-review/repair-build.log",
-  "captureLog": "native-review/repair-captures.csv"
+  "packageLog": "native-review/face/build.log",
+  "captureLog": "native-review/face/captures.csv"
 }
