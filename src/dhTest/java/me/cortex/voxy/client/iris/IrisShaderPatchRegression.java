@@ -93,9 +93,23 @@ public final class IrisShaderPatchRegression {
         check(patch.fitsViewport(4096, 2048, 2048) && !patch.fitsViewport(4096, 4096, 2048), "device size limits");
         check(parse(",blending:'ONE ZERO SRC1_ALPHA ONE'").getBlendState(1).usesSecondarySource(), "dual source");
         check(!patch.getBlendState(0).usesSecondarySource(), "single source");
+        testDesktopSamplerTargets();
         testUniforms();
         testDepth();
         System.out.println("Iris shader patch parsing, external sources, 19 blend factors and invalid pack checks passed");
+    }
+
+    private static void testDesktopSamplerTargets() {
+        // The desktop renderer shares a 2D texture binding cache with Iris.
+        // Other targets can coexist on the same unit and must use their own binding.
+        for (String type : List.of("sampler2D", "sampler2DShadow", "isampler2D", "usampler2D")) {
+            check(IrisVoxyRenderPipelineData.usesTrackedTexture2D(type), "untracked 2D sampler " + type);
+        }
+        for (String type : List.of("sampler1D", "sampler3D", "samplerCube", "sampler2DMS",
+                "sampler2DRect", "samplerCubeShadow", "isampler2DArray", "sampler2DArrayShadow",
+                "usamplerBuffer", "usampler2DMSArray")) {
+            check(!IrisVoxyRenderPipelineData.usesTrackedTexture2D(type), "wrong 2D target for " + type);
+        }
     }
 
     private static void testUniforms() {

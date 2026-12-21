@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectFunction;
 import kroppeb.stareval.function.FunctionReturn;
 import kroppeb.stareval.function.Type;
 import me.cortex.voxy.client.core.IrisVoxyRenderPipeline;
+import me.cortex.voxy.client.core.gl.GlState;
 import me.cortex.voxy.client.core.rendering.util.LightMapHelper;
 import me.cortex.voxy.client.mixin.iris.IrisRenderingPipelineAccessor;
 import me.cortex.voxy.common.Logger;
@@ -41,6 +42,9 @@ import java.util.stream.Collectors;
 
 import static org.lwjgl.opengl.ARBDirectStateAccess.glBindTextureUnit;
 import static org.lwjgl.opengl.ARBUniformBufferObject.glBindBufferBase;
+import static org.lwjgl.opengl.GL11C.glGetInteger;
+import static org.lwjgl.opengl.GL13C.GL_ACTIVE_TEXTURE;
+import static org.lwjgl.opengl.GL13C.GL_TEXTURE0;
 import static org.lwjgl.opengl.GL33C.glBindSampler;
 import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BUFFER;
 
@@ -381,6 +385,14 @@ public class IrisVoxyRenderPipelineData {
     }
 
     private record TextureWSampler(String name, IntSupplier texture, IntSupplier sampler) { }
+
+    static boolean usesTrackedTexture2D(String type) {
+        return switch (type) {
+            case "sampler2D", "sampler2DShadow", "isampler2D", "usampler2D" -> true;
+            default -> false;
+        };
+    }
+
     public record ImageSet(String layout, IntConsumer bindingFunction) {
 
     }
@@ -462,27 +474,40 @@ public class IrisVoxyRenderPipelineData {
 
         StringBuilder builder = new StringBuilder();
         TextureWSampler[] samplers = new TextureWSampler[samplerSet.size()];
+        boolean[] tracked = new boolean[samplers.length];
         int i = 0;
         for (var entry : samplerSet.values()) {
             samplers[i]=entry;
 
             String samplerType = samplerDataSet.get(entry.name);
+            tracked[i] = usesTrackedTexture2D(samplerType);
             builder.append("layout(binding=(BASE_SAMPLER_BINDING_INDEX+").append(i).append(")) uniform ").append(samplerType).append(" ").append(entry.name).append(";\n");
             i++;
         }
 
 
-        IntConsumer bindingFunction = base->{
-            for (int j = 0; j < samplers.length; j++) {
-                int unit = j+base;
-                var ts = samplers[j];
-                glBindTextureUnit(unit, ts.texture.getAsInt());
-                int sampler = ts.sampler.getAsInt();
-                if (sampler != -1) {
-                    glBindSampler(unit, sampler);
-                } else {
-                    glBindSampler(unit, 0);
+        IntConsumer bindingFunction = base -> {
+            // Iris uses the game's 2D binding cache, including on units above the
+            // vanilla range. A raw DSA bind can leave a later pass sampling our
+            // noise or shadow texture when Iris thinks its depth is still bound.
+            var state = GlState.get();
+            int previous = glGetInteger(GL_ACTIVE_TEXTURE);
+            try {
+                for (int j = 0; j < samplers.length; j++) {
+                    int unit = j + base;
+                    var ts = samplers[j];
+                    int texture = ts.texture.getAsInt();
+                    // Binding zero through DSA clears every target, including 2D.
+                    if (tracked[j] || texture == 0) {
+                        state._activeTexture(GL_TEXTURE0 + unit);
+                        state._bindTexture(texture);
+                    }
+                    if (!tracked[j]) glBindTextureUnit(unit, texture);
+                    int sampler = ts.sampler.getAsInt();
+                    glBindSampler(unit, sampler == -1 ? 0 : sampler);
                 }
+            } finally {
+                state._activeTexture(previous);
             }
         };
         return new ImageSet(builder.toString(), bindingFunction);
