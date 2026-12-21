@@ -21,6 +21,8 @@ import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -166,59 +168,50 @@ public class VoxyCommands {
             return 1;
         }
 
-        var file = new File(".bobby").toPath().resolve(ctx.getArgument("world_name", String.class)).toFile();
+        var file = importDirectory(".bobby").resolve(ctx.getArgument("world_name", String.class)).toFile();
         return fileBasedImporter(file)?0:1;
     }
 
     private static CompletableFuture<Suggestions> importWorldSuggester(CommandContext<FabricClientCommandSource> ctx, SuggestionsBuilder sb) {
-        return fileDirectorySuggester(Minecraft.getInstance().gameDirectory.toPath().resolve("saves"), sb);
+        return fileDirectorySuggester(importDirectory("saves"), sb);
     }
     private static CompletableFuture<Suggestions> importBobbySuggester(CommandContext<FabricClientCommandSource> ctx, SuggestionsBuilder sb) {
-        return fileDirectorySuggester(Minecraft.getInstance().gameDirectory.toPath().resolve(".bobby"), sb);
+        return fileDirectorySuggester(importDirectory(".bobby"), sb);
     }
 
-    private static CompletableFuture<Suggestions> fileDirectorySuggester(Path dir, SuggestionsBuilder sb) {
-        var str = sb.getRemaining().replace("\\\\", "\\").replace("\\", "/");
-        if (str.startsWith("\"")) {
-            str = str.substring(1);
-        }
-        if (str.endsWith("\"")) {
-            str = str.substring(0,str.length()-1);
-        }
-        var remaining = str;
-        if (str.contains("/")) {
-            int idx = str.lastIndexOf('/');
-            remaining = str.substring(idx+1);
-            try {
-                dir = dir.resolve(str.substring(0, idx));
-            } catch (Exception e) {
-                return Suggestions.empty();
-            }
-            str = str.substring(0, idx+1);
-        } else {
-            str = "";
-        }
+    private static Path importDirectory(String name) {
+        return Minecraft.getInstance().gameDirectory.toPath().resolve(name);
+    }
 
+    static CompletableFuture<Suggestions> fileDirectorySuggester(Path root, SuggestionsBuilder sb) {
+        String input = sb.getRemaining();
+        if (!input.isEmpty() && (input.charAt(0) == '"' || input.charAt(0) == '\'')) {
+            String quote = input.substring(0, 1);
+            input = input.substring(1);
+            if (input.endsWith(quote)) input = input.substring(0, input.length() - 1);
+            input = input.replace("\\" + quote, quote);
+        }
+        input = input.replace("\\\\", "/").replace('\\', '/');
+        int split = input.lastIndexOf('/') + 1;
+        String prefix = input.substring(0, split);
+        String remaining = input.substring(split).toLowerCase(Locale.ROOT);
         try {
-            var worlds = Files.list(dir).toList();
-            for (var world : worlds) {
-                if (!world.toFile().isDirectory()) {
-                    continue;
-                }
-                var wn = world.getFileName().toString();
-                if (wn.equals(remaining)) {
-                    continue;
-                }
-                if (matchesSubStr(remaining, wn) || matchesSubStr(remaining, '"'+wn)) {
-                    wn = str+wn + "/";
-                    sb.suggest(StringArgumentType.escapeIfRequired(wn));
-                }
+            Path dir = root.resolve(prefix).normalize();
+            if (!dir.startsWith(root.normalize()) || !Files.isDirectory(dir)) return Suggestions.empty();
+            try (var entries = Files.list(dir)) {
+                entries.filter(Files::isDirectory).forEach(path -> {
+                    String name = path.getFileName().toString();
+                    if (matchesSubStr(remaining, name)) {
+                        sb.suggest(StringArgumentType.escapeIfRequired(prefix + name + "/"));
+                    }
+                });
             }
-        } catch (IOException e) {}
-
+        } catch (InvalidPathException | IOException | UncheckedIOException e) {
+            me.cortex.voxy.common.Logger.debug(() -> "Cannot complete Voxy import directory: " + e);
+            return Suggestions.empty();
+        }
         return sb.buildFuture();
     }
-
 
     private static int importCurrentWorldIn(CommandContext<FabricClientCommandSource> ctx) {
         if (VoxyCommon.getInstance() == null) {
@@ -246,32 +239,15 @@ public class VoxyCommands {
         }
 
         var name = ctx.getArgument("world_name", String.class);
-        var file = new File("saves").toPath().resolve(name);
-        name = name.toLowerCase(Locale.ROOT);
-        if (name.endsWith("/")) {
-            name = name.substring(0, name.length()-1);
-        }
+        var file = importDirectory("saves").resolve(name);
         if (file.resolve("level.dat").toFile().exists()) {
             var dimFile = DimensionType.getStorageFolder(Minecraft.getInstance().level.dimension(), file)
                     .resolve("region")
                     .toFile();
             if (!dimFile.isDirectory()) return 1;
             return fileBasedImporter(dimFile)?0:1;
-            //We are in a world directory, so import the current dimension we are in
-            /*
-            for (var dim : new String[]{"overworld", "the_nether", "the_end"}) {//This is so annoying that you cant loop through all the dimensions
-                var id = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace(dim));
-                var dimPath = DimensionType.getStorageFolder(id, file);
-                dimPath = dimPath.resolve("region");
-                var dimFile = dimPath.toFile();
-                if (dimFile.isDirectory()) {//exists and is a directory
-                    if (!fileBasedImporter(dimFile)) {
-                        Logger.error("Failed to import dimension: " + id);
-                    }
-                }
-            }*/
         } else {
-            if (!(name.endsWith("region"))) {
+            if (file.getFileName() == null || !"region".equalsIgnoreCase(file.getFileName().toString())) {
                 file = file.resolve("region");
             }
             return fileBasedImporter(file.toFile()) ? 0 : 1;
@@ -283,7 +259,9 @@ public class VoxyCommands {
         var innerDir = "region/";
         try {
             innerDir = ctx.getArgument("innerPath", String.class);
-        } catch (Exception e) {}
+        } catch (IllegalArgumentException missingOptionalArgument) {
+            // Brigadier omits innerPath when importing the default region directory.
+        }
 
         var instance = (VoxyClientInstance)VoxyCommon.getInstance();
         if (instance == null) {
@@ -316,8 +294,9 @@ public class VoxyCommands {
         return 1;
     }
 
-    //26.4 removed SharedSuggestionProvider; the same prefix match lives here.
+    // Minecraft also completes from the start of each underscore-separated word.
     private static boolean matchesSubStr(String remaining, String suggestion) {
-        return suggestion.toLowerCase(java.util.Locale.ROOT).startsWith(remaining.toLowerCase(java.util.Locale.ROOT));
+        String lower = suggestion.toLowerCase(Locale.ROOT);
+        return lower.startsWith(remaining) || lower.contains("_" + remaining);
     }
 }
