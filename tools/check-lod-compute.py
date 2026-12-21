@@ -27,7 +27,7 @@ def validate(target, path, **defines):
 
 
 for backend in ("gl", "vk"):
-    validate(backend, "gl46/prep.comp", CUBE_FIRST_INDEX=65535 * 6 * (2 if backend == "vk" else 4))
+    validate(backend, "gl46/prep.comp", CUBE_FIRST_INDEX=399360 * 6 * (2 if backend == "vk" else 4))
     validate(backend, "gl46/buildtranslucents.comp", TRANSLUCENT_DISTANCE_BUFFER_BINDING=5,
              TRANSLUCENT_OFFSET=400000, TRANSLUCENT_WRITE_BASE=1024)
     for stats in (False, True):

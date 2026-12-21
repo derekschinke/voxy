@@ -69,7 +69,7 @@ void main() {
 #ifdef VOXY_WATER_FORCE_VISIBLE
     //Test only: a section that carries translucent quads counts as visible, whatever the
     //visibility buffer says. If magenta then appears at the centre, this was the cause.
-    if ((meta.b.x&0xFFFFu) != 0) {
+    if ((translucentQuads(meta)) != 0) {
         shouldRender = true;
     }
 #endif
@@ -99,14 +99,14 @@ void main() {
         msk |= uint(((counts.w      &0xFFFFu)!=0) && (relative.x>-1))<<4;
         msk |= uint((((counts.w>>16)&0xFFFFu)!=0) && (relative.x<1 ))<<5;
 
-        msk |= uint(((counts.x>>16)&0xFFFFu)!=0)<<6;
+        msk |= uint((doubleSidedQuads(meta))!=0)<<6;
 
 
         //Water sheet pass: the translucent range of this section also goes out as a plain
         //opaque command, so the sea is drawn without the distance bucket list. It keeps
         //its own slot at the end of this section's commands.
 #ifdef VOXY_WATER_IN_OPAQUE
-        uint waterCmd = (counts.x&0xFFFFu)!=0 ? 1u : 0u;
+        uint waterCmd = (translucentQuads(meta))!=0 ? 1u : 0u;
 #else
         uint waterCmd = 0u;
 #endif
@@ -131,7 +131,7 @@ void main() {
 
         uint count = 0;
         //Translucency
-        count = counts.x&0xFFFFu;
+        count = translucentQuads(meta);
         if (count != 0) {
             uint tp = atomicAdd(translucentDrawCount, 1)+TRANSLUCENT_WRITE_BASE;
             if (tp < translucentCommandData.length()) {
@@ -153,7 +153,7 @@ void main() {
         ptr += count;
 
         //Double sided quads
-        count = (counts.x>>16)&0xFFFFu;
+        count = doubleSidedQuads(meta);
         if (count != 0) {
             writeCmd(cmdPtr++, drawId, ptr, count, false);
             if (renderTemporally) {

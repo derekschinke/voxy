@@ -59,7 +59,7 @@ void main() {
     //base = 0), so the metadata is out of the picture. Magenta means meta.b was read wrong.
     writeCmd(drawPtr, drawId, 0u, 1u);
 #else
-    uint count = meta.b.x&0xFFFFu;
+    uint count = translucentQuads(meta);
     writeCmd(drawPtr, drawId, extractQuadStart(meta), count);
 #endif
 }

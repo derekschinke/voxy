@@ -189,16 +189,7 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
         }
 
         public void writeMetadataSplitParts(long ptrA, long ptrB) {//First 16 bytes are put into ptrA the remaining 16 bytes are put into ptrB
-            //Split the long into 2 ints to solve endian issues
-            MemoryUtil.memPutInt(ptrA, (int) (this.position>>32)); ptrA += 4;
-            MemoryUtil.memPutInt(ptrA, (int) this.position); ptrA += 4;
-            MemoryUtil.memPutInt(ptrA, (int) this.aabb); ptrA += 4;
-            MemoryUtil.memPutInt(ptrA, this.geometryPtr + this.offsets[0]); ptrA += 4;
-
-            MemoryUtil.memPutInt(ptrB, (this.offsets[1]-this.offsets[0])|((this.offsets[2]-this.offsets[1])<<16)); ptrB += 4;
-            MemoryUtil.memPutInt(ptrB, (this.offsets[3]-this.offsets[2])|((this.offsets[4]-this.offsets[3])<<16)); ptrB += 4;
-            MemoryUtil.memPutInt(ptrB, (this.offsets[5]-this.offsets[4])|((this.offsets[6]-this.offsets[5])<<16)); ptrB += 4;
-            MemoryUtil.memPutInt(ptrB, (this.offsets[7]-this.offsets[6])|((this.itemCount -this.offsets[7])<<16)); ptrB += 4;
+            SectionMetadata.write(ptrA, ptrB, position, aabb, geometryPtr, offsets, itemCount);
         }
     }
 }

@@ -10,7 +10,6 @@ import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.core.util.ScanMesher2D;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.MemoryBuffer;
-import me.cortex.voxy.common.util.UnsafeUtil;
 import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.world.WorldSection;
 import me.cortex.voxy.common.world.other.Mapper;
@@ -64,9 +63,10 @@ public class RenderDataFactory {
 
     //TODO: emit directly to memory buffer instead of long arrays
 
-    //Each axis gets a max quad count of 2^16 (65536 quads) since that is the max the basic geometry manager can handle
-    private final MemoryBuffer quadBuffer = new MemoryBuffer(8*(8*(1<<16)));//6 faces + dual direction + translucents
-    private final long quadBufferPtr = this.quadBuffer.address;
+    // A group can contain all six directions. Grow each worker's scratch on demand.
+    // Heap bounds checks also prevent a malformed mesh from overwriting a neighbouring group.
+    private final long[][] quadBuffers = new long[8][512];
+
     private static final boolean DEBUG_QUAD_CORNERS = Boolean.getBoolean("voxy.debugQuadCorners");
     private static final java.util.concurrent.atomic.AtomicInteger[] DEBUG_CORNER_SLOTS = {
             new java.util.concurrent.atomic.AtomicInteger(), new java.util.concurrent.atomic.AtomicInteger()};
@@ -255,9 +255,7 @@ public class RenderDataFactory {
 
 
             int bufferIdx = type+(type==2?face:0);//Translucent, double side, directional
-            // The final per-draw limit is applied after meshing. Never let an oversized
-            // group write through the next group's native scratch space before that check.
-            if (quadCounters[bufferIdx] >= SharedIndexBuffer.MAX_QUADS_PER_DRAW) {
+            if (quadCounters[bufferIdx] >= BuiltSection.bucketLimit(bufferIdx)) {
                 quadCounters[bufferIdx]++;
                 return;
             }
@@ -271,8 +269,13 @@ public class RenderDataFactory {
                 // The final distance depends on the sizes of preceding buckets.
                 quad = (quad & 0xFFFFFFFF00000000L) | record;
             }
-            long bufferOffset = (RenderDataFactory.this.quadCounters[bufferIdx]++)*8L + bufferIdx*8L*(1<<16);
-            MemoryUtil.memPutLong(RenderDataFactory.this.quadBufferPtr + bufferOffset, quad);
+            int index = quadCounters[bufferIdx]++;
+            long[] group = quadBuffers[bufferIdx];
+            if (index == group.length) {
+                int size = Math.min(BuiltSection.bucketLimit(bufferIdx), group.length * 2);
+                quadBuffers[bufferIdx] = group = Arrays.copyOf(group, size);
+            }
+            group[index] = quad;
 
 
             //Same local box, kept apart for water and for ground, so the two can be compared
@@ -2537,6 +2540,12 @@ public class RenderDataFactory {
         this.oMinX = this.oMinY = this.oMinZ = Integer.MAX_VALUE;
         this.oMaxX = this.oMaxY = this.oMaxZ = Integer.MIN_VALUE;
 
+        for (int i = 0; i < this.quadBuffers.length; i++) {
+            // Release exceptional peaks once the worker has returned to ordinary sections.
+            if (this.quadBuffers[i].length > 65_536 && this.quadCounters[i] < 16_384) {
+                this.quadBuffers[i] = new long[16_384];
+            }
+        }
         Arrays.fill(this.quadCounters,0);
         if (this.quadsPerModel != null) {
             this.quadsPerModel.clear();
@@ -2581,7 +2590,7 @@ public class RenderDataFactory {
         // Prefer a complete outer shell over dropping unrelated visible faces.
         if (keepLeafLayers) {
             for (int bucket = 1; bucket < this.quadCounters.length; bucket++) {
-                if (this.quadCounters[bucket] > SharedIndexBuffer.MAX_QUADS_PER_DRAW) {
+                if (this.quadCounters[bucket] > BuiltSection.bucketLimit(bucket)) {
                     return generateMesh(section, false);
                 }
             }
@@ -2659,10 +2668,6 @@ public class RenderDataFactory {
             return BuiltSection.emptyWithChildren(section.key, section.getNonEmptyChildren());
         }
 
-        if (this.quadCount >= 1<<16) {
-            Logger.warn("Large quad count for section " + WorldEngine.pprintPos(section.key) + " is " + this.quadCount);
-        }
-
         if (this.minX<0 || this.minY<0 || this.minZ<0 || 32<this.maxX || 32<this.maxY || 32<this.maxZ) {
             throw new IllegalStateException();
         }
@@ -2692,11 +2697,11 @@ public class RenderDataFactory {
             offsets[buffer] = coff;
             int size = this.quadCounters[buffer];
             if (buffer == 0) {
-                this.copyTranslucentQuadsFarToNear(this.quadBufferPtr, ptr + coff*8L, translucentCount, inwardCopyCount != 0);
+                this.copyTranslucentQuadsFarToNear(this.quadBuffers[0], ptr + coff*8L, translucentCount, inwardCopyCount != 0);
             } else {
-                long source = this.quadBufferPtr + (buffer*(8*(1<<16)));
+                long[] source = this.quadBuffers[buffer];
                 if (skySize == 0) {
-                    UnsafeUtil.memcpy(source, ptr + coff*8L, size*8L);
+                    if (size > 0) MemoryUtil.memLongBuffer(ptr + coff*8L, size).put(source, 0, size);
                 } else {
                     this.copyOpaqueQuads(source, ptr, coff, size);
                 }
@@ -2729,9 +2734,9 @@ public class RenderDataFactory {
                 this.fluidQuadsThisSection > 0);
     }
 
-    private void copyOpaqueQuads(long source, long destination, int first, int size) {
+    private void copyOpaqueQuads(long[] source, long destination, int first, int size) {
         for (int i = 0; i < size; i++) {
-            long quad = MemoryUtil.memGetLong(source + i * 8L);
+            long quad = source[i];
             if ((quad & SKY_RECORD_MASK) == SKY_RECORD_MASK) {
                 int record = (int) quad;
                 if (record < 0 || record >= this.cornerSkyRecords.size()) {
@@ -2746,27 +2751,22 @@ public class RenderDataFactory {
 
     private static final java.util.concurrent.atomic.AtomicBoolean LOGGED_QUADS_PAST_DRAW_LIMIT = new java.util.concurrent.atomic.AtomicBoolean();
 
-    //Leaves out the quads of each bucket past SharedIndexBuffer.MAX_QUADS_PER_DRAW and returns how many quads are kept.
-    // The shared index buffer holds the index pattern of that many quads (SharedIndexBuffer, and the copy VkTerrainRenderer
-    // uploads). cmdgen.comp and buildtranslucents.comp draw each bucket of a section in one draw and do not clamp the count,
-    // so the quads of a larger bucket past that point would read indices that the pattern does not cover.
-    // The faces generateOpaqueFacesBehindHoles adds are meshed last, so they sit at the end of their buckets and are left
-    // out first
+    // Defensive limit for invalid counts. Valid 32-cubed meshes fit their assigned groups.
     private int limitBucketsToOneDraw(long sectionKey) {
         int keptQuadCount = 0;
         for (int buffer = 0; buffer < 8; buffer++) {
-            if (this.quadCounters[buffer] > SharedIndexBuffer.MAX_QUADS_PER_DRAW) {
+            if (this.quadCounters[buffer] > BuiltSection.bucketLimit(buffer)) {
                 if (VERIFY_MESHING) {
                     throw new IllegalStateException("Section " + WorldEngine.pprintPos(sectionKey) + " has "
                             + this.quadCounters[buffer] + " quads in bucket " + buffer
-                            + ", exceeding the draw limit of " + SharedIndexBuffer.MAX_QUADS_PER_DRAW);
+                            + ", exceeding the draw limit of " + BuiltSection.bucketLimit(buffer));
                 }
                 if (LOGGED_QUADS_PAST_DRAW_LIMIT.compareAndSet(false, true)) {
                     Logger.warn("Section " + WorldEngine.pprintPos(sectionKey) + " has " + this.quadCounters[buffer]
-                            + " quads in quad bucket " + buffer + ", more than the " + SharedIndexBuffer.MAX_QUADS_PER_DRAW
+                            + " quads in quad bucket " + buffer + ", more than the " + BuiltSection.bucketLimit(buffer)
                             + " one draw holds, so the rest are left out. Further sections like this are not logged.");
                 }
-                this.quadCounters[buffer] = SharedIndexBuffer.MAX_QUADS_PER_DRAW;
+                this.quadCounters[buffer] = BuiltSection.bucketLimit(buffer);
             }
             keptQuadCount += this.quadCounters[buffer];
         }
@@ -2781,7 +2781,7 @@ public class RenderDataFactory {
     private int inwardCopiesThatFit(long sectionKey, int translucentCount) {
         int copies = 0;
         for (int i = 0; i < translucentCount; i++) {
-            copies += (MemoryUtil.memGetLong(this.quadBufferPtr + i*8L)&NEEDS_INWARD_COPY) != 0?1:0;
+            copies += (this.quadBuffers[0][i]&NEEDS_INWARD_COPY) != 0?1:0;
         }
         if (translucentCount + copies > SharedIndexBuffer.MAX_QUADS_PER_DRAW) {
             if (LOGGED_INWARD_COPIES_LEFT_OUT.compareAndSet(false, true)) {
@@ -2818,11 +2818,11 @@ public class RenderDataFactory {
     //Stable counting sort of count translucent quads, from src to dst, far to near (see translucentDrawKey).
     // NEEDS_INWARD_COPY is cleared on every quad written. With writeInwardCopies, every quad that carried it is written
     // twice, the second time as its inward copy
-    private void copyTranslucentQuadsFarToNear(long src, long dst, int count, boolean writeInwardCopies) {
+    private void copyTranslucentQuadsFarToNear(long[] src, long dst, int count, boolean writeInwardCopies) {
         var offsets = this.translucentKeyOffsets;
         Arrays.fill(offsets, 0);
         for (int i = 0; i < count; i++) {
-            long quad = MemoryUtil.memGetLong(src + i*8L);
+            long quad = src[i];
             offsets[this.translucentDrawKey(quad, false)]++;
             if (writeInwardCopies && (quad&NEEDS_INWARD_COPY) != 0) {
                 offsets[this.translucentDrawKey(quad, true)]++;
@@ -2835,7 +2835,7 @@ public class RenderDataFactory {
             start += keyCount;
         }
         for (int i = 0; i < count; i++) {
-            long quad = MemoryUtil.memGetLong(src + i*8L);
+            long quad = src[i];
             long drawnQuad = quad&~NEEDS_INWARD_COPY;
             int forward = offsets[this.translucentDrawKey(quad, false)]++;
             MemoryUtil.memPutLong(dst + forward * 8L, this.waterBlend == null ? drawnQuad
@@ -2891,6 +2891,6 @@ public class RenderDataFactory {
     }
 
     public void free() {
-        this.quadBuffer.free();
+        Arrays.fill(this.quadBuffers, null);
     }
 }

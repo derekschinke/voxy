@@ -17,7 +17,17 @@ struct SectionMeta {
 };
 
 uvec2 extractRawPos(SectionMeta section) {
-    return section.a.xy;
+    return uvec2(section.a.x, section.a.y & ~15u);
+}
+
+// Mirrors SectionMetadata.write. The position's low nibble and the top two
+// AABB bits do not participate in coordinate or bounds decoding.
+uint translucentQuads(SectionMeta section) {
+    return (section.b.x & 65535u) | ((section.a.y & 15u) << 16);
+}
+
+uint doubleSidedQuads(SectionMeta section) {
+    return (section.b.x >> 16) | ((section.a.z >> 30) << 16);
 }
 
 uint extractDetail(SectionMeta section) {

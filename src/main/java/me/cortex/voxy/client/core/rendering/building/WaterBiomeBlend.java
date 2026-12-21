@@ -18,7 +18,7 @@ final class WaterBiomeBlend {
     private final int[][] corners = new int[32][];
     private final int[] weights;
     private final LongArrayList records = new LongArrayList();
-    private final int[] recordByQuad = new int[SharedIndexBuffer.MAX_QUADS_PER_DRAW];
+    private int[] recordByQuad = new int[512];
 
     private int sampledNeighbours;
     private int cachedLayers;
@@ -93,7 +93,10 @@ final class WaterBiomeBlend {
     }
 
     void recordQuad(int index, int record, long forwardQuad) {
-        if (index >= this.recordByQuad.length) return;
+        if (index >= this.recordByQuad.length) {
+            this.recordByQuad = Arrays.copyOf(this.recordByQuad,
+                    Math.min(SharedIndexBuffer.MAX_QUADS_PER_DRAW, this.recordByQuad.length * 2));
+        }
         this.recordByQuad[index] = record;
         if (record != 0) this.records.set(record - 1, forwardQuad);
     }

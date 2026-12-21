@@ -4,6 +4,7 @@ import me.cortex.voxy.client.core.rendering.section.geometry.BasicAsyncGeometryM
 import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import me.cortex.voxy.client.core.vk.VkCmd;
 import me.cortex.voxy.common.util.MemoryBuffer;
+import me.cortex.voxy.common.world.WorldEngine;
 import org.lwjgl.system.MemoryUtil;
 
 public final class MeshCapacityTest {
@@ -50,10 +51,31 @@ public final class MeshCapacityTest {
             check(MemoryUtil.memGetInt(metadata.address + 12) == 3);
             for (int i = 0; i < 8; i++) check(MemoryUtil.memGetShort(metadata.address + 16 + i * 2) == -1);
             geometry.removeSection(id);
+            long location = WorldEngine.getWorldSectionId(4, -32767, -2, 12345);
+            int aabb = 0x3f12aabb;
+            for (int translucent : new int[]{0, 1, 65_535, 65_536, 196_608, limit}) {
+                for (int twoSided : new int[]{0, 65_535, 65_536, 131_072, BuiltSection.bucketLimit(1)}) {
+                    offsets[0] = 3;
+                    offsets[1] = 3 + translucent;
+                    for (int i = 2; i < 8; i++) offsets[i] = offsets[1] + twoSided + (i - 2) * 10;
+                    id = geometry.uploadSection(new BuiltSection(location, (byte) 0, aabb,
+                            new MemoryBuffer((offsets[7] + 10) * 8L), offsets, null));
+                    geometry.writeMetadataSplit(id, metadata.address, metadata.address + 16);
+                    int posLo = MemoryUtil.memGetInt(metadata.address + 4);
+                    int box = MemoryUtil.memGetInt(metadata.address + 8);
+                    int counts = MemoryUtil.memGetInt(metadata.address + 16);
+                    check((posLo & ~15) == (int) location && (box & 0x3fff_ffff) == aabb);
+                    check(MemoryUtil.memGetInt(metadata.address) == (int) (location >>> 32));
+                    check(((counts & 65535) | ((posLo & 15) << 16)) == translucent);
+                    check(((counts >>> 16) | ((box >>> 30) << 16)) == twoSided);
+                    for (int i = 2; i < 8; i++) check(MemoryUtil.memGetShort(metadata.address + 16 + i * 2) == 10);
+                    geometry.removeSection(id);
+                }
+            }
         } finally {
             metadata.free();
         }
         check(initial == MemoryBuffer.getTotalSize());
-        System.out.println("Checked " + (6 * limit) + " terrain indices, 36 cube indices, 8 full count fields and mesh prefix.");
+        System.out.println("Checked " + (6 * limit) + " terrain indices, 36 cube indices, 8 full count fields, 30 dense layouts, coordinates, bounds and mesh prefix.");
     }
 }

@@ -7,11 +7,9 @@ import org.lwjgl.system.MemoryUtil;
 
 //Has a base index buffer of MAX_QUADS_PER_DRAW quads, and also a 1 cube byte index buffer at the end
 public class SharedIndexBuffer {
-    //The quad index pattern covers this many quads, so one indexed draw holds no more. VkTerrainRenderer uploads the same
-    // pattern, and RenderDataFactory caps each quad bucket at this count. It stays a compile-time constant: the compiler
-    // copies the value into the classes that read it, so reading it never loads this GL class
-    public static final int MAX_QUADS_PER_DRAW = 0xFFFF;
-    // Each quad has four vertices. A 16-bit index cannot address all quads in a 16-bit bucket.
+    // At most six block faces per voxel, plus one fluid face per grid interface
+    // and its inward copy. Every axis includes both outer section planes.
+    public static final int MAX_QUADS_PER_DRAW = 6 * 32 * 32 * 32 + 2 * 3 * 33 * 32 * 32;
     public static final int CUBE_INDEX_OFFSET = MAX_QUADS_PER_DRAW * 6 * Integer.BYTES;
     //Lazy: creating these does GL work, and this class must never touch the GPU
     // before a context exists (nor load at all when MC is on Vulkan).
