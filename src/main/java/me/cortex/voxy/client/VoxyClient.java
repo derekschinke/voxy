@@ -51,6 +51,8 @@ public class VoxyClient implements ClientModInitializer {
     }
 
     public static void initVoxyClient(GpuDevice device) {
+        // A legacy integration can invoke this again after the RenderSystem mixin.
+        if (VoxyCommon.isAvailable()) return;
         logBuild();
         VoxyGraphicsBackend.initialize(device);
         useGl41 = false;
@@ -104,7 +106,7 @@ public class VoxyClient implements ClientModInitializer {
         // The compute path uses 4.5 direct state access and the counted indirect draw entry point.
         // On GLSL 4.50 it also requires the ARB form of gl_BaseInstance.
         if (!gl.OpenGL45 || (!gl.OpenGL46 && !gl.GL_ARB_shader_draw_parameters)
-                || gl.glMultiDrawElementsIndirectCountARB == 0 || Boolean.getBoolean("voxy.gl41")) {
+                || (!gl.OpenGL46 && gl.glMultiDrawElementsIndirectCountARB == 0) || Boolean.getBoolean("voxy.gl41")) {
             if (Boolean.getBoolean("voxy.exclusiveLock") && !acquireExclusiveLock()) return;
             useGl41 = true;
             VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, true);

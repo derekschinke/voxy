@@ -47,6 +47,15 @@ import static org.lwjgl.opengl.NVRepresentativeFragmentTest.GL_REPRESENTATIVE_FR
 public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, BasicSectionGeometryData> {
     public static final Factory<MDICViewport, BasicSectionGeometryData> FACTORY = AbstractSectionRenderer.Factory.create(MDICSectionRenderer.class);
 
+    private static void drawTerrain(long offset, long countOffset, int maxDrawCount) {
+        if (org.lwjgl.opengl.GL.getCapabilities().OpenGL46) {
+            org.lwjgl.opengl.GL46C.glMultiDrawElementsIndirectCount(GL_TRIANGLES, GL_UNSIGNED_INT,
+                    offset, countOffset, maxDrawCount, 0);
+        } else {
+            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, offset, countOffset, maxDrawCount, 0);
+        }
+    }
+
     public static final int MAX_QUADS_PER_DRAW = SharedIndexBuffer.MAX_QUADS_PER_DRAW;
 
     public static final int OPAQUE_DRAW_COUNT = 400_000;//in draw calls
@@ -211,7 +220,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
         if (VoxyClient.getOcclusionDebugState()==3) {
             glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         }
-        glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, indirectOffset, drawCountOffset, maxDrawCount, 0);
+        drawTerrain(indirectOffset, drawCountOffset, maxDrawCount);
         if (VoxyClient.getOcclusionDebugState()==3) {
             glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
         }
@@ -257,14 +266,14 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
             //Quads are sorted only within one direction, so a nearer face can be drawn before a farther face of
             // another direction. Without depth writes the farther face still blends in instead of failing the depth test.
             glDepthMask(false);
-            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+            drawTerrain(TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount);
             //The same draw with colour masked leaves the nearest translucent depth, which the later passes read
             glDepthMask(true);
             glColorMask(false, false, false, false);
-            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+            drawTerrain(TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount);
             glColorMask(true, true, true, true);
         } else {
-            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+            drawTerrain(TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount);
         }
 
         glEnable(GL_CULL_FACE);
