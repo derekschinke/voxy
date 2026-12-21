@@ -29,6 +29,24 @@ public final class DimensionFog {
         fog.environmentalEnd = end;
     }
 
+    /** Apply this before Sodium snapshots fog, so loaded and distant terrain share the same curve. */
+    public static float stretchClearAir(FogData fog, boolean clearAir) {
+        if (!clearAir || Boolean.getBoolean("voxy.debugFogUnstretched")) return 1;
+        float scale = airScale(fog.environmentalEnd, VoxyRenderSystem.getVanillaRenderDistance(),
+                VoxyConfig.CONFIG.renderSections() * 512);
+        fog.environmentalStart *= scale;
+        fog.environmentalEnd *= scale;
+        return scale;
+    }
+
+    static float airScale(float fogEnd, float vanillaDistance, float terrainDistance) {
+        // Preserve dense atmospheric fog (including boss fights) and never compress clear air.
+        if (fogEnd <= Math.max(vanillaDistance, 20 * 16) || vanillaDistance <= 1 || terrainDistance <= vanillaDistance) {
+            return 1;
+        }
+        return terrainDistance / vanillaDistance;
+    }
+
     public static float maxOpacity(Level level, float inverseRange, float offset, float stretch) {
         // The Nether and End must reach full fog even beyond the usual distant terrain cap.
         if (usesDimensionDistance(level)) return 1f;

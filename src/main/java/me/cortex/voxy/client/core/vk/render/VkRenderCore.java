@@ -540,34 +540,7 @@ public class VkRenderCore {
      * @param clearAir true when the current dimension and fog mode allow stretching clear-air fog
      */
     public void stretchClearAirFog(FogData fog, boolean clearAir) {
-        this.clearAirFogStretch = clearAirFogStretch(fog, clearAir);
-        fog.environmentalStart *= this.clearAirFogStretch;
-        fog.environmentalEnd *= this.clearAirFogStretch;
-    }
-
-    private static float clearAirFogStretch(FogData fog, boolean clearAir) {
-        if (!clearAir || isThickFog(fog)) return 1.0f;
-        //For measuring: with Minecraft's own fog the LOD and loaded chunks at the same distance get the same fog,
-        // so a picture of each can be compared with Minecraft's own fog at render distance 32 (docs/WATER_CONTRACT.md)
-        if (Boolean.getBoolean("voxy.debugFogUnstretched")) return 1.0f;
-        //sectionRenderDistance counts top-level LOD sections, each 16 * 32 blocks wide. The
-        // traversal stops at the same distance.
-        float voxyDistance = VoxyConfig.CONFIG.renderSections() * 16 * 32;
-        float minecraftDistance = VoxyRenderSystem.getVanillaRenderDistance();
-        if (minecraftDistance <= 1.0f || voxyDistance <= minecraftDistance) return 1.0f;
-        return voxyDistance / minecraftDistance;
-    }
-
-    /**
-     * True when Minecraft's fog ends no farther than {@link DimensionFog#capBaseDistance()},
-     * so that the composite, unstretched, hides the LOD past the fog's end as OpenGL does. The
-     * Nether's fog ends at 96 blocks, as does the world fog of a boss fight. Stretched, that
-     * fog would stay thin or absent up to the composite's cap and leave the LOD behind
-     * Minecraft's fog wall in view. The overworld's clear-air fog ends at 768 blocks or more,
-     * past every render distance up to 32 chunks, so it keeps the stretch.
-     */
-    private static boolean isThickFog(FogData fog) {
-        return fog.environmentalEnd <= DimensionFog.capBaseDistance();
+        this.clearAirFogStretch = DimensionFog.stretchClearAir(fog, clearAir);
     }
 
     /**
