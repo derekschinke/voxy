@@ -72,7 +72,7 @@ void main() {
     // A water surface can test a different depth along the ray (chunkBoundClipDepth).
     // Leave mixed and translucent sections to the existing per-pixel test.
     farDepth = FAR;
-    if ((section.b.x & 0xffffu) == 0u) {
+    if (translucentQuads(section) == 0u) {
         farDepth = farthestDepth(vec3(pos) + (aabbOffset - EXPANSION) * (1 << detail),
                                  (size + 2 * EXPANSION) * (1 << detail));
     }
