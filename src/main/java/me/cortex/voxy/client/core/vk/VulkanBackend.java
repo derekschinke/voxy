@@ -84,6 +84,7 @@ public final class VulkanBackend {
         vkDeviceWaitIdle(device);
         VkShaderPipeline.destroyCachedLayouts(device);
         VkImage2D.destroyCachedSamplers(device);
+        VkDynamicRendering.release(device);
         if (context != null && context.device.address() == device.address()) {
             shutdown();
         }

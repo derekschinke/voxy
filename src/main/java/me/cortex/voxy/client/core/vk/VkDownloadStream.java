@@ -58,16 +58,13 @@ public class VkDownloadStream extends AbstractDownloadStream {
         if (this.caddr == -1 || !this.allocationArena.expand(this.caddr, (int) size)) {
             this.caddr = this.allocationArena.alloc((int) size);
             if (this.caddr == SIZE_LIMIT) {
-                Logger.warn("VK download stream full, force-idling the device to recover; this will hitch");
-                this.commit();
-                int attempts = 10;
-                while (--attempts != 0 && this.caddr == SIZE_LIMIT) {
-                    this.ctx.waitIdleRetireAll();
-                    this.tick();
-                    this.caddr = this.allocationArena.alloc((int) size);
-                }
+                Logger.warn("VK download stream full, waiting for submitted work");
+                this.tick();
+                this.ctx.awaitSubmittedWork();
+                this.caddr = this.allocationArena.alloc((int) size);
                 if (this.caddr == SIZE_LIMIT) {
-                    throw new IllegalStateException("Could not allocate readback space even after device idle");
+                    this.caddr = -1;
+                    throw new IllegalStateException("Download staging space exhausted by an open submission");
                 }
             }
             this.thisFrameAllocations.add(this.caddr);
@@ -90,7 +87,8 @@ public class VkDownloadStream extends AbstractDownloadStream {
         var cmd = this.ctx.cmd();
         //Source buffers are compute/raster/transfer outputs; narrow from ALL_COMMANDS
         // to the actual producing stages so unrelated GPU work overlaps the copy.
-        this.ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+        this.ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+                        | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
         try (MemoryStack stack = stackPush()) {

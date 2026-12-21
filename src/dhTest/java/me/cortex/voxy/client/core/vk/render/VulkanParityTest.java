@@ -48,6 +48,7 @@ public final class VulkanParityTest {
 
     public static void main(String[] args) throws ReflectiveOperationException {
         blends();
+        me.cortex.voxy.client.core.vk.VulkanResourceTest.verify();
         try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
             long ptr = org.lwjgl.system.MemoryUtil.memAddress(stack.ints(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));
             int[] a = new int[5], b = new int[5];

@@ -39,6 +39,11 @@ public final class VkDynamicRendering {
         return beginPointer(device) != 0 && endPointer(device) != 0;
     }
 
+    static void release(VkDevice device) {
+        BEGIN.remove(device.address());
+        END.remove(device.address());
+    }
+
     private static long beginPointer(VkDevice device) {
         return resolve(BEGIN, device, "vkCmdBeginRenderingKHR", "vkCmdBeginRendering");
     }

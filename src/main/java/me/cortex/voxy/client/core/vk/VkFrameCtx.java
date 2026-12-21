@@ -69,6 +69,7 @@ public final class VkFrameCtx {
     //Keep allocations reachable until explicit teardown, including buffers in a
     //subsystem whose constructor failed before it could return to its owner.
     private final Set<VkBuffer> liveBuffers = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<VkShaderPipeline> livePipelines = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private record InFlightFrame(long frameIdx, GpuFence submitFence) {}
     private record PendingDestroy(long frameIdx, Runnable destroy) {}
@@ -91,6 +92,8 @@ public final class VkFrameCtx {
 
     void registerBuffer(VkBuffer buffer) { this.liveBuffers.add(buffer); }
     void unregisterBuffer(VkBuffer buffer) { this.liveBuffers.remove(buffer); }
+    void registerPipeline(VkShaderPipeline pipeline) { this.livePipelines.add(pipeline); }
+    void unregisterPipeline(VkShaderPipeline pipeline) { this.livePipelines.remove(pipeline); }
 
     public void addRetireListener(FrameRetireListener listener) {
         this.retireListeners.add(listener);
@@ -99,6 +102,10 @@ public final class VkFrameCtx {
     /** Frame index currently being recorded; work recorded now completes when this frame retires. */
     public long currentFrame() {
         return this.frameCounter;
+    }
+
+    long lastRetiredFrame() {
+        return this.retiredCounter;
     }
 
     //==================================================================================
@@ -217,6 +224,15 @@ public final class VkFrameCtx {
         }
         if (any) {
             this.runRetirement();
+        }
+    }
+
+    /** Staging pressure can wait for submitted work only. An open host submit has
+     * no GPU work to idle yet and its staging bytes must remain reserved. */
+    void awaitSubmittedWork() {
+        if (!this.inFlight.isEmpty()) {
+            check(vkQueueWaitIdle(this.ctx.queue), "vkQueueWaitIdle(staging)");
+            this.pollRetired();
         }
     }
 
@@ -345,8 +361,10 @@ public final class VkFrameCtx {
 
     public void free() {
         this.waitIdleRetireAll();
-        if (!this.liveBuffers.isEmpty()) {
-            Logger.warn("Releasing " + this.liveBuffers.size() + " remaining VK buffers at context teardown");
+        if (!this.liveBuffers.isEmpty() || !this.livePipelines.isEmpty()) {
+            Logger.warn("Releasing " + this.liveBuffers.size() + " remaining VK buffers and "
+                    + this.livePipelines.size() + " pipelines at context teardown");
+            for (var pipeline : new ArrayList<>(this.livePipelines)) pipeline.free();
             for (var buffer : new ArrayList<>(this.liveBuffers)) buffer.free();
             //The device is already idle; these current-frame destroys are safe.
             this.runRetirement();

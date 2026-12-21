@@ -2,7 +2,6 @@ package me.cortex.voxy.client.core.vk;
 
 import me.cortex.voxy.client.core.gl.shader.ShaderType;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import java.nio.ByteBuffer;
@@ -48,13 +47,38 @@ public final class VkShaderPipeline {
     private final int pushStages;
     private final List<Binding> bindings;
 
-    //A bounded ring of descriptor sets: every Binder.push() takes the next set,
-    //writes it and binds it. Reuse after RING_SETS pushes is many frames away,
-    //so a set is never rewritten while the GPU still reads it in practice.
-    private static final int RING_SETS = 1024;
+    // Most passes need only a handful of sets. Allocate in small pages and
+    // retain the original 1024-set ceiling per pipeline.
+    private static final int PAGE_SETS = 32;
     private final List<Long> pools = new ArrayList<>();
-    private long[] ring;
-    private int nextSet;
+    private final DescriptorRing descriptors = new DescriptorRing();
+
+    static final class DescriptorRing {
+        private final long[] sets = new long[1024];
+        private final long[] lastUse = new long[sets.length];
+        private int next;
+
+        DescriptorRing() {
+            java.util.Arrays.fill(lastUse, -1);
+        }
+
+        boolean available(long retired) {
+            return lastUse[next] <= retired;
+        }
+
+        long acquire(long frame, long retired, java.util.function.Supplier<long[]> allocatePage) {
+            if (!available(retired)) throw new IllegalStateException("All 1024 descriptor sets are in flight");
+            // Prefer reusing a retired page over growing the pool for a long session.
+            if (sets[next] == VK_NULL_HANDLE && next > 0 && lastUse[next - 1] <= retired) next = 0;
+            if (sets[next] == VK_NULL_HANDLE) {
+                System.arraycopy(allocatePage.get(), 0, sets, next, PAGE_SETS);
+            }
+            long set = sets[next];
+            lastUse[next] = frame;
+            next = (next + 1) % sets.length;
+            return set;
+        }
+    }
 
     public record Binding(int binding, int type) {}
 
@@ -74,15 +98,20 @@ public final class VkShaderPipeline {
         var vctx = ctx.vk();
         try (MemoryStack stack = stackPush()) {
             long module = createModule(vctx, ShadercCompiler.compile(computeGlsl, ShaderType.COMPUTE, name), stack);
+            long layout = VK_NULL_HANDLE;
             try {
                 this.descriptorSetLayout = createSetLayout(vctx, stack, bindings, VK_SHADER_STAGE_COMPUTE_BIT);
-                this.pipelineLayout = createPipelineLayout(vctx, stack, this.descriptorSetLayout, pushConstantBytes, VK_SHADER_STAGE_COMPUTE_BIT);
+                this.pipelineLayout = layout = createPipelineLayout(vctx, stack, this.descriptorSetLayout, pushConstantBytes, VK_SHADER_STAGE_COMPUTE_BIT);
 
                 var cpci = VkComputePipelineCreateInfo.calloc(1, stack).sType$Default().layout(this.pipelineLayout);
                 cpci.stage().sType$Default().stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main"));
                 var pPipe = stack.mallocLong(1);
                 check(vkCreateComputePipelines(vctx.device, VK_NULL_HANDLE, cpci, null, pPipe), "vkCreateComputePipelines(" + name + ")");
                 this.pipeline = pPipe.get(0);
+                ctx.registerPipeline(this);
+            } catch (RuntimeException | Error failure) {
+                vkDestroyPipelineLayout(vctx.device, layout, null);
+                throw failure;
             } finally {
                 //The pipeline no longer needs its module once it exists (the spec allows destroying a
                 // module while pipelines built from it are in use), so nothing has to track it.
@@ -185,11 +214,12 @@ public final class VkShaderPipeline {
         var vctx = ctx.vk();
         long vertModule = VK_NULL_HANDLE;
         long fragModule = VK_NULL_HANDLE;
+        long layout = VK_NULL_HANDLE;
         try (MemoryStack stack = stackPush()) {
             vertModule = createModule(vctx, ShadercCompiler.compile(d.vertGlsl, ShaderType.VERTEX, d.name + ".vert"), stack);
             fragModule = createModule(vctx, ShadercCompiler.compile(d.fragGlsl, ShaderType.FRAGMENT, d.name + ".frag"), stack);
             this.descriptorSetLayout = createSetLayout(vctx, stack, d.bindings, this.pushStages);
-            this.pipelineLayout = createPipelineLayout(vctx, stack, this.descriptorSetLayout, d.pushConstantBytes, this.pushStages);
+            this.pipelineLayout = layout = createPipelineLayout(vctx, stack, this.descriptorSetLayout, d.pushConstantBytes, this.pushStages);
 
             var stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertModule).pName(stack.UTF8("main"));
@@ -288,6 +318,10 @@ public final class VkShaderPipeline {
             var pPipe = stack.mallocLong(1);
             check(vkCreateGraphicsPipelines(vctx.device, VK_NULL_HANDLE, gpci, null, pPipe), "vkCreateGraphicsPipelines(" + d.name + ")");
             this.pipeline = pPipe.get(0);
+            ctx.registerPipeline(this);
+        } catch (RuntimeException | Error failure) {
+            vkDestroyPipelineLayout(vctx.device, layout, null);
+            throw failure;
         } finally {
             //As in the compute constructor: the pipeline no longer needs its modules once it exists.
             //vkDestroyShaderModule ignores VK_NULL_HANDLE, so a failed compile leaves nothing behind.
@@ -439,13 +473,12 @@ public final class VkShaderPipeline {
 
     /** Next descriptor set of the ring, allocated on first use. */
     private long allocateSet() {
-        if (this.ring == null) this.createRing();
-        long set = this.ring[this.nextSet];
-        this.nextSet = (this.nextSet + 1) % this.ring.length;
-        return set;
+        if (freed) throw new IllegalStateException("Descriptor request on a freed Vulkan pipeline");
+        if (!descriptors.available(ctx.lastRetiredFrame())) ctx.awaitSubmittedWork();
+        return descriptors.acquire(ctx.currentFrame(), ctx.lastRetiredFrame(), this::createPage);
     }
 
-    private void createRing() {
+    private long[] createPage() {
         var vctx = this.ctx.vk();
         int[] types = {T_UBO, T_SSBO, T_SAMPLER, T_IMAGE};
         int[] counts = new int[types.length];
@@ -461,31 +494,27 @@ public final class VkShaderPipeline {
             int sizeIndex = 0;
             for (int i = 0; i < types.length; i++) {
                 if (counts[i] != 0) {
-                    sizes.get(sizeIndex++).type(types[i]).descriptorCount(counts[i] * RING_SETS);
+                    sizes.get(sizeIndex++).type(types[i]).descriptorCount(counts[i] * PAGE_SETS);
                 }
             }
             var pci = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default()
-                    .maxSets(RING_SETS).pPoolSizes(kinds == 0 ? sizes.position(0).limit(0) : sizes);
+                    .maxSets(PAGE_SETS).pPoolSizes(kinds == 0 ? sizes.position(0).limit(0) : sizes);
             var pPool = stack.mallocLong(1);
             check(vkCreateDescriptorPool(vctx.device, pci, null, pPool), "vkCreateDescriptorPool");
-            this.pools.add(pPool.get(0));
-
-            //Native buffers, not the thread stack: RING_SETS handles do not fit in
-            //LWJGL's default MemoryStack frame.
-            var layouts = MemoryUtil.memAllocLong(RING_SETS);
-            var pSets = MemoryUtil.memAllocLong(RING_SETS);
             try {
-                for (int i = 0; i < RING_SETS; i++) layouts.put(i, this.descriptorSetLayout);
-                //absolute puts leave the position at 0: set it, or pSetLayouts has no elements
-                layouts.position(RING_SETS).flip();
+                var layouts = stack.mallocLong(PAGE_SETS);
+                var pSets = stack.mallocLong(PAGE_SETS);
+                for (int i = 0; i < PAGE_SETS; i++) layouts.put(i, this.descriptorSetLayout);
                 var ai = VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
                         .descriptorPool(pPool.get(0)).pSetLayouts(layouts);
                 check(vkAllocateDescriptorSets(vctx.device, ai, pSets), "vkAllocateDescriptorSets");
-                this.ring = new long[RING_SETS];
-                for (int i = 0; i < RING_SETS; i++) this.ring[i] = pSets.get(i);
-            } finally {
-                MemoryUtil.memFree(layouts);
-                MemoryUtil.memFree(pSets);
+                long[] page = new long[PAGE_SETS];
+                pSets.get(page);
+                this.pools.add(pPool.get(0));
+                return page;
+            } catch (RuntimeException | Error failure) {
+                vkDestroyDescriptorPool(vctx.device, pPool.get(0), null);
+                throw failure;
             }
         }
     }
@@ -502,12 +531,12 @@ public final class VkShaderPipeline {
     public void free() {
         if (this.freed) return;
         this.freed = true;
+        this.ctx.unregisterPipeline(this);
         var device = this.ctx.vk().device;
         long[] pools = this.pools.stream().mapToLong(Long::longValue).toArray();
         long pipeline = this.pipeline;
         long pipelineLayout = this.pipelineLayout;
         this.pools.clear();
-        this.ring = null;
         this.ctx.deferDestroy(() -> {
             for (long pool : pools) {
                 vkDestroyDescriptorPool(device, pool, null);

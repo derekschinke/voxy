@@ -21,6 +21,11 @@ import static org.lwjgl.vulkan.VK10.*;
 // frame that consumed it retires (VkFrameCtx submit fences), mirroring the GL
 // fence-per-frame model 1:1.
 public class VkUploadStream extends AbstractUploadStream {
+    // The same buffer can be copied, read as indices, indirect commands, vertex
+    // uniforms or storage, and written by a shader, all in the same host submit.
+    static final int BUFFER_STAGES = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+            | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+            | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
     private final VkFrameCtx ctx;
     private final VkBuffer stagingBuffer;
     private final long stagingPtr;
@@ -72,14 +77,12 @@ public class VkUploadStream extends AbstractUploadStream {
         if (this.caddr == -1 || !this.allocationArena.expand(this.caddr, size)) {
             this.caddr = this.allocationArena.alloc(size);
             if (this.caddr == SIZE_LIMIT) {
-                Logger.error("VK upload stream full, force-idling the device to recover; this will hitch");
-                int attempts = 10;
-                while (--attempts != 0 && this.caddr == SIZE_LIMIT) {
-                    this.ctx.waitIdleRetireAll();
-                    this.caddr = this.allocationArena.alloc(size);
-                }
+                Logger.warn("VK upload stream full, waiting for submitted work");
+                this.ctx.awaitSubmittedWork();
+                this.caddr = this.allocationArena.alloc(size);
                 if (this.caddr == SIZE_LIMIT) {
-                    throw new IllegalStateException("Could not allocate upload staging space even after device idle");
+                    this.caddr = -1;
+                    throw new IllegalStateException("Upload staging space exhausted by an open submission");
                 }
             }
             this.thisFrameAllocations.add(this.caddr);
@@ -107,8 +110,7 @@ public class VkUploadStream extends AbstractUploadStream {
         // them. Scoped stage masks let unrelated GPU work overlap the copies,
         // unlike the previous ALL_COMMANDS barriers which forced a full stall
         // on every commit (~6/frame).
-        this.ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+        this.ctx.barrier(BUFFER_STAGES, VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT);
         try (MemoryStack stack = stackPush()) {
             for (var entry : this.uploadList) {
@@ -119,8 +121,7 @@ public class VkUploadStream extends AbstractUploadStream {
         }
         this.uploadList.clear();
         this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
-                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+                BUFFER_STAGES, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
         this.caddr = -1;
         this.offset = 0;
     }
