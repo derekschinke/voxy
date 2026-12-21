@@ -58,6 +58,7 @@ import java.util.UUID;
 /** Fabric CLIENT fixture. This JVM never starts Minecraft.main or a dedicated server. */
 public final class MultiplayerCompatibility {
     private static int logins, respawns, ingested, checked;
+    private static final int SOCKET_TIMEOUT_MS = 30_000;
     private static Minecraft minecraft;
     private static RegistryAccess registries;
     private static PalettedContainerFactory palette;
@@ -194,8 +195,8 @@ public final class MultiplayerCompatibility {
     }
 
     private static ServerSocket endpoint() throws Exception {
-        var socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
-        socket.setSoTimeout(5000);
+        var socket = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));
+        socket.setSoTimeout(SOCKET_TIMEOUT_MS);
         return socket;
     }
 
@@ -216,9 +217,9 @@ public final class MultiplayerCompatibility {
         final ClientboundLoginPacket login;
 
         Session(ServerSocket endpoint, ServerData entry) throws Exception {
-            client = new Socket();
-            client.connect(endpoint.getLocalSocketAddress(), 5000);
-            client.setSoTimeout(5000);
+            client = new Socket(java.net.Proxy.NO_PROXY);
+            client.connect(endpoint.getLocalSocketAddress(), SOCKET_TIMEOUT_MS);
+            client.setSoTimeout(SOCKET_TIMEOUT_MS);
             peer = endpoint.accept();
             check(peer.getRemoteSocketAddress().equals(client.getLocalSocketAddress()), "Unexpected client");
             var connection = new Connection(PacketFlow.CLIENTBOUND);

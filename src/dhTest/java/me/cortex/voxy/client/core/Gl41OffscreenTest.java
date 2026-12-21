@@ -53,7 +53,10 @@ public final class Gl41OffscreenTest {
                     }
                 });
                 GL.createCapabilities();
-                if (desktop) Gl45TerrainStateTest.verify();
+                if (desktop) {
+                    Gl45TerrainStateTest.verify();
+                    Gl45CutoutTest.verify();
+                }
                 me.cortex.voxy.client.core.model.ModelIdentityTest.checkTextureUnpack();
                 checkMeshUpload();
                 checkDiagnostics();

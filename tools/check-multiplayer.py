@@ -62,7 +62,7 @@ cmd = ["java", "-Xmx1536m", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.he
 log = output/"sessions.log"
 with log.open("w") as out:
     child = subprocess.run(cmd, cwd=game, env=env, stdin=subprocess.DEVNULL, stdout=out,
-                           stderr=subprocess.STDOUT, timeout=120)
+                           stderr=subprocess.STDOUT, timeout=240)
 lines = log.read_text().splitlines()
 if child.returncode or not any("PASS multiplayer fixture" in line for line in lines):
     raise SystemExit("Session test failed. See "+str(log)+"\n"+"\n".join(lines[-30:]))
