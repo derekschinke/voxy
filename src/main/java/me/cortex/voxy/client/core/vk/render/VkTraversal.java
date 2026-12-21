@@ -93,7 +93,7 @@ public class VkTraversal {
         this.meshGen = meshGen;
         this.localWorkSizeBits = resolveLocalWorkSizeBits(ctx);
         this.statistics = new VkLodStatistics(ctx, STATISTICS_BINDING,
-                RenderStatistics.hierarchicalTraversalCounts, RenderStatistics.hierarchicalRenderSections);
+                RenderStatistics.hierarchicalTraversalCounts, RenderStatistics.hierarchicalRenderSections, true);
 
         this.requestBuffer = new VkBuffer(ctx, MAX_REQUEST_QUEUE_SIZE * 8L + 8).zero();
         this.nodeBuffer = new VkBuffer(ctx, nodeManager.maxNodeCount * 16L).fill(-1);
@@ -126,7 +126,8 @@ public class VkTraversal {
                         .def("RENDER_TRACKER_BINDING", RENDER_TRACKER_BINDING)
                         .defIf("HAS_STATISTICS", statistics.enabled())
                         .def("STATISTICS_BUFFER_BINDING", STATISTICS_BINDING)
-                        .build()),
+                        .def("VOXY_TRAVERSAL_PRINTF", statistics.printfWords())
+                        .build(), statistics.printf()),
                 4,
                 statistics.bindings(List.of(VkShaderPipeline.sampler(HIZ_BINDING), VkShaderPipeline.ubo(SCENE_UNIFORM_BINDING),
                         VkShaderPipeline.ssbo(REQUEST_QUEUE_BINDING), VkShaderPipeline.ssbo(RENDER_QUEUE_BINDING),

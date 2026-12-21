@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core.vk;
 
 import me.cortex.voxy.client.core.gl.shader.ShaderLoader;
+import me.cortex.voxy.client.core.rendering.util.ShaderPrintf;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -11,12 +12,16 @@ import java.util.Map;
 // the same define-injection model the GL Shader builder uses. VOXY_VULKAN is
 // added by ShadercCompiler itself, activating the guards in shared sources.
 public final class VkShaderSource {
-    //Shader printf debugging is a GL-path feature (PrintfInjector rewrites the calls);
-    // on VK the statements are stripped so the shared sources stay single-source.
+    // Strip printf unless the pipeline explicitly supplies a readback stream.
     private static final java.util.regex.Pattern PRINTF = java.util.regex.Pattern.compile("printf\\s*\\([^;]*?\\)\\s*;", java.util.regex.Pattern.DOTALL);
 
     public static String load(String id, Map<String, String> defines) {
-        String src = PRINTF.matcher(ShaderLoader.parse(id)).replaceAll("");
+        return load(id, defines, null);
+    }
+
+    public static String load(String id, Map<String, String> defines, ShaderPrintf printf) {
+        String parsed = ShaderLoader.parse(id);
+        String src = printf == null ? PRINTF.matcher(parsed).replaceAll("") : printf.transformInject(parsed);
         StringBuilder header = new StringBuilder();
         StringBuilder body = new StringBuilder();
         boolean versionDone = false;

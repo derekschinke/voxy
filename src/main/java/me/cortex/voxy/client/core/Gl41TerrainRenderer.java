@@ -68,6 +68,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private final int minY, maxY;
     private int centerX, centerZ, radius, drawn;
     private boolean firstDraw = true;
+    private int hierarchyFrame;
     private int sampleQuery = Boolean.getBoolean("voxy.debug") ? glGenQueries() : 0;
     private boolean queryPending;
     private Object materialMap;
@@ -94,6 +95,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
 
     Gl41TerrainRenderer(WorldEngine world) {
         this.world = world;
+        Gl41Diagnostics.startup();
+        Gl41Diagnostics.name(program, "Voxy GL 4.1 terrain");
         glSamplerParameteri(atlasFilter, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glSamplerParameteri(atlasFilter, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
         this.pack = new Gl41PackLighting(world);
@@ -432,6 +435,9 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             drawn += mesh.faces;
         }
         draws.sort(Comparator.comparingDouble(Draw::distanceSquared));
+        if (TerrainDiagnostics.HIERARCHY && drawn > 0 && hierarchyFrame++ % 120 == 0) {
+            Gl41Diagnostics.hierarchy(visible, activeTerrain, refined.size(), pending.size(), draws.size());
+        }
         if (firstDraw && drawn > 0) {
             Logger.info("Voxy OpenGL 4.1 submitted " + drawn + " terrain faces");
             firstDraw = false;

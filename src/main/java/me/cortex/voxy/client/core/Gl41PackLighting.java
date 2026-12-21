@@ -212,6 +212,7 @@ final class Gl41PackLighting implements AutoCloseable {
                 : "layout(std140) uniform PackUniforms " + uniforms.layout() + ";\nvec2 vxShift() " + jitter + "\n";
         int program = Gl41TerrainRenderer.createProgram(
                 Gl41PackShader.fragment(source, uniforms.layout(), translucent, shadows, samplerTypes), shift);
+        Gl41Diagnostics.name(program, translucent ? "Voxy Iris water" : "Voxy Iris opaque");
         int index = glGetUniformBlockIndex(program, "PackUniforms");
         if (index != GL_INVALID_INDEX && glGetActiveUniformBlocki(program, index, GL_UNIFORM_BLOCK_DATA_SIZE) > uniforms.size()) {
             glDeleteProgram(program);

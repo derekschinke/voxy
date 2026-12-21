@@ -109,6 +109,7 @@ public final class VkShaderPipeline {
                 check(vkCreateComputePipelines(vctx.device, VK_NULL_HANDLE, cpci, null, pPipe), "vkCreateComputePipelines(" + name + ")");
                 this.pipeline = pPipe.get(0);
                 ctx.registerPipeline(this);
+                VkDiagnostics.pipeline(vctx, pipeline, name);
             } catch (RuntimeException | Error failure) {
                 vkDestroyPipelineLayout(vctx.device, layout, null);
                 throw failure;
@@ -319,6 +320,7 @@ public final class VkShaderPipeline {
             check(vkCreateGraphicsPipelines(vctx.device, VK_NULL_HANDLE, gpci, null, pPipe), "vkCreateGraphicsPipelines(" + d.name + ")");
             this.pipeline = pPipe.get(0);
             ctx.registerPipeline(this);
+            VkDiagnostics.pipeline(vctx, pipeline, d.name);
         } catch (RuntimeException | Error failure) {
             vkDestroyPipelineLayout(vctx.device, layout, null);
             throw failure;

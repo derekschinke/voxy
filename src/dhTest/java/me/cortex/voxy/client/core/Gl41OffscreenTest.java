@@ -53,6 +53,7 @@ public final class Gl41OffscreenTest {
                 });
                 GL.createCapabilities();
                 me.cortex.voxy.client.core.model.ModelIdentityTest.checkTextureUnpack();
+                checkDiagnostics();
                 checkBlendRules();
                 checkPackDepth();
                 checkDepthViews();
@@ -178,6 +179,30 @@ public final class Gl41OffscreenTest {
             glDeleteTextures(solid);
             glDeleteTextures(water);
             glDeleteTextures(packed);
+        }
+    }
+
+    private static void checkDiagnostics() {
+        Gl41Diagnostics.startup();
+        int program = glCreateProgram();
+        try {
+            String text = "Voxy GL 4.1 label fixture";
+            Gl41Diagnostics.name(program, text);
+            var caps = GL.getCapabilities();
+            if (caps.OpenGL43 || caps.GL_KHR_debug) {
+                String label = org.lwjgl.opengl.KHRDebug.glGetObjectLabel(org.lwjgl.opengl.KHRDebug.GL_PROGRAM, program, 128);
+                check(label.equals(TerrainDiagnostics.LABELS ? text : ""), "KHR label");
+            } else if (caps.GL_EXT_debug_label) {
+                String label = org.lwjgl.opengl.EXTDebugLabel.glGetObjectLabelEXT(
+                        org.lwjgl.opengl.EXTDebugLabel.GL_PROGRAM_OBJECT_EXT, program, 128);
+                check(label.equals(TerrainDiagnostics.LABELS ? text : ""), "EXT label");
+            }
+            check(glGetError() == GL_NO_ERROR, "debug labels left a GL error");
+            Gl41Diagnostics.hierarchy(java.util.List.of(0L, 1L << 60), java.util.List.of(1L << 60), 1, 2, 3);
+            System.out.println("PASS GL diagnostics labels=" + TerrainDiagnostics.LABELS + " KHR=" + caps.GL_KHR_debug
+                    + " EXT=" + caps.GL_EXT_debug_label);
+        } finally {
+            glDeleteProgram(program);
         }
     }
 

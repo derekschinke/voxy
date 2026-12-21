@@ -1,10 +1,13 @@
 package me.cortex.voxy.client.core.vk.render;
 
 import me.cortex.voxy.client.RenderStatistics;
+import me.cortex.voxy.client.core.TerrainDiagnostics;
+import me.cortex.voxy.client.core.rendering.util.ShaderPrintf;
 import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkDownloadStream;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkShaderPipeline;
+import me.cortex.voxy.common.Logger;
 import org.lwjgl.system.MemoryUtil;
 
 import java.util.ArrayList;
@@ -18,19 +21,34 @@ final class VkLodStatistics {
     private final int binding;
     private final int[] first, second;
     private final VkBuffer buffer;
+    private final boolean hierarchy;
+    private final ShaderPrintf printf;
+    private int debugFrame;
 
     VkLodStatistics(VkFrameCtx ctx, int binding, int[] first, int[] second) {
+        this(ctx, binding, first, second, false);
+    }
+
+    VkLodStatistics(VkFrameCtx ctx, int binding, int[] first, int[] second, boolean traversal) {
         this.binding = binding;
         this.first = first;
         this.second = second;
         // The debug menu rebuilds the renderer on toggle. Compile the corresponding
         // shader variant only when enabled and do no readbacks in normal play.
-        this.buffer = RenderStatistics.enabled ? new VkBuffer(ctx, (first.length + second.length) * 4L) : null;
+        hierarchy = traversal && TerrainDiagnostics.HIERARCHY;
+        printf = traversal && TerrainDiagnostics.PRINTF
+                ? new ShaderPrintf(-1, line -> Logger.info("Vulkan shader printf " + line), null) : null;
+        // Append the stream to the counter block so debug mode costs no extra descriptor.
+        long bytes = (first.length + second.length) * 4L + (printf == null ? 0 : 4L * (1 + printfWords()));
+        this.buffer = RenderStatistics.enabled || hierarchy || printf != null ? new VkBuffer(ctx, bytes) : null;
         if (buffer != null) {
             Arrays.fill(first, 0);
             Arrays.fill(second, 0);
         }
     }
+
+    ShaderPrintf printf() { return printf; }
+    int printfWords() { return printf == null ? 0 : 128; }
 
     boolean enabled() { return buffer != null; }
 
@@ -54,7 +72,19 @@ final class VkLodStatistics {
     }
 
     void read(VkDownloadStream downloads) {
-        if (enabled()) downloads.download(buffer, (ptr, size) -> decode(ptr, size, first, second));
+        if (enabled()) downloads.download(buffer, this::readback);
+    }
+
+    private void readback(long ptr, long size) {
+        if (size != buffer.size()) throw new IllegalArgumentException("LOD readback size");
+        long counters = (first.length + second.length) * 4L;
+        decode(ptr, counters, first, second);
+        if (!hierarchy && printf == null) return;
+        if (Arrays.stream(first).sum() == 0 && (printf == null || MemoryUtil.memGetInt(ptr + counters) == 0)) return;
+        if (debugFrame++ % 120 != 0) return;
+        if (hierarchy) Logger.info("Vulkan hierarchy L0-L" + (first.length - 1)
+                + " traversed=" + Arrays.toString(first) + " rendered=" + Arrays.toString(second));
+        if (printf != null) printf.processResult(ptr + counters, size - counters);
     }
 
     static void decode(long ptr, long size, int[] first, int[] second) {

@@ -197,6 +197,7 @@ public final class VulkanComputeRegression {
                 if (deliveries[0] != 3) throw new AssertionError("Duplicate callback");
                 System.out.println("PASS open host submission, callback ordering and deferred capture retirement");
             }
+            if (batch == 0) me.cortex.voxy.client.core.vk.render.TraversalDiagnosticsTest.run(ctx, upload, down);
             if (VulkanDevicePatcher.dynamicRenderingFeatureEnabled() && VkDynamicRendering.available(vk.device)) {
                 attachmentLoads(ctx, down);
             } else if (batch == 0) {
