@@ -31,7 +31,7 @@ public class ModelStore implements IModelStore {
 
     public ModelStore() {
         this.modelBuffer = new GlBuffer(MODEL_SIZE * (1<<16)).name("ModelData");
-        this.modelColourBuffer = new GlBuffer(4 * (1<<16)).name("ModelColour");
+        this.modelColourBuffer = new GlBuffer(4 * COLOUR_CAPACITY).name("ModelColour");
         var tex = this.textures = RenderResourceReuse.getOrCreateModelStoreTextureAtlas();
         this.ref = GlobalCleaner.CLEANER.register(this, ()->RenderResourceReuse.giveBackModelStoreTextureAtlas(tex));
 

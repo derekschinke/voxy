@@ -45,7 +45,7 @@ public class VkModelStore implements IModelStore {
         this.ctx = ctx;
         this.uploadStream = uploadStream;
         this.modelBuffer = new VkBuffer(ctx, IModelStore.MODEL_SIZE * (1L << 16)).zero();
-        this.modelColourBuffer = new VkBuffer(ctx, 4L * (1 << 16)).zero();
+        this.modelColourBuffer = new VkBuffer(ctx, 4L * COLOUR_CAPACITY).zero();
         this.atlas = new VkImage2D(ctx,
                 ModelFactory.MODEL_TEXTURE_SIZE * 3 * 256,
                 ModelFactory.MODEL_TEXTURE_SIZE * 2 * 256,

@@ -12,6 +12,15 @@ import org.lwjgl.system.MemoryUtil;
 // shared verbatim; only the atlas texture upload differs per API.
 public interface IModelStore {
     int MODEL_SIZE = 64;
+    // Up to 2,048 independently shaded models at all 512 addressable biome IDs.
+    int COLOUR_CAPACITY = 1 << 20;
+
+    static void checkColourCapacity(int models, int biomes) {
+        if (models < 0 || biomes < 0 || (long) models * biomes > COLOUR_CAPACITY) {
+            throw new IllegalStateException("Model colour table cannot fit " + models + " models and "
+                    + biomes + " biomes in " + COLOUR_CAPACITY + " entries");
+        }
+    }
 
     default boolean supportsCutoutLeaves() {
         return false;
