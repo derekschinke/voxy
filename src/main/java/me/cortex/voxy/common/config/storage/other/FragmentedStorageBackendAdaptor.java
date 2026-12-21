@@ -1,9 +1,9 @@
 package me.cortex.voxy.common.config.storage.other;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import me.cortex.voxy.common.Logger;
+import me.cortex.voxy.common.world.other.Mapper;
 import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.common.config.storage.StorageBackend;
 import me.cortex.voxy.common.config.storage.StorageConfig;
@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.LongConsumer;
 
 //Segments the section data into multiple dbs
@@ -22,10 +23,14 @@ public class FragmentedStorageBackendAdaptor extends StorageBackend {
     private final StorageBackend[] backends;
 
     public FragmentedStorageBackendAdaptor(StorageBackend... backends) {
-        this.backends = backends;
-        int len = backends.length;
-        if ((len&(len-1)) != 0) {
-            throw new IllegalArgumentException("Backend count not a power of 2");
+        validateCount(backends.length);
+        this.backends = backends.clone();
+        for (var backend : this.backends) Objects.requireNonNull(backend);
+    }
+
+    private static void validateCount(int count) {
+        if (count <= 0 || Integer.bitCount(count) != 1) {
+            throw new IllegalArgumentException("Backend count must be a positive power of two");
         }
     }
 
@@ -61,85 +66,61 @@ public class FragmentedStorageBackendAdaptor extends StorageBackend {
 
     @Override
     public void putIdMapping(int id, ByteBuffer data) {
-        //Replicate the mappings over all the dbs to mean the chance of recovery in case of corruption is 30x
+        // Isolate buffer positions when a backend consumes or rewinds the data.
         for (var backend : this.backends) {
-            backend.putIdMapping(id, data);
-        }
-    }
-
-    private record EqualingArray(byte[] bytes) {
-        @Override
-        public boolean equals(Object obj) {
-            return Arrays.equals(this.bytes, ((EqualingArray)obj).bytes);
-        }
-
-        @Override
-        public int hashCode() {
-            return Arrays.hashCode(this.bytes);
+            backend.putIdMapping(id, data.duplicate());
         }
     }
 
     @Override
     public Int2ObjectOpenHashMap<byte[]> getIdMappingsData() {
-        Object2IntOpenHashMap<Int2ObjectOpenHashMap<EqualingArray>> verification = new Object2IntOpenHashMap<>();
-        Int2ObjectOpenHashMap<EqualingArray> any = null;
+        var fragments = new ArrayList<Int2ObjectOpenHashMap<byte[]>>(this.backends.length);
+        var mappings = new Int2ObjectOpenHashMap<byte[]>();
+        var conflicts = new IntOpenHashSet();
         for (var backend : this.backends) {
-            var mappings = backend.getIdMappingsData();
-            if (mappings.isEmpty()) {
-                //TODO: log a warning and attempt to replicate the data the other fragments
-                continue;
+            var fragment = backend.getIdMappingsData();
+            fragments.add(fragment);
+            for (var entry : fragment.int2ObjectEntrySet()) {
+                byte[] previous = mappings.putIfAbsent(entry.getIntKey(), entry.getValue());
+                if (previous != null && !Arrays.equals(previous, entry.getValue())) conflicts.add(entry.getIntKey());
             }
-            var repackaged = new Int2ObjectOpenHashMap<EqualingArray>(mappings.size());
-            for (var entry : mappings.int2ObjectEntrySet()) {
-                repackaged.put(entry.getIntKey(), new EqualingArray(entry.getValue()));
+        }
+        // A partially replicated mapping must not disappear because another fragment lacks it.
+        // Resolve conflicting IDs individually. Never let hash iteration order break a tie.
+        for (int key : conflicts) {
+            var votes = new Object2IntOpenHashMap<ByteBuffer>();
+            int count = 0;
+            for (var fragment : fragments) {
+                byte[] value = fragment.get(key);
+                if (value == null) continue;
+                votes.addTo(ByteBuffer.wrap(value), 1);
+                count++;
             }
-            verification.addTo(repackaged, 1);
-            any = repackaged;
-        }
-        if (any == null) {
-            return new Int2ObjectOpenHashMap<>();
-        }
-
-        if (verification.size() != 1) {
-            Logger.error("Error id mapping not matching across all fragments, attempting to recover");
-            Object2IntMap.Entry<Int2ObjectOpenHashMap<EqualingArray>> maxEntry = null;
-            for (var entry : verification.object2IntEntrySet()) {
-                if (maxEntry == null) { maxEntry = entry; }
-                else {
-                    if (maxEntry.getIntValue() < entry.getIntValue()) {
-                        maxEntry = entry;
+            byte[] winner = null;
+            for (var entry : votes.object2IntEntrySet()) {
+                if (entry.getIntValue() > count / 2) winner = entry.getKey().array();
+            }
+            if (winner == null) {
+                winner = mappings.get(key);
+                for (var value : votes.keySet()) {
+                    if (!Mapper.equivalentMappings(key, winner, value.array())) {
+                        throw new IllegalStateException("Conflicting fragmented mapping " + key);
                     }
                 }
             }
-
-            var mapping = maxEntry.getKey();
-
-            var out = new Int2ObjectOpenHashMap<byte[]>(mapping.size());
-            for (var entry : mapping.int2ObjectEntrySet()) {
-                out.put(entry.getIntKey(), entry.getValue().bytes);
-            }
-            return out;
-        } else {
-            var out = new Int2ObjectOpenHashMap<byte[]>(any.size());
-            for (var entry : any.int2ObjectEntrySet()) {
-                out.put(entry.getIntKey(), entry.getValue().bytes);
-            }
-            return out;
+            mappings.put(key, winner);
         }
+        return mappings;
     }
 
     @Override
     public void flush() {
-        for (var db : this.backends) {
-            db.flush();
-        }
+        this.forEachChild(StorageBackend::flush);
     }
 
     @Override
     public void close() {
-        for (var db : this.backends) {
-            db.close();
-        }
+        this.forEachChild(StorageBackend::close);
     }
 
     @Override
@@ -157,12 +138,9 @@ public class FragmentedStorageBackendAdaptor extends StorageBackend {
 
         @Override
         public StorageBackend build(ConfigBuildCtx ctx) {
-            StorageBackend[] builtBackends = new StorageBackend[this.backends.size()];
-            for (int i = 0; i < this.backends.size(); i++) {
-                //TODO: put each backend in a different folder?
-                builtBackends[i] = this.backends.get(i).build(ctx);
-            }
-            return new FragmentedStorageBackendAdaptor(builtBackends);
+            validateCount(this.backends.size());
+            return new FragmentedStorageBackendAdaptor(openChildren(this.backends.size(),
+                    i -> this.backends.get(i).build(ctx)));
         }
 
         public static String getConfigTypeName() {
@@ -183,13 +161,16 @@ public class FragmentedStorageBackendAdaptor extends StorageBackend {
 
         @Override
         public StorageBackend build(ConfigBuildCtx ctx) {
-            StorageBackend[] builtBackends = new StorageBackend[this.count];
-            for (int i = 0; i < this.count; i++) {
-                ctx.pushPath(this.basePath+"_"+i);
-                builtBackends[i] = this.delegate.build(ctx);
-                ctx.popPath();
-            }
-            return new FragmentedStorageBackendAdaptor(builtBackends);
+            validateCount(this.count);
+            Objects.requireNonNull(this.basePath, "Missing fragmentation base path");
+            return new FragmentedStorageBackendAdaptor(openChildren(this.count, i -> {
+                ctx.pushPath(this.basePath + "_" + i);
+                try {
+                    return this.delegate.build(ctx);
+                } finally {
+                    ctx.popPath();
+                }
+            }));
         }
 
         public static String getConfigTypeName() {

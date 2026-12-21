@@ -76,14 +76,12 @@ public class ReadonlyCachingLayer extends StorageBackend {
 
     @Override
     public void flush() {
-        this.cache.flush();
-        this.onMiss.flush();
+        this.forEachChild(StorageBackend::flush);
     }
 
     @Override
     public void close() {
-        this.cache.close();
-        this.onMiss.close();
+        this.forEachChild(StorageBackend::close);
     }
 
     public static class Config extends StorageConfig {
@@ -97,7 +95,8 @@ public class ReadonlyCachingLayer extends StorageBackend {
 
         @Override
         public StorageBackend build(ConfigBuildCtx ctx) {
-            return new ReadonlyCachingLayer(this.cache.build(ctx), this.onMiss.build(ctx));
+            var children = openChildren(2, i -> (i == 0 ? this.cache : this.onMiss).build(ctx));
+            return new ReadonlyCachingLayer(children[0], children[1]);
         }
 
         public static String getConfigTypeName() {

@@ -1,13 +1,17 @@
 package me.cortex.voxy.common.world;
 
+import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.common.config.compressors.LZ4Compressor;
 import me.cortex.voxy.common.config.compressors.StorageCompressor;
 import me.cortex.voxy.common.config.compressors.ZSTDCompressor;
 import me.cortex.voxy.common.config.section.SectionSerializationStorage;
 import me.cortex.voxy.common.config.storage.StorageBackend;
+import me.cortex.voxy.common.config.storage.StorageConfig;
 import me.cortex.voxy.common.config.storage.inmemory.MemoryStorageBackend;
 import me.cortex.voxy.common.config.storage.lmdb.LMDBStorageBackend;
+import me.cortex.voxy.common.config.storage.other.BasicPathInsertionConfig;
 import me.cortex.voxy.common.config.storage.other.CompressionStorageAdaptor;
+import me.cortex.voxy.common.config.storage.other.FragmentedStorageBackendAdaptor;
 import me.cortex.voxy.common.config.storage.other.ReadonlyCachingLayer;
 import me.cortex.voxy.common.config.storage.rocksdb.RocksDBStorageBackend;
 import me.cortex.voxy.common.util.MemoryBuffer;
@@ -36,6 +40,8 @@ public final class StorageRoundTripTest {
         testReadThrough(new MemoryStorageBackend(), new MemoryStorageBackend());
         testCompressionLayers(LZ4Compressor::new);
         testCompressionLayers(() -> new ZSTDCompressor(3));
+        testFragments();
+        testFailedBuilds();
         testBadData();
         testFailedLoad();
     }
@@ -119,6 +125,105 @@ public final class StorageRoundTripTest {
         } finally {
             storage.close();
         }
+    }
+
+    private static void testFragments() {
+        var explicit = new FragmentedStorageBackendAdaptor.Config();
+        explicit.backends.add(new MemoryStorageBackend.Config());
+        explicit.backends.add(new MemoryStorageBackend.Config());
+        testStorage(explicit.build(new ConfigBuildCtx()), null);
+
+        var automatic = new FragmentedStorageBackendAdaptor.Config2();
+        automatic.basePath = "fragment";
+        automatic.count = 4;
+        automatic.delegate = new MemoryStorageBackend.Config();
+        var storage = automatic.build(new ConfigBuildCtx());
+        try {
+            var fragments = storage.getChildBackends();
+            storage.putIdMapping(7, ByteBuffer.allocateDirect(2).putShort((short) 5).flip().position(1));
+            for (var child : fragments) {
+                check(Arrays.equals(child.getIdMappingsData().get(7), new byte[]{5}), "Fragment lost mapping");
+            }
+            fragments.getFirst().putIdMapping(8, ByteBuffer.allocateDirect(1).put((byte) 3).flip());
+            fragments.getFirst().putIdMapping(7, ByteBuffer.allocateDirect(1).put((byte) 6).flip());
+            var recovered = storage.getIdMappingsData();
+            check(Arrays.equals(recovered.get(7), new byte[]{5}), "Lost majority");
+            check(Arrays.equals(recovered.get(8), new byte[]{3}), "Lost partially replicated ID");
+            fragments.getLast().putIdMapping(7, ByteBuffer.allocateDirect(1).put((byte) 6).flip());
+            try {
+                storage.getIdMappingsData();
+                throw new AssertionError("Arbitrary mapping on tied fragments");
+            } catch (IllegalStateException expected) {
+                check(expected.getMessage().contains("Conflicting fragmented mapping"), "Unexpected mapping failure");
+            }
+        } finally {
+            storage.close();
+        }
+    }
+
+    private static void testFailedBuilds() {
+        var ctx = new ConfigBuildCtx().pushPath("root");
+        var opened = new AtomicInteger();
+        var closed = new AtomicInteger();
+        var delegate = new StorageConfig() {
+            public StorageBackend build(ConfigBuildCtx context) {
+                if (opened.get() == 1) throw new IllegalStateException("Failed second open");
+                opened.incrementAndGet();
+                return new MemoryStorageBackend() {
+                    @Override public void close() {
+                        closed.incrementAndGet();
+                        super.close();
+                    }
+                };
+            }
+        };
+        var automatic = new FragmentedStorageBackendAdaptor.Config2();
+        automatic.delegate = delegate;
+        automatic.basePath = "slice";
+        for (int count : new int[]{0, -1, 3}) {
+            automatic.count = count;
+            try {
+                automatic.build(ctx);
+                throw new AssertionError("Invalid fragment count accepted");
+            } catch (IllegalArgumentException expected) {
+                check(opened.get() == 0, "Opened a database for invalid fragment count");
+            }
+        }
+        automatic.count = 2;
+        var explicit = new FragmentedStorageBackendAdaptor.Config();
+        explicit.backends.add(delegate);
+        explicit.backends.add(delegate);
+        var cache = new ReadonlyCachingLayer.Config();
+        cache.cache = cache.onMiss = delegate;
+        var path = new BasicPathInsertionConfig();
+        path.path = "nested";
+        for (var config : java.util.List.of(automatic, explicit, cache)) {
+            path.delegate = config;
+            opened.set(0);
+            closed.set(0);
+            try {
+                path.build(ctx);
+                throw new AssertionError("Ignored storage open failure");
+            } catch (IllegalStateException expected) {
+                check("Failed second open".equals(expected.getMessage()), "Unexpected open failure");
+                check(closed.get() == 1 && ctx.resolvePath().equals("root"), "Leaked storage or path");
+            }
+        }
+        var failure = new MemoryStorageBackend() {
+            @Override public void close() {
+                super.close();
+                throw new IllegalStateException("Failed close");
+            }
+        };
+        opened.set(0);
+        closed.set(0);
+        try {
+            new ReadonlyCachingLayer(failure, delegate.build(ctx)).close();
+            throw new AssertionError("Ignored storage close failure");
+        } catch (IllegalStateException expected) {
+            check("Failed close".equals(expected.getMessage()) && closed.get() == 1, "Skipped second close");
+        }
+        System.out.println("Fragment replication, conflict handling and partial-open rollback passed");
     }
 
     private static void testBadData() {

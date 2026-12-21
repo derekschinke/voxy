@@ -10,9 +10,11 @@ public class BasicPathInsertionConfig extends DelegateStorageConfig {
     @Override
     public StorageBackend build(ConfigBuildCtx ctx) {
         ctx.pushPath(this.path);
-        var storage = this.delegate.build(ctx);
-        ctx.popPath();
-        return storage;
+        try {
+            return this.delegate.build(ctx);
+        } finally {
+            ctx.popPath();
+        }
     }
 
     public static String getConfigTypeName() {
