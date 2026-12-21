@@ -6,6 +6,7 @@ import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 
 import java.util.Arrays;
+import java.util.function.IntUnaryOperator;
 
 import static org.lwjgl.opengl.GL41C.*;
 
@@ -21,12 +22,23 @@ final class Gl41ModelTable implements AutoCloseable {
     private boolean exhausted;
     private int buffer, texture, allocated, uploaded;
     private int unit, previous;
+    private IntUnaryOperator materials = id -> 0;
 
     Gl41ModelTable(int deviceLimit) {
         limit = Math.min(MAX_TEXELS, deviceLimit);
     }
 
-    synchronized int append(int model, int material, boolean translucent, BakedQuad quad) {
+    // Iris can replace its material map without replacing the world or its meshes.
+    // Rewrite only headers. Newly queued models see the same mapping under this lock.
+    synchronized void remap(IntUnaryOperator next) {
+        for (int i = 0; i < words.size(); i += (words.getInt(i + 2) & 2) != 0 ? 12 : 4) {
+            words.set(i + 1, next.applyAsInt(words.getInt(i)));
+        }
+        materials = next;
+        uploaded = 0;
+    }
+
+    synchronized int append(int model, boolean translucent, BakedQuad quad) {
         int slot = words.size() / 4;
         if (slot + (quad == null ? 1 : 3) > limit) {
             if (!exhausted) {
@@ -36,6 +48,7 @@ final class Gl41ModelTable implements AutoCloseable {
             }
             return Integer.MIN_VALUE | (translucent ? 1 << 30 : 0) | (model & 0x3fffffff);
         }
+        int material = materials.applyAsInt(model);
         words.add(model);
         words.add(material);
         words.add((translucent ? 1 : 0) | (quad == null ? 0 : 2));

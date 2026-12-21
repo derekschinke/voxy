@@ -2,11 +2,8 @@ package me.cortex.voxy.client.core;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.world.other.Mapper;
-import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
@@ -69,7 +66,7 @@ final class Gl41TerrainMesh {
     }
     private record Layer(int direction, int cullFace, Surface surface) {}
     private record Model(Surface[] cube, Layer[] detail, Surface liquid) {}
-    private record ModelKey(int modelId, int material, boolean translucent, BakedQuad quad) {}
+    private record ModelKey(int modelId, boolean translucent, BakedQuad quad) {}
 
     private final long[] blocks = new long[SIZE];
     private final int[] types = new int[SIZE];
@@ -84,14 +81,12 @@ final class Gl41TerrainMesh {
     private final WorldEngine world;
     private final Registry<Biome> registry;
     private final Biome[] biomes = new Biome[512];
-    private final Object2IntMap<BlockState> materials;
     private boolean fullResolution;
 
     Gl41TerrainMesh(WorldEngine world, Gl41ModelTable table) {
         this.table = table;
         this.world = world;
         this.registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BIOME);
-        this.materials = IrisUtil.irisPipelineActive() ? WorldRenderingSettings.INSTANCE.getBlockStateIds() : null;
     }
 
     Data build(long key) {
@@ -408,9 +403,8 @@ final class Gl41TerrainMesh {
     private Surface surface(BlockState state, int tint, TextureAtlasSprite sprite, ChunkSectionLayer layer,
                             boolean leaves, BakedQuad quad) {
         boolean blend = layer == ChunkSectionLayer.TRANSLUCENT && !leaves;
-        int material = materials == null ? 0 : materials.getOrDefault(state, 0);
-        int slot = descriptors.computeIfAbsent(new ModelKey(Block.getId(state), material, blend, quad),
-                key -> table.append(key.modelId, key.material, key.translucent, key.quad));
+        int slot = descriptors.computeIfAbsent(new ModelKey(Block.getId(state), blend, quad),
+                key -> table.append(key.modelId, key.translucent, key.quad));
         int flags = (Math.min(2047, sprite.contents().width()) << 19)
                 | (layer == ChunkSectionLayer.CUTOUT || leaves ? 1 << 30 : 0) | (leaves ? 1 << 31 : 0);
         int emission = Math.max(state.getLightEmission(), quad == null ? 0 : quad.materialInfo().lightEmission());

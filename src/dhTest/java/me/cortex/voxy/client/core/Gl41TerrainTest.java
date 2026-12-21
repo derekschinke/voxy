@@ -138,8 +138,9 @@ public final class Gl41TerrainTest {
 
     private static void checkModels() {
         var table = new Gl41ModelTable(4);
-        check(table.append(423, -17, true, slab()) == 0, "quad offset");
-        check(table.append(1204, 32321, false, null) == 3, "ordinary surface offset");
+        table.remap(model -> model == 423 ? -17 : 32321);
+        check(table.append(423, true, slab()) == 0, "quad offset");
+        check(table.append(1204, false, null) == 3, "ordinary surface offset");
         int[] words = table.pendingWords();
         check(words.length == 16 && words[0] == 423 && words[1] == -17 && words[2] == 3, "translucent quad");
         check(words[12] == 1204 && words[13] == 32321 && words[14] == 0, "opaque model");
@@ -150,8 +151,12 @@ public final class Gl41TerrainTest {
             check((words[8 + i] & 65535) == (i & 1) * 65535 && (words[8 + i] >>> 16) == (i < 2 ? 65535 : 32768),
                     "triangle strip UV");
         }
+        table.remap(model -> model + 9);
+        int[] remapped = table.pendingWords();
+        check(remapped[1] == 432 && remapped[13] == 1213, "pack material remap");
+        check(java.util.Arrays.equals(words, 4, 12, remapped, 4, 12), "remap preserves shape and UV");
         check(Gl41ModelTable.component(-1) == 0 && Gl41ModelTable.component(2) == 768, "extended bounds");
-        check(table.append(42, 0, true, slab()) == (0xc0000000 | 42) && table.pendingWords().length == 16, "capacity");
+        check(table.append(42, true, slab()) == (0xc0000000 | 42) && table.pendingWords().length == 16, "capacity");
     }
 
     static String source(Class<?> owner, String field) throws ReflectiveOperationException {

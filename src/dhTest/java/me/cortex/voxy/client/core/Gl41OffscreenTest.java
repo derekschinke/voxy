@@ -93,13 +93,17 @@ public final class Gl41OffscreenTest {
         try (var table = new Gl41ModelTable(glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE))) {
             int priorBinding = glGenBuffers();
             glBindBuffer(GL_TEXTURE_BUFFER, priorBinding);
-            int slot = table.append(351, -17, true, Gl41TerrainTest.slab());
+            int slot = table.append(351, true, Gl41TerrainTest.slab());
             table.bind();
             check(glGetInteger(GL_TEXTURE_BUFFER) == priorBinding, "buffer state leaked");
             table.unbind();
-            for (int i = 0; i < 1500; i++) table.append(i, i + 1, false, null);
+            for (int i = 0; i < 1500; i++) table.append(i, false, null);
             table.bind();
             check(table.gpuBytes() == 32768, "model table growth");
+            table.unbind();
+            table.remap(id -> id + 7);
+            table.bind();
+            check(table.gpuBytes() == 32768, "remap reused allocated table");
             int[] face = {(5 << 15) | (16 << 19), 0xffffffff, slot, 0x80008000, 0xffffffff};
             glBufferData(GL_ARRAY_BUFFER, face, GL_STATIC_DRAW);
             int program = Gl41TerrainRenderer.createProgram(Gl41TerrainTest.source(Gl41TerrainRenderer.class, "FRAGMENT"));
@@ -108,7 +112,14 @@ public final class Gl41OffscreenTest {
             glUniform2f(glGetUniformLocation(program, "vxDepthExtent"), SIZE, SIZE);
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            draw();
+            try (var timer = new Gl41Timer()) {
+                check(timer.begin(), "start timer");
+                draw();
+                timer.end();
+                glFinish();
+                check(timer.begin() && timer.status().endsWith(" ms"), "timer readback");
+                timer.end();
+            }
             int red = pixel(16);
             check(Math.abs(red - 110) <= 1 && pixel(48) == 0, "blended slab silhouette, red=" + red);
             glUniform1i(glGetUniformLocation(program, "vxMaskLoaded"), 1);

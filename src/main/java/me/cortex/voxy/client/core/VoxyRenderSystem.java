@@ -583,7 +583,7 @@ public class VoxyRenderSystem {
 
     public void addDebugInfo(List<String> debug) {
         if (this.gl41 != null) {
-            debug.add(this.gl41.status());
+            this.gl41.addDebugInfo(debug);
             return;
         }
         if (this.vkCore != null) {

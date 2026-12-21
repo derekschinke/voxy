@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core;
 
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
+import me.cortex.voxy.client.RenderStatistics;
 import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.rendering.bounding.StreamedBoundStore;
@@ -10,7 +11,9 @@ import me.cortex.voxy.common.world.WorldEngine;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.resources.Identifier;
 import org.joml.FrustumIntersection;
@@ -62,6 +65,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private boolean firstDraw = true;
     private int sampleQuery = Boolean.getBoolean("voxy.debug") ? glGenQueries() : 0;
     private boolean queryPending;
+    private Object materialMap;
+    private final Gl41Timer gpuTimer = new Gl41Timer();
     private volatile boolean closed;
 
     private record Result(long key, Gl41TerrainMesh.Data data) {}
@@ -142,6 +147,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             coverageBound = true;
             collectDraws(camera, matrices);
             if (draws.isEmpty()) return;
+            var currentMaterials = IrisUtil.irisPipelineActive() ? WorldRenderingSettings.INSTANCE.getBlockStateIds() : null;
+            if (materialMap != currentMaterials) {
+                modelTable.remap(currentMaterials == null ? id -> 0
+                        : id -> currentMaterials.getOrDefault(Block.stateById(id), 0));
+                materialMap = currentMaterials;
+            }
             modelTable.bind();
             modelsBound = true;
             glDisable(GL_CULL_FACE);
@@ -183,6 +194,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             var clip = pack.active() ? pack.projection() : matrices.projection();
             var matrix = new Matrix4f(clip).mul(matrices.modelView()).get(new float[16]);
             boolean countSamples = beginSampleCheck();
+            boolean timed = RenderStatistics.enabled && gpuTimer.begin();
             try {
                 renderPass(false, matrix, reversed, fog, iris);
                 if (!iris && ambient.available()) {
@@ -201,6 +213,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     renderPass(true, matrix, reversed, fog, iris);
                 }
             } finally {
+                if (timed) gpuTimer.end();
                 if (countSamples) glEndQuery(GL_SAMPLES_PASSED);
             }
             if (pack.active()) pack.finish(matrices.projection());
@@ -666,11 +679,31 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         return "Voxy OpenGL 4.1: " + drawn + " faces, " + meshes.size() + "/" + visible.size() + " sections checked";
     }
 
+    public void addDebugInfo(List<String> debug) {
+        debug.add(status());
+        long bytes = 0;
+        for (var mesh : meshes.values()) bytes += (long) mesh.faces * Gl41TerrainMesh.WORDS * Integer.BYTES;
+        debug.add("GL 4.1 geometry " + bytes / 1024 + " KiB, models " + modelTable.gpuBytes() / 1024
+                + " KiB, pending " + pending.size() + ", ready " + ready.size() + ", retries " + retryAfter.size());
+        if (!RenderStatistics.enabled) return;
+        int[] sections = new int[WorldEngine.MAX_LOD_LAYER + 1];
+        long[] faces = new long[sections.length];
+        for (var draw : draws) {
+            int level = Integer.numberOfTrailingZeros(draw.size) - 5;
+            sections[level]++;
+            faces[level] += draw.mesh.faces;
+        }
+        debug.add("GL 4.1 submitted sections L0-L4 " + Arrays.toString(sections));
+        debug.add("GL 4.1 submitted faces L0-L4 " + Arrays.toString(faces));
+        debug.add("GL 4.1 translucent faces " + waterFaces + ", terrain GPU " + gpuTimer.status());
+    }
+
     @Override
     public void close() {
         closed = true;
         world.setDirtyCallback(null);
         worker.close();
+        gpuTimer.close();
         coverage.close();
         modelTable.close();
         ambient.close();
