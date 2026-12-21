@@ -50,7 +50,9 @@ These measurements identify missing terrain in this scene. The compatibility ima
 | ir33, ir34 | Dimension fog and End beam adjustments also depend on recognized source expressions. An Overworld pipeline log cannot establish the Nether or End result. |
 | ir35 | On desktop Mesa, stock Photon 1.3b failed to link deferred4_a because its shared-memory use was 36,860 bytes against a 32,768-byte limit. The `round2-photon-low` run activated Photon with the pack's own `SH_SKYLIGHT=false` option. This records one workaround for that device. It does not establish default support. |
 
-The short desktop switching run confirmed shader activation but lost much of the right hill after switches. The foreground texture check missed this case. Compare the right-hill region in `runtime/switch.csv` and longer settled runs before treating a pack switch as visually complete.
+The short desktop switching run confirmed shader activation but lost much of the right hill after switches. The foreground texture check missed this case. With the same build and a wait of 24 rendered frames, all six captures in `round2-sw24` passed the right-hill texture check, including BSL after reactivation and Unbound after reload. Compare `runtime/switch.csv` with `runtime/switch-settled.csv`. Frames can still be incomplete soon after switching.
+
+The Photon 1.3b follow-up used `SH_SKYLIGHT=false` for both paths. Desktop GL passed the eight, two and restored eight chunk captures in `runtime/photon.csv`. The compatibility run used `rc1.jar` (SHA-256 prefix `75aa761c`). Its log recorded opaque output 1 and translucent outputs 13 and 16. Both captures passed the camera, active-shader and texture checks in `runtime/iris-rc1-photon.csv`. At two chunks the forest luma was 42.08 on the compatibility path and 43.59 on desktop. The snowy peak silhouette differed, and the water boundary on the right was more angular in the compatibility image. The runs used different builds and frame waits.
 
 ## Rechecking
 
