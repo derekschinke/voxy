@@ -2,6 +2,7 @@ package me.cortex.voxy.client.core.vk.render;
 
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import me.cortex.voxy.client.config.VoxyConfig;
+import me.cortex.voxy.client.RenderStatistics;
 import me.cortex.voxy.client.core.RenderProperties;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
 import me.cortex.voxy.client.core.rendering.Viewport;
@@ -57,6 +58,8 @@ public class VkTraversal {
     private static final int NODE_QUEUE_SOURCE_BINDING = 6;
     private static final int NODE_QUEUE_SINK_BINDING = 7;
     private static final int RENDER_TRACKER_BINDING = 8;
+    private static final int STATISTICS_BINDING = 9;
+    private final VkLodStatistics statistics;
 
     private final VkFrameCtx ctx;
     private final VkUploadStream uploadStream;
@@ -88,6 +91,8 @@ public class VkTraversal {
         this.nodeCleaner = nodeCleaner;
         this.meshGen = meshGen;
         this.localWorkSizeBits = resolveLocalWorkSizeBits(ctx);
+        this.statistics = new VkLodStatistics(ctx, STATISTICS_BINDING,
+                RenderStatistics.hierarchicalTraversalCounts, RenderStatistics.hierarchicalRenderSections);
 
         this.requestBuffer = new VkBuffer(ctx, MAX_REQUEST_QUEUE_SIZE * 8L + 8).zero();
         this.nodeBuffer = new VkBuffer(ctx, nodeManager.maxNodeCount * 16L).fill(-1);
@@ -118,13 +123,15 @@ public class VkTraversal {
                         .def("NODE_QUEUE_SOURCE_BINDING", NODE_QUEUE_SOURCE_BINDING)
                         .def("NODE_QUEUE_SINK_BINDING", NODE_QUEUE_SINK_BINDING)
                         .def("RENDER_TRACKER_BINDING", RENDER_TRACKER_BINDING)
+                        .defIf("HAS_STATISTICS", statistics.enabled())
+                        .def("STATISTICS_BUFFER_BINDING", STATISTICS_BINDING)
                         .build()),
                 4,
-                List.of(VkShaderPipeline.sampler(HIZ_BINDING), VkShaderPipeline.ubo(SCENE_UNIFORM_BINDING),
+                statistics.bindings(List.of(VkShaderPipeline.sampler(HIZ_BINDING), VkShaderPipeline.ubo(SCENE_UNIFORM_BINDING),
                         VkShaderPipeline.ssbo(REQUEST_QUEUE_BINDING), VkShaderPipeline.ssbo(RENDER_QUEUE_BINDING),
                         VkShaderPipeline.ssbo(NODE_DATA_BINDING), VkShaderPipeline.ssbo(NODE_QUEUE_META_BINDING),
                         VkShaderPipeline.ssbo(NODE_QUEUE_SOURCE_BINDING), VkShaderPipeline.ssbo(NODE_QUEUE_SINK_BINDING),
-                        VkShaderPipeline.ssbo(RENDER_TRACKER_BINDING)));
+                        VkShaderPipeline.ssbo(RENDER_TRACKER_BINDING))));
     }
 
     private void addTLN(int id) {
@@ -213,11 +220,13 @@ public class VkTraversal {
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
 
+        statistics.reset(ctx);
         this.traversal.bind(cmd);
         for (int iter = 0; iter < MAX_ITERATIONS; iter++) {
             var source = iter == 0 ? this.topNodeIds : ((iter & 1) == 0 ? this.scratchQueueA : this.scratchQueueB);
             var sink = (iter & 1) == 0 ? this.scratchQueueB : this.scratchQueueA;
             try (var b = this.traversal.binder()) {
+                statistics.bind(b);
                 b.sampler(HIZ_BINDING, viewport.hiZ.pyramidView(), viewport.hiZ.sampler, VK_IMAGE_LAYOUT_GENERAL)
                         .ubo(SCENE_UNIFORM_BINDING, this.uniformBuffer)
                         .ssbo(REQUEST_QUEUE_BINDING, this.requestBuffer)
@@ -245,6 +254,7 @@ public class VkTraversal {
         }
         //Traversal compute -> download copy (transfer) + requestBuffer fill.
         this.ctx.computeToTransferBarrier();
+        statistics.read(downloadStream);
 
         //Download + reset the request queue
         this.downloadStream.download(this.requestBuffer, this::forwardDownloadResult);
@@ -289,6 +299,7 @@ public class VkTraversal {
     }
 
     public void free() {
+        statistics.free();
         this.traversal.free();
         this.requestBuffer.free();
         this.nodeBuffer.free();

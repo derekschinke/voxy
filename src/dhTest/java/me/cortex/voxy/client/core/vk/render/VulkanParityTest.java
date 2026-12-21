@@ -48,6 +48,16 @@ public final class VulkanParityTest {
 
     public static void main(String[] args) throws ReflectiveOperationException {
         blends();
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            long ptr = org.lwjgl.system.MemoryUtil.memAddress(stack.ints(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));
+            int[] a = new int[5], b = new int[5];
+            VkLodStatistics.decode(ptr, 40, a, b);
+            for (int i = 0; i < 5; i++) require(a[i] == i + 1 && b[i] == i + 6, "counter order " + i);
+            rejects(() -> VkLodStatistics.decode(ptr, 36, a, b), "counter size");
+        }
+        require(VkGpuTimer.timingLine(-1, -1).contains("pending"), "timing warmup");
+        require(VkGpuTimer.timingLine(4.125, -1).contains("not drawn"), "no translucent draw");
+        require(VkGpuTimer.timingLine(4.25, 1.25).contains("1.25 ms"), "timing units");
         require(VulkanContext.indirectBatchLimit(false, -1) == 1, "no multi-draw");
         require(VulkanContext.indirectBatchLimit(true, -1) == Integer.MAX_VALUE, "unsigned limit");
         require(VulkanContext.indirectBatchLimit(true, 65535) == 65535, "small multi-draw limit");

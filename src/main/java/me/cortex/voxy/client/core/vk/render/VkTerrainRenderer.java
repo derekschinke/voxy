@@ -1,5 +1,7 @@
 package me.cortex.voxy.client.core.vk.render;
 
+import me.cortex.voxy.client.RenderStatistics;
+
 import me.cortex.voxy.client.core.TerrainShadowMap;
 import me.cortex.voxy.client.core.vk.MinecraftVkHost;
 import me.cortex.voxy.client.core.vk.VkDynamicRendering;
@@ -71,6 +73,8 @@ public class VkTerrainRenderer {
     private final VkSectionGeometryData geometry;
     private final VkModelStore modelStore;
     private final VkGpuTimer gpuTimer;
+    private static final int STATISTICS_BINDING = 8;
+    private final VkLodStatistics statistics;
 
     //MoltenVK fixed-count fallback state: the last-known REAL per-pass draw counts,
     // read back from drawCountCallBuffer each frame. On desktop the GPU sources
@@ -209,6 +213,8 @@ public class VkTerrainRenderer {
         this.geometry = geometry;
         this.modelStore = modelStore;
         this.gpuTimer = gpuTimer;
+        this.statistics = new VkLodStatistics(ctx, STATISTICS_BINDING,
+                RenderStatistics.visibleSections, RenderStatistics.quadCount);
 
         this.uniform = new VkBuffer(ctx, 1024).zero();
         this.distanceCountBuffer = new VkBuffer(ctx, 1024L * 4 + VkViewport.TRANSLUCENT_DRAW_COUNT * 4L).zero();
@@ -239,6 +245,8 @@ public class VkTerrainRenderer {
 
         this.cmdGen = new VkShaderPipeline(ctx, "cmdgen.comp",
                 VkShaderSource.load("voxy:lod/gl46/cmdgen.comp", VkShaderSource.defs()
+                        .defIf("HAS_STATISTICS", statistics.enabled())
+                        .def("STATISTICS_BUFFER_BINDING", STATISTICS_BINDING)
                         .def("TRANSLUCENT_WRITE_BASE", 1024)
                         .def("TEMPORAL_OFFSET", TEMPORAL_OFFSET)
                         .def("TRANSLUCENT_OFFSET", TRANSLUCENT_OFFSET)
@@ -256,9 +264,9 @@ public class VkTerrainRenderer {
                         //as visible even when the visibility buffer does not mark it.
                         .defIf("VOXY_WATER_FORCE_VISIBLE", Boolean.getBoolean("voxy.waterForceVisible"))
                         .build()),
-                0, List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
+                0, statistics.bindings(List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
                         VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5),
-                        VkShaderPipeline.ssbo(6), VkShaderPipeline.ssbo(7)));
+                        VkShaderPipeline.ssbo(6), VkShaderPipeline.ssbo(7))));
 
         //Subgroup prefix sum on VK when the device advertises subgroup arithmetic
         // (MoltenVK/Metal simdgroups, NVIDIA, AMD, Intel — virtually every VK 1.1+
@@ -925,8 +933,10 @@ public class VkTerrainRenderer {
             vkCmdFillBuffer(cmd, this.distanceCountBuffer.buffer, 0, 1024L * 4, 0);
             this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            statistics.reset(ctx);
             this.cmdGen.bind(cmd);
             try (var b = this.cmdGen.binder()) {
+                statistics.bind(b);
                 b.ubo(0, this.uniform)
                         .ssbo(1, viewport.drawCallBuffer)
                         .ssbo(2, viewport.drawCountCallBuffer)
@@ -974,6 +984,7 @@ public class VkTerrainRenderer {
             // here was redundant with that draw barrier and serialised the GPU.
         }
 
+        statistics.read(downloadStream);
         if (VoxyDebugFluidStats.enabled() && (this.statsFrame++ % 20) == 0) {
             //One readback every 20 frames: how many sections the translucent pass
             //really drew last time. The counts sit at opaque@12, translucent@16,
@@ -1525,6 +1536,7 @@ public class VkTerrainRenderer {
     }
 
     public void free() {
+        statistics.free();
         this.prep.free();
         this.cmdGen.free();
         this.prefixSum.free();

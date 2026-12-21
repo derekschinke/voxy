@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core.vk.render;
 
 import me.cortex.voxy.client.VoxyClient;
+import me.cortex.voxy.client.RenderStatistics;
 import me.cortex.voxy.client.core.TerrainShadowMap;
 import me.cortex.voxy.client.core.rendering.bounding.ColumnStreamedBoundStore;
 import me.cortex.voxy.client.core.vk.VkRenderPasses;
@@ -564,6 +565,10 @@ public class VkRenderCore {
         this.renderGen.addDebugData(debug);
         this.nodeManager.addDebug(debug);
         this.ssao.addDebugInfo(debug);
+        if (RenderStatistics.enabled) {
+            RenderStatistics.addDebug(debug);
+            debug.add(this.gpuTimer.debug());
+        }
     }
 
     public void shutdown() {

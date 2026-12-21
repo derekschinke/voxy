@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core.vk.render;
 
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
+import me.cortex.voxy.client.RenderStatistics;
 import me.cortex.voxy.common.Logger;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
@@ -16,7 +17,7 @@ import static org.lwjgl.vulkan.VK10.*;
 /**
  * Opt-in GPU timing of each Voxy frame and of its translucent passes, from Vulkan timestamp queries.
  *
- * <p>-Dvoxy.gpuTimer=true turns it on. Without it no query pool exists and every method returns at once. A timed
+ * <p>The GPU debug overlay or -Dvoxy.gpuTimer=true enables the query pool. A timed
  * frame writes four timestamps: where the Voxy frame starts and ends, and where the translucent passes start and end.
  * They are read once the Minecraft submit that carried the frame has finished (see {@link VkFrameCtx}), so reading
  * never waits for the GPU. Every {@value #FRAMES_PER_LOG} timed frames the log gets one line with the mean of both
@@ -48,6 +49,7 @@ public final class VkGpuTimer implements VkFrameCtx.FrameRetireListener {
     private double windowFrameMillis;
     private int windowTranslucentFrames;
     private double windowTranslucentMillis;
+    private double lastFrameMillis = -1, lastTranslucentMillis = -1;
 
     private static final class Slot {
         final int firstQuery;
@@ -63,7 +65,7 @@ public final class VkGpuTimer implements VkFrameCtx.FrameRetireListener {
 
     public VkGpuTimer(VkFrameCtx ctx) {
         this.ctx = ctx;
-        if (!ENABLED) {
+        if (!ENABLED && !RenderStatistics.enabled) {
             this.queryPool = VK_NULL_HANDLE;
             this.nanosPerTick = 0;
             this.validBitsMask = 0;
@@ -168,8 +170,23 @@ public final class VkGpuTimer implements VkFrameCtx.FrameRetireListener {
         if (translucentStart >= 0 && translucentEnd >= 0) {
             translucentMillis = this.millisBetween(translucentStart, translucentEnd);
         }
-        this.addToWindow(slot.translucentOrder == null ? "none" : slot.translucentOrder, frameMillis,
-                translucentMillis);
+        lastFrameMillis = frameMillis;
+        lastTranslucentMillis = translucentMillis;
+        if (ENABLED) {
+            this.addToWindow(slot.translucentOrder == null ? "none" : slot.translucentOrder, frameMillis,
+                    translucentMillis);
+        }
+    }
+
+    String debug() {
+        if (queryPool == VK_NULL_HANDLE) return "Vulkan GPU timestamps unavailable";
+        return timingLine(lastFrameMillis, lastTranslucentMillis);
+    }
+
+    static String timingLine(double frame, double translucent) {
+        if (frame < 0) return "Vulkan GPU timing pending";
+        return String.format(java.util.Locale.ROOT, "Vulkan GPU %.2f ms, translucent %s", frame,
+                translucent < 0 ? "not drawn" : String.format(java.util.Locale.ROOT, "%.2f ms", translucent));
     }
 
     /** The timestamp of one mark, or -1 when the frame did not write it or the GPU has not made it available. */
