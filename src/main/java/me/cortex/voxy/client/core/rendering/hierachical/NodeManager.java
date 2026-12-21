@@ -395,12 +395,6 @@ public class NodeManager {
     }
 
     private void updateChildSectionsInner(long pos, int nodeId, byte childExistence) {
-        //Very complex and painful operation
-
-        if (childExistence == 0) {
-            Logger.warn("Inner node child existence is changing to 0, this is mild bad");
-        }
-
         //This works in 2 parts, adding and removing, adding is (surprisingly) much easier than removing
         // adding, either adds to a request, or creates a new request
         byte existence = this.nodeData.getNodeChildExistence(nodeId);
@@ -603,39 +597,55 @@ public class NodeManager {
 
 
         if (childExistence == 0) {
-            //We need to change the node from inner to leaf as it does not have any children
-            if (this.nodeData.isNodeRequestInFlight(nodeId))//Leaf nodes cannot have requests associated to them
-                throw new IllegalStateException();
-
-            if (this.nodeData.getNodeGeometry(nodeId) == NULL_GEOMETRY_ID) {
-                //throw new IllegalStateException("leaf nodes must have geometry");
-                Logger.error("Transforming inner node to leaf node while it has null geometry");
-                if (!this.nodeData.isNodeGeometryInFlight(nodeId)) {
-                    if ((this.watcher.get(pos) & UPDATE_TYPE_BLOCK_BIT) != 0) {
-                        throw new IllegalStateException("Watcher was already watching for geometry update, but geometry was null");
-                    }
-                    this.processRequest(pos);//Force geometry request
-                    if (((this.watcher.get(pos) & UPDATE_TYPE_BLOCK_BIT) == 0)||!this.nodeData.isNodeGeometryInFlight(nodeId)) {
-                        throw new IllegalStateException("Watcher must be watching for geometry update");
-                    }
-                }
-                //Set the geometry to EMPTY while the geometry update request is executing
-                //throw new IllegalStateException();
-                Logger.error("Setting geometry to EMPTY while request is inflight");
-                //TODO: figure out a better way to mark this for tracing verificaction and like less confusion
-                // (instead of like EMPTY_GEOMETRY_ID do like INFLIGHT_GEOMETRY_ID)
-                this.nodeData.setNodeGeometry(nodeId, EMPTY_GEOMETRY_ID);
-            }
-
-            if (this.nodeData.getChildPtr(nodeId) != SENTINEL_EMPTY_CHILD_PTR) {//This should only ever be the sentinal ptr
-                throw new IllegalStateException();
-            }
-
-            this.nodeData.setChildPtr(nodeId, -1);
-            int old = this.activeSectionMap.put(pos, NODE_TYPE_LEAF|nodeId);
-            this.nodeData.setAllChildrenAreLeaf(nodeId, false);//Node is leaf so is not all child leaf
-            this.invalidateNode(nodeId);
+            this.convertEmptyNodeToLeaf(pos, nodeId);
         }
+    }
+
+    private void convertEmptyNodeToLeaf(long pos, int nodeId) {
+        if (this.nodeData.isNodeRequestInFlight(nodeId) || this.nodeData.getChildPtr(nodeId) != SENTINEL_EMPTY_CHILD_PTR) {
+            throw new IllegalStateException("Empty node still has children or a pending child request at " + WorldEngine.pprintPos(pos));
+        }
+
+        if (this.nodeData.getNodeGeometry(nodeId) == NULL_GEOMETRY_ID) {
+            // The cleaner can evict an inner node's mesh. A leaf needs a placeholder until its mesh arrives.
+            this.processInnerRequest(pos, nodeId);
+            if ((this.watcher.get(pos) & UPDATE_TYPE_BLOCK_BIT) == 0 || !this.nodeData.isNodeGeometryInFlight(nodeId)) {
+                throw new IllegalStateException("Missing geometry request for leaf at " + WorldEngine.pprintPos(pos));
+            }
+            this.nodeData.setNodeGeometry(nodeId, EMPTY_GEOMETRY_ID);
+        }
+
+        this.nodeData.setChildPtr(nodeId, -1);
+        this.markLeaf(pos, nodeId);
+    }
+
+    private void markLeaf(long pos, int nodeId) {
+        int old = this.activeSectionMap.put(pos, NODE_TYPE_LEAF | nodeId);
+        if (old != (NODE_TYPE_INNER | nodeId)) {
+            throw new IllegalStateException("Expected an inner node at " + WorldEngine.pprintPos(pos));
+        }
+        this.nodeData.setAllChildrenAreLeaf(nodeId, false);
+        this.invalidateNode(nodeId);
+
+        if (this.topLevelNodes.contains(pos)) {
+            return;
+        }
+        // The parent becomes eligible for cleaning when its last inner child becomes a leaf.
+        int parent = this.activeSectionMap.get(makeParentPos(pos));
+        if ((parent & NODE_TYPE_MSK) != NODE_TYPE_INNER) {
+            throw new IllegalStateException("Expected an inner parent for " + WorldEngine.pprintPos(pos));
+        }
+        int parentId = parent & NODE_ID_MSK;
+        int firstChild = this.nodeData.getChildPtr(parentId);
+        int count = this.nodeData.getChildPtrCount(parentId);
+        for (int i = 0; i < count; i++) {
+            long child = this.nodeData.nodePosition(firstChild + i);
+            if ((this.activeSectionMap.get(child) & NODE_TYPE_MSK) != NODE_TYPE_LEAF) {
+                return;
+            }
+        }
+        this.nodeData.setAllChildrenAreLeaf(parentId, true);
+        this.invalidateNode(parentId);
     }
 
     private void recurseRemoveChildNodes(long pos) {
@@ -940,8 +950,11 @@ public class NodeManager {
                 if ((ppnId&NODE_TYPE_MSK) != NODE_TYPE_INNER) {
                     throw new IllegalStateException();
                 }
-                //Since this node isnt a leaf node anymore
-                this.nodeData.setAllChildrenAreLeaf(ppnId&NODE_ID_MSK, false);
+                ppnId &= NODE_ID_MSK;
+                if (this.nodeData.getAllChildrenAreLeaf(ppnId)) {
+                    this.nodeData.setAllChildrenAreLeaf(ppnId, false);
+                    this.invalidateNode(ppnId);
+                }
             }
         } else if (parentNodeType==NODE_TYPE_INNER) {
             //For this, only need to add the nodes to the existing child set thing (shuffle around whatever) dont ever have to remove nodes
@@ -1320,19 +1333,8 @@ public class NodeManager {
             //We cannot make the parent a leaf node with null geometry
             this.processRequest(pPos);//Request geometry
         } else {
-            //Convert to leaf node
-            this.recurseRemoveChildNodes(pPos);//TODO: make this download/fetch the data instead of just deleting it
-            //this.clearId(pId);
-
-            //Make node a leaf
-            int old = this.activeSectionMap.put(pPos, NODE_TYPE_LEAF|pId);
-            if (old == -1)
-                throw new IllegalStateException();
-            if ((old&NODE_TYPE_MSK)!=NODE_TYPE_INNER || (old&NODE_ID_MSK)!=pId)
-                throw new IllegalStateException();
-
-            //Mark all children as not leaf (as this is a leaf node)
-            this.nodeData.setAllChildrenAreLeaf(pId, false);
+            this.recurseRemoveChildNodes(pPos);
+            this.markLeaf(pPos, pId);
         }
     }
 

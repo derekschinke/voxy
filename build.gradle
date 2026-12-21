@@ -473,3 +473,4 @@ def regressionTest = { String name, String entryPoint ->
 
 regressionTest('checkDHColumns', 'commonImpl.importers.DHColumnReaderTest')
 regressionTest('checkChildUpdates', 'client.core.rendering.hierachical.ChildUpdateTest')
+regressionTest('checkEmptyNodes', 'client.core.rendering.hierachical.EmptyNodeTest')
