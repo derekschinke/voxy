@@ -2,6 +2,7 @@ package me.cortex.voxy.client.core.vk;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkMemoryBarrier;
 import org.lwjgl.vulkan.VkRenderingAttachmentInfo;
 import org.lwjgl.vulkan.VkRenderingInfo;
 
@@ -61,6 +62,22 @@ public final class VkRenderPasses {
         int depthLayout = minecraftTargets ? MinecraftVkHost.IMAGE_LAYOUT : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         try (MemoryStack stack = stackPush()) {
+            // Dynamic rendering instances do not declare subpass dependencies.
+            // Synchronize a previous STORE with this LOAD even when neither
+            // attachment changed layout. Only the same framebuffer region matters.
+            if (!clear && (color || depth)) {
+                int stages = color ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : 0;
+                int writes = color ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : 0;
+                int reads = color ? VK_ACCESS_COLOR_ATTACHMENT_READ_BIT : 0;
+                if (depth) {
+                    stages |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+                    writes |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+                    reads |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+                }
+                var barrier = VkMemoryBarrier.calloc(1, stack).sType$Default()
+                        .srcAccessMask(writes).dstAccessMask(reads | writes);
+                vkCmdPipelineBarrier(cmd, stages, stages, VK_DEPENDENCY_BY_REGION_BIT, barrier, null, null);
+            }
             var info = VkRenderingInfo.calloc(stack).sType$Default().layerCount(1);
             info.renderArea().offset().set(0, 0);
             info.renderArea().extent().set(width, height);

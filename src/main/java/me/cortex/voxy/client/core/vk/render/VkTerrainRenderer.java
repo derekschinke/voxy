@@ -1060,47 +1060,37 @@ public class VkTerrainRenderer {
     }
 
     private VkShaderPipeline irisTranslucent;
-    private VkIrisTerrain.Targets frameTargets;
-    private long irisOpaqueDepth;
 
-    boolean prepareIris(VkViewport viewport, VkIrisTerrain.Targets targets, long opaqueDepth) {
+    boolean prepareIris(VkViewport viewport, VkIrisTerrain.Targets targets) {
         this.ensureTerrainPipelines(viewport, this.packLighting.refresh(true));
         if (!this.terrainOpaque.packOutputs) return false;
-        if (targets.blended().length > 0 && !irisTranslucent.packOutputs) return false;
-        frameTargets = targets;
-        irisOpaqueDepth = opaqueDepth;
-        return true;
+        return targets.blended().length == 0 || (irisTranslucent != null && irisTranslucent.packOutputs);
     }
 
-    void finishIris() {
-        frameTargets = null;
-        irisOpaqueDepth = 0;
-    }
-
-    public void renderOpaque(VkViewport viewport, boolean beforeDeferred) {
+    void renderOpaque(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
         if ((this.pathCalls++ % 120) == 0) me.cortex.voxy.common.Logger.info("Voxy path: opaque");
         //Build pipelines BEFORE the section-count guard: within a frame geometry is
         // uploaded after this call (nodeManager.tick/buildDrawCalls), so renderTemporal/
         // renderTranslucent can see sectionCount>0 later this same frame. If we skipped
         // ensure here when the count is momentarily 0, those calls would bind a null
         // pipeline. ensureTerrainPipelines is idempotent (no-op once built for the format).
-        if (!beforeDeferred) this.ensureTerrainPipelines(viewport, this.packLighting.refresh(false));
+        if (frameTargets == null) this.ensureTerrainPipelines(viewport, this.packLighting.refresh(false));
         this.packLighting.upload(this.uploadStream, viewport);
         if (this.geometry.getSectionCount() == 0) return;
         this.uploadUniform(viewport);
         int cap = VkViewport.OPAQUE_DRAW_COUNT;
         int maxDraw = this.fixedCountBudget(this.fbOpaqueDraws, 1024, cap);
-        this.renderTerrain(viewport, viewport.colour, 0, 4 * 3, maxDraw, this.terrainOpaque);
+        this.renderTerrain(viewport, frameTargets, viewport.colour, 0, 4 * 3, maxDraw, this.terrainOpaque);
     }
 
-    public void renderTemporal(VkViewport viewport) {
+    void renderTemporal(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
         if ((this.pathCalls % 120) == 60) me.cortex.voxy.common.Logger.info("Voxy path: temporal");
         this.ensureTerrainPipelines(viewport, false);
         if (this.geometry.getSectionCount() == 0) return;
         int cap = VkViewport.TEMPORAL_DRAW_COUNT;
         int maxDraw = this.fixedCountBudget(this.fbTemporalDraws, 256, cap);
         var pipeline = this.terrainTemporal != null ? this.terrainTemporal : this.terrainOpaque;
-        this.renderTerrain(viewport, viewport.colour, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, pipeline);
+        this.renderTerrain(viewport, frameTargets, viewport.colour, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, pipeline);
     }
 
     /**
@@ -1149,7 +1139,8 @@ public class VkTerrainRenderer {
      * paints keeps its colour, and a tint that never shows up on screen means the
      * pass painted no pixel, not that a later pass covered it.
      */
-    public void renderTranslucent(VkViewport viewport) {
+    void renderTranslucent(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
+        if (frameTargets != null && frameTargets.targets().blended().length == 0) return;
         if ((this.pathCalls % 120) == 90) me.cortex.voxy.common.Logger.info("Voxy path: translucent");
         this.ensureTerrainPipelines(viewport, false);
         if (this.geometry.getSectionCount() == 0) return;
@@ -1170,7 +1161,7 @@ public class VkTerrainRenderer {
         //pipeline apart from empty geometry.
         VkShaderPipeline[] passPipelines = Boolean.getBoolean("voxy.directDrawOpaque")
                 ? new VkShaderPipeline[] {this.terrainOpaque}
-                : this.translucentPassPipelines();
+                : this.translucentPassPipelines(frameTargets);
         this.gpuTimer.mark(VkGpuTimer.Mark.TRANSLUCENT_START);
         for (var pipeline : passPipelines) {
             if (frameTargets == null && pipeline.hasBinding(OPAQUE_DEPTH_COPY_BINDING)) {
@@ -1178,7 +1169,7 @@ public class VkTerrainRenderer {
                 break;
             }
         }
-        this.renderTerrain(viewport, viewport.colourSSAO, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, passPipelines);
+        this.renderTerrain(viewport, frameTargets, viewport.colourSSAO, TRANSLUCENT_OFFSET * 5L * 4, 4 * 4, maxDraw, passPipelines);
         this.gpuTimer.mark(VkGpuTimer.Mark.TRANSLUCENT_END);
         this.probeTexel(viewport);
         if (countWater) {
@@ -1275,7 +1266,7 @@ public class VkTerrainRenderer {
      * -Dvoxy.translucentBehindWater ask for this frame (see renderTranslucent), and names the order for the GPU
      * timer's log.
      */
-    private VkShaderPipeline[] translucentPassPipelines() {
+    private VkShaderPipeline[] translucentPassPipelines(VkIrisTerrain.DrawTargets frameTargets) {
         if (frameTargets != null) return new VkShaderPipeline[] {this.irisTranslucent};
         boolean depthPass = Boolean.parseBoolean(System.getProperty("voxy.translucentDepthPass", "true"));
         boolean behindWater = this.behindWaterOrderAllowed
@@ -1451,7 +1442,8 @@ public class VkTerrainRenderer {
     //Each pipeline draws the same commands, in the given order, inside one render pass. A later
     // pipeline's depth, stencil and blend see what an earlier one wrote without a barrier, because
     // draws of one render pass keep their order for these.
-    private void renderTerrain(VkViewport viewport, me.cortex.voxy.client.core.vk.VkImage2D color,
+    private void renderTerrain(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets,
+                               me.cortex.voxy.client.core.vk.VkImage2D color,
                                long indirectOffset, long drawCountOffset, int maxDrawCount,
                                VkShaderPipeline... pipelines) {
         var cmd = this.ctx.cmd();
@@ -1462,7 +1454,7 @@ public class VkTerrainRenderer {
 
         if (frameTargets != null) {
             boolean water = color == viewport.colourSSAO;
-            long[] views = frameTargets.views(water);
+            long[] views = frameTargets.targets().views(water);
             if (views.length == 0) return;
             this.ctx.barrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT,
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
@@ -1489,7 +1481,7 @@ public class VkTerrainRenderer {
                 if (pipeline.hasBinding(13)) this.packLighting.bind(b, viewport, this.depthBoundSampler, pipeline.hasBinding(OPAQUE_DEPTH_COPY_BINDING));
                 if (pipeline.hasBinding(OPAQUE_DEPTH_COPY_BINDING)) {
                     // The exported Iris snapshot clears Minecraft's stencil sentinel to empty sky.
-                    b.sampler(OPAQUE_DEPTH_COPY_BINDING, frameTargets == null ? viewport.opaqueDepthCopy().view : irisOpaqueDepth,
+                    b.sampler(OPAQUE_DEPTH_COPY_BINDING, frameTargets == null ? viewport.opaqueDepthCopy().view : frameTargets.opaqueDepth(),
                             this.depthBoundSampler, frameTargets == null ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL);
                 }
                 b.push(cmd);

@@ -48,6 +48,12 @@ public final class VulkanParityTest {
 
     public static void main(String[] args) throws ReflectiveOperationException {
         blends();
+        // There must be no borrowed views to clean up after a skipped Iris frame,
+        // including returns before VkFrameCtx.beginFrame and failures during resize.
+        for (var field : VkTerrainRenderer.class.getDeclaredFields()) {
+            require(field.getType() != VkIrisTerrain.Targets.class && field.getType() != VkIrisTerrain.DrawTargets.class,
+                    "A borrowed Iris target escaped the rendering call: " + field.getName());
+        }
         me.cortex.voxy.client.core.vk.VulkanResourceTest.verify();
         try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
             long ptr = org.lwjgl.system.MemoryUtil.memAddress(stack.ints(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));

@@ -12,10 +12,11 @@ import java.util.List;
 import java.util.Objects;
 
 import static me.cortex.voxy.client.core.vk.VkUtil.check;
+import static org.lwjgl.vulkan.EXTDebugUtils.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * Optional real Vulkan compute exercise for a Vulkan 1.2 ICD. This test creates
+ * Optional graphics and compute exercise for a Vulkan 1.2 ICD. This test creates
  * its own device. It needs no window, Minecraft instance or shaderInt64 support.
  * Use VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation for validation output.
  */
@@ -30,10 +31,34 @@ public final class VulkanComputeRegression {
         try (var stack = MemoryStack.stackPush()) {
             var app = VkApplicationInfo.calloc(stack).sType$Default().apiVersion(VK12.VK_API_VERSION_1_2);
             var info = VkInstanceCreateInfo.calloc(stack).sType$Default().pApplicationInfo(app);
+            boolean validate = String.valueOf(System.getenv("VK_INSTANCE_LAYERS")).contains("VK_LAYER_KHRONOS_validation");
+            if (validate) {
+                info.ppEnabledExtensionNames(stack.pointers(stack.UTF8(VK_EXT_DEBUG_UTILS_EXTENSION_NAME),
+                        stack.UTF8(EXTValidationFeatures.VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME)));
+                info.pNext(VkValidationFeaturesEXT.calloc(stack).sType$Default()
+                        .pEnabledValidationFeatures(stack.ints(
+                                EXTValidationFeatures.VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT)));
+            }
             var address = stack.mallocPointer(1);
             check(vkCreateInstance(info, null, address), "vkCreateInstance");
             var instance = new VkInstance(address.get(0), info);
+            var errors = new java.util.concurrent.atomic.AtomicInteger();
+            var callback = VkDebugUtilsMessengerCallbackEXT.create((severity, type, data, user) -> {
+                errors.incrementAndGet();
+                System.err.println(VkDebugUtilsMessengerCallbackDataEXT.create(data).pMessageString());
+                return VK_FALSE;
+            });
+            long messenger = 0;
             try {
+                if (validate) {
+                    var debug = VkDebugUtilsMessengerCreateInfoEXT.calloc(stack).sType$Default()
+                            .messageSeverity(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+                            .messageType(VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
+                                    | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT).pfnUserCallback(callback);
+                    var out = stack.mallocLong(1);
+                    check(vkCreateDebugUtilsMessengerEXT(instance, debug, null, out), "validation callback");
+                    messenger = out.get(0);
+                }
                 var count = stack.mallocInt(1);
                 check(vkEnumeratePhysicalDevices(instance, count, null), "count devices");
                 if (count.get(0) < 1) throw new IllegalStateException("No Vulkan physical device");
@@ -66,8 +91,12 @@ public final class VulkanComputeRegression {
                     vkDestroyDevice(device, null);
                 }
             } finally {
+                if (messenger != 0) vkDestroyDebugUtilsMessengerEXT(instance, messenger, null);
+                callback.free();
                 vkDestroyInstance(instance, null);
             }
+            if (errors.get() != 0) throw new AssertionError(errors.get() + " Vulkan validation errors");
+            if (validate) System.out.println("PASS Vulkan synchronization validation, zero errors");
         }
     }
 
@@ -77,6 +106,11 @@ public final class VulkanComputeRegression {
         try {
             var upload = new VkUploadStream(ctx, 65536);
             var down = new VkDownloadStream(ctx, 65536);
+            if (VulkanDevicePatcher.dynamicRenderingFeatureEnabled() && VkDynamicRendering.available(vk.device)) {
+                attachmentLoads(ctx, down);
+            } else if (batch == 0) {
+                System.out.println("SKIP dynamic rendering unavailable");
+            }
             var metadata = new VkBuffer(ctx, 32);
             var source = new VkBuffer(ctx, 256 * 4L).fill(1);
             var sink = new VkBuffer(ctx, 257 * 4L);
@@ -155,6 +189,90 @@ public final class VulkanComputeRegression {
             vk.destroy();
         }
         if (VkBuffer.getCount() != 0 || VkBuffer.getTotalSize() != 0) throw new AssertionError("Live buffer leak");
+    }
+
+    // Dynamic rendering does not supply an implicit dependency between separate
+    // render instances. Exercise setup -> terrain -> depth-only cull -> terrain
+    // and then two Iris-style passes in GENERAL layout on the same attachments.
+    private static void attachmentLoads(VkFrameCtx ctx, VkDownloadStream down) {
+        var color = new VkImage2D(ctx, 8, 8, 1, VK_FORMAT_R8G8B8A8_UNORM,
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, false);
+        var depth = new VkImage2D(ctx, 8, 8, 1, VK_FORMAT_D32_SFLOAT,
+                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, false);
+        var result = new VkBuffer(ctx, 8);
+        int colorStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        int depthStages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        color.transition(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0, colorStage, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+        depth.transition(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, 0, depthStages, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        var cmd = ctx.cmd();
+        var desc = new VkShaderPipeline.GfxDesc();
+        desc.name = "attachment load fixture";
+        desc.colorFormat = color.format;
+        desc.depthFormat = depth.format;
+        desc.depthCompare = VK_COMPARE_OP_GREATER;
+        desc.pushConstantBytes = Float.BYTES;
+        desc.vertGlsl = """
+                #version 450
+                layout(push_constant) uniform Input { float depth; };
+                void main() {
+                    vec2 p = vec2(gl_VertexIndex == 1 ? 3. : -1., gl_VertexIndex == 2 ? 3. : -1.);
+                    gl_Position = vec4(p, depth, 1.);
+                }
+                """;
+        desc.fragGlsl = """
+                #version 450
+                layout(location = 0) out vec4 color;
+                void main() { color = gl_FragCoord.z == .5 ? vec4(0,1,0,1) : vec4(0,0,1,1); }
+                """;
+        var pipeline = new VkShaderPipeline(ctx, desc);
+        var passes = ctx.passes();
+        for (int i = 0; i < 6; i++) {
+            if (i == 4) {
+                color.transition(VK_IMAGE_LAYOUT_GENERAL, colorStage, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                        colorStage, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+            }
+            boolean clear = i == 0;
+            String usage = clear ? VkRenderPasses.SETUP : i < 4 ? VkRenderPasses.LOAD : VkRenderPasses.PACK;
+            passes.begin(cmd, usage, color.view, i == 2 ? VK_FORMAT_UNDEFINED : color.format, depth.view, depth.format,
+                    8, 8, clear ? 1 : 0, 0, 0, 1, clear ? .25f : 0, 0);
+            if (i != 0 && i != 2) {
+                // Only the first green triangle may pass the reverse-Z test.
+                pipeline.bind(cmd);
+                VkCmd.setViewportScissor(cmd, 8, 8);
+                try (var stack = MemoryStack.stackPush()) {
+                    pipeline.pushConstants(cmd, stack.malloc(Float.BYTES).putFloat(0, i == 1 ? .5f : .375f));
+                }
+                vkCmdDraw(cmd, 3, 1, 0, 0);
+            }
+            passes.end(cmd);
+        }
+        try (var stack = MemoryStack.stackPush()) {
+            var region = VkBufferImageCopy.calloc(1, stack);
+            region.imageExtent().set(1, 1, 1);
+            for (var image : List.of(color, depth)) {
+                boolean isColor = image == color;
+                image.transition(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, isColor ? colorStage : depthStages,
+                        isColor ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+                region.imageSubresource().aspectMask(isColor ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT).layerCount(1);
+                region.bufferOffset(isColor ? 0 : 4);
+                vkCmdCopyImageToBuffer(cmd, image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, result.buffer, region);
+            }
+        }
+        boolean[] read = {false};
+        down.download(result, (ptr, size) -> {
+            if (MemoryUtil.memGetInt(ptr) != 0xff00ff00 || MemoryUtil.memGetFloat(ptr + 4) != .5f)
+                throw new AssertionError("Lost color or depth between dynamic rendering instances");
+            read[0] = true;
+        });
+        down.tick();
+        ctx.finishCaptureBatch();
+        if (!read[0]) throw new AssertionError("Missing attachment readback");
+        pipeline.free();
+        result.free();
+        color.free();
+        depth.free();
+        System.out.println("PASS dynamic rendering clear, depth-only, terrain and pack attachment loads");
     }
 
     // Use deliberately small adjacent slices, so even eight sections exercise

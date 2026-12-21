@@ -37,6 +37,14 @@ public final class VkIrisTerrain {
         }
     }
 
+    // Keep the borrowed views and the export image on the render call stack.
+    // A skipped frame or an exception must not leave any Iris target on a renderer.
+    record DrawTargets(Targets targets, long opaqueDepth) {}
+
+    DrawTargets drawTargets(Targets targets) {
+        return targets == null ? null : new DrawTargets(targets, opaque.view);
+    }
+
     private final VkFrameCtx ctx;
     private VkImage2D opaque, translucent;
     private VkShaderPipeline depth;
@@ -98,7 +106,7 @@ public final class VkIrisTerrain {
                 translucent = nextTranslucent;
             }
             compiling = targets;
-            if (!terrain.prepareIris(viewport, targets, opaque.view)) {
+            if (!terrain.prepareIris(viewport, targets)) {
                 throw new IllegalStateException("Missing a compatible terrain or translucent shader");
             }
             return true;

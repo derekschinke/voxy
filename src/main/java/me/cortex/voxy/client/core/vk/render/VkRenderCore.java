@@ -377,7 +377,8 @@ public class VkRenderCore {
             if (!prepared) this.boundRenderer.render(viewport, capture ? captureBounds : visibleSectionStream);
 
             // Captures already have current draw commands. Normal frames use the previous set.
-            this.terrainRenderer.renderOpaque(viewport, targets != null);
+            var drawTargets = this.irisTerrain.drawTargets(targets);
+            this.terrainRenderer.renderOpaque(viewport, drawTargets);
 
             if (!prepared) {
                 this.compositor.offscreenToSampled(viewport);
@@ -387,7 +388,7 @@ public class VkRenderCore {
                 this.downloadStream.tick();
                 traverse(viewport);
                 this.terrainRenderer.buildDrawCalls(viewport);
-                this.terrainRenderer.renderTemporal(viewport);
+                this.terrainRenderer.renderTemporal(viewport, drawTargets);
             }
             if (targets == null) {
                 this.ssao.compute(viewport, rt);
@@ -396,7 +397,7 @@ public class VkRenderCore {
                 this.irisTerrain.captureOpaque(viewport);
                 this.compositor.offscreenToAttachment(viewport);
             }
-            this.terrainRenderer.renderTranslucent(viewport);
+            this.terrainRenderer.renderTranslucent(viewport, drawTargets);
             //Flat ocean pass: last write to the SSAO colour image, the one the composite samples.
             //Called here so no early return inside a pass can skip it.
             if (targets == null) this.terrainRenderer.renderFlatWaterFinal(viewport);
@@ -433,6 +434,7 @@ public class VkRenderCore {
             // composite skipped itself because fog covers everything.
             this.frameCtx.barrier(
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                            | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
                             | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
                             | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
                             | VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -442,7 +444,6 @@ public class VkRenderCore {
                     VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
             this.gpuTimer.endFrame();
         } finally {
-            if (targets != null) this.terrainRenderer.finishIris();
             this.frameCtx.endFrame();
             this.frameCtx.pollRetired();
         }
