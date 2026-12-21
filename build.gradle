@@ -475,3 +475,14 @@ regressionTest('checkDHColumns', 'commonImpl.importers.DHColumnReaderTest')
 regressionTest('checkChildUpdates', 'client.core.rendering.hierachical.ChildUpdateTest')
 regressionTest('checkEmptyNodes', 'client.core.rendering.hierachical.EmptyNodeTest')
 regressionTest('checkSaveRace', 'common.world.SaveRaceTest')
+
+// Build this separate Fabric mod only for an opt-in test in a disposable world.
+tasks.register('importRegressionJar', Jar) {
+    dependsOn dhTestClasses
+    archiveFileName = 'voxy-import-test.jar'
+    destinationDirectory = layout.buildDirectory.dir('import-test')
+    from(sourceSets.dhTest.output) {
+        include 'me/cortex/voxy/test/OverlappingImports.class'
+    }
+    from('src/dhTest/fabric.mod.json')
+}

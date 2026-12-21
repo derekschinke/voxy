@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "voxy_import_test",
+  "version": "1.0.0",
+  "name": "Voxy overlapping import regression test",
+  "environment": "client",
+  "entrypoints": { "client": ["me.cortex.voxy.test.OverlappingImports"] },
+  "depends": { "voxy": "*", "fabric-lifecycle-events-v1": "*" }
+}

@@ -1,0 +1,30 @@
+# Distant Horizons regression tests
+
+Run `./gradlew check` for the parser, renderer and save tests. They run without
+a Minecraft window. The standalone Voxy startup message `Running voxy without minecraft`
+is expected in these tests.
+
+## Repeat overlapping imports in Minecraft
+
+Use a **disposable instance and world**. The test writes to Voxy’s terrain cache.
+The test mod stays out of the regular Voxy JAR.
+
+1. Run `./gradlew build importRegressionJar`. Install the normal Voxy JAR with
+   its dependencies, Fabric API and `build/import-test/voxy-import-test.jar`.
+2. Copy two Overworld databases into the instance as `a.sqlite` and `b.sqlite`.
+   Choose databases with different terrain in the full-detail section at (0, 0).
+   Each must have enough populated sections to keep several workers busy.
+   Get the expected chunk counts from separate successful imports.
+3. Set `ingest_enabled` to `false` in `config/voxy-config.json`. Launch the game
+   with `-Dvoxy.verifyNodeManager=true -Dvoxy.testChunksA=557 -Dvoxy.testChunksB=4761`.
+   Replace the sample counts with the expected counts for your two files.
+4. Open a disposable single-player world whose folder is `saves/voxy-import-test`.
+   Stay in the Overworld. The test alternates A, B, A, B and changes Minecraft’s
+   and Voxy’s render distances during each import. It compares the blocks, biome
+   IDs and light across the 64 by 64 area at the origin after both B imports.
+5. Wait for `[ImportTest] PASS`, quit the game normally and copy
+   `logs/latest.log` to `import.log`. Add `-Dvoxy.testReload=true` to the same
+   launch arguments and reopen the world. Quit after `[ImportTest] Reloaded terrain hash`.
+6. Run `bash tools/check-import-regression.sh /path/to/import.log /path/to/logs/latest.log`
+   from the repository. The check fails on the three original warnings, missing
+   test results or a different terrain hash after restart.
