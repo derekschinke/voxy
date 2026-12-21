@@ -1,44 +1,54 @@
 {
   "runtime": {
     "reference": "26.3 source differential tests in current-model.log and current-mipper.log. No matching client or mods in the Loom cache. All fresh game comparisons use the 26.4 fork as control.",
-    "desktop-gl": "Mesa 23.3.1 llvmpipe GL 4.5. See verified-mods and verified-compute. final-sw24 is the earlier 0c15b7cf transition test. Native 4.6 and vendor drivers untested.",
-    "apple-gl41": "No native display. See runtime/display.log. CPU path on Mesa in verified-cpu and verified-iris, forced GL 4.1 context test in mac/software-gl41.log.",
+    "desktop-gl": "Mesa 23.3.1 llvmpipe GL 4.5 on an offscreen surface. See package-compute, package-compute-off, package-compute-iris and package-age. final-sw24 used 0c15b7cf. Native 4.6 and vendor drivers untested.",
+    "apple-gl41": "No native display. See runtime/display.log. CPU renderer exercised on Mesa in package-cpu, package-turn, package-off, package-iris, package-mods and package-dimensions. Forced GL 4.1 context tests are in mac/software-gl41.log.",
     "native-vulkan": "runtime/final-swift/client.log rejects the software device at Minecraft requirements. Vulkan commands and readbacks only in vulkan-attachment-validation.log.",
     "moltenvk": "Zero Metal devices in runtime/display.log. No new MoltenVK game frame.",
     "archive": "Historical 26.4 images remeasured in runtime/archive-recheck.log. Never transferred to this build as fresh results.",
     "cases": "Each assessment supplies the shared intent, baseline, remediation, history and acceptance test. A case inherits that evidence plus the named renderer and Iris mode. A mode-independent algorithm test has no game-frame implication. See each history scope. Unavailable switch, driver and host combinations remain unverified.",
-    "packaged": "49abc165. See verified-build.log and verified-rebuild.log. Earlier runs named final-* tested 0c15b7cf. rc-* except rc-control tested efce55ab.",
-    "control": "rc-control launched the original dfcd3742 distribution. Identical bare-settled.steps is the matched camera control. See runtime/verified-vs-control.csv.",
+    "packaged": "c88e9a2a. See package-build.log and package-rebuild.log. The verified-* trials used 49abc165. rc-* except rc-control used efce55ab. The final-* group used the earlier 0c15b7cf.",
+    "control": "rc-control ran the original 26.4 distribution dfcd3742. Matched 24-frame test in runtime/package-compare.csv. Compare identical game, config, camera and test driver inputs, with the mod JAR replaced.",
     "softwareProfiles": {
       "cpu-absent": [
-        "verified-cpu",
+        "package-cpu",
         "rc-rain",
-        "rc-control"
+        "rc-control",
+        "package-mods",
+        "package-turn",
+        "package-dimensions",
+        "package-materials",
+        "package-coast"
       ],
       "cpu-off": [
-        "rc-off",
+        "package-off",
         "baseline-off2"
       ],
       "cpu-active": [
-        "verified-iris",
+        "package-iris",
         "final-mods",
         "iris-rc1-photon"
       ],
       "compute-absent": [
-        "verified-mods",
-        "rc-compute"
+        "package-compute",
+        "verified-mods"
       ],
       "compute-off": [
-        "final-sw24"
+        "package-compute-off",
+        "final-sw24",
+        "package-switch"
       ],
       "compute-active": [
-        "verified-compute",
+        "package-compute-iris",
+        "package-age",
         "rc-compute-mods",
         "final-sw24",
-        "round2-photon-low"
+        "round2-photon-low",
+        "package-switch"
       ]
     },
-    "softwareScope": "Entries are relative to runtime/. They identify available sessions, not a pass for every feature. inputs.sha256 ties each to a JAR. Scope is the inspection or test named in review and history."
+    "softwareScope": "Entries are relative to runtime/. They identify available sessions, not a pass for every feature. inputs.sha256 ties each to a JAR. Scope is the inspection or test named in review and history.",
+    "packageMeasurements": "See runtime/package-summary.csv, runtime/package-captures.csv and docs/parity/comparison.md for client logs, input controls, elapsed times, peak RSS and individual image hashes."
   },
   "external": [
     "bu03",
@@ -94,7 +104,9 @@
     "ir21",
     "ir22",
     "x14",
-    "x17"
+    "x17",
+    "co55",
+    "mo36"
   ],
   "additional": [
     {
@@ -305,11 +317,23 @@
       "forkSource": [
         "src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java"
       ]
+    },
+    {
+      "id": "x20",
+      "category": "re",
+      "feature": "Delayed compute refinement after a distance change",
+      "upstream": "The traversal can retain a coarse parent until child geometry is available. No paired 26.3 runtime result.",
+      "baseline": "No timed matched 26.3 control. Previously observed a coarse canopy during an early shader switch.",
+      "discrepancy": "The right forest appeared as large raised blocks after a distance change in 26.4. A texture-presence check alone did not detect this.",
+      "forkSource": [
+        "src/main/resources/assets/voxy/shaders/lod/hierarchical/traversal_dev.comp",
+        "src/main/java/me/cortex/voxy/client/core/rendering/hierachical/HierarchicalOcclusionTraverser.java"
+      ]
     }
   ],
   "limits": {
     "bu03": "26.4 release uses Sodium 0.9.4. No matching 0.9.3 compatibility test.",
-    "in15": "26.4 login and spawn packets do not provide the old seed. Unknown resets behind one endpoint can collide.",
+    "in15": "Minecraft 26.4 does not send the earlier seed on this path. Automatic discrimination after an invisible reset needs a stable server signal. Explicit per-server assignments and manual rotation remain necessary.",
     "in17": "The prior obfuscated seed and base directory are required to reopen a legacy database without guessing.",
     "co10": "GL 4.1 retains the 512-chunk safety limit until a measured allocation budget replaces it.",
     "in38": "The pinned Vivecraft metadata excludes 26.4. Per-eye captures remain unverified.",
@@ -334,7 +358,7 @@
     "x15": "Temporary holes at six frames. Recheck warm-up on real hardware and compare far silhouettes after replay.",
     "x16": "Six-frame Mesa recovery. Need high- and low-frame-rate comparisons on the physical backends.",
     "x17": "No validation of a rejected pack in a live Vulkan client.",
-    "x19": "A 24-frame wait restored the eight-chunk ridge on 0c15b7cf but failed on 49abc165. The CPU scheduler still needs attention.",
+    "x19": "Two instrumented 24-frame schedules restored the initial and return peak. There is no guaranteed latency for a cold cache.",
     "x18": "30 Mesa failures tested worker, callback and buffer cleanup. Renderer allocation stages simulated. Other unfinished components can still own private resources.",
     "x12": "Hardware page operation unavailable. Arithmetic, stale error separation and persistent errors tested without a sparse device.",
     "x14": "SwiftShader readbacks passed. Real pack rendering and presentation barriers need a live Vulkan device.",
@@ -345,13 +369,17 @@
     "re09": "Resize rollback tested on Vulkan fixtures. Multiple eye targets require a compatible VR runtime.",
     "ir19": "Pack jitter still needs a matched visibility shift on Vulkan. Check edge coverage before changing culling.",
     "ir31": "An angular water edge remains visible on compatibility GL with Photon. Pool brightness and material reflections remain unverified.",
-    "in08": "Partial GL startup and rejected Vulkan configurations tested under fault injection. Complete in-game failure and recovery sequences on native devices are still needed."
+    "in08": "Partial GL startup and rejected Vulkan configurations tested under fault injection. Complete in-game failure and recovery sequences on native devices are still needed.",
+    "da33": "No conditional router exists in either revision. The test covers explicit rejection of an unavailable configuration. No routing behavior was validated.",
+    "x07": "The sampled grid improved in the compute GL path. Check other weather and camera angles. CPU GL uses different shaders. Vulkan water and depth require live captures.",
+    "x20": "After an Unbound reload the right forest still showed coarse blocks at 24 frames. Trace arrival by visible node level on real devices before tuning request priority. Record worst-case latency under pressure and compare missed near sections."
   },
   "actions": {
     "in15": "Use a known world discriminator. Check reconnects to a proxy with two worlds and a reset.",
     "co10": "Measure resident CPU and GPU bytes during motion. Implement and verify eviction under pressure before extending the range.",
     "ir18": "Classify read-only blocks eligible for texture buffer conversion and exercise writable blocks on an SSBO-capable renderer.",
-    "re24": "Compare the cost and false occlusion rate of conservative CPU depth tiles against frustum-only selection."
+    "re24": "Compare the cost and false occlusion rate of conservative CPU depth tiles against frustum-only selection.",
+    "x20": "Trace the rebuild and request queue, then evaluate screen-area prioritization within the existing bounded queue. Validate motion, CPU time and geometry pressure before raising limits."
   },
   "updates": [
     {
@@ -382,9 +410,13 @@
       "ids": "co55 mo36",
       "commit": "f3008813",
       "status": "Implemented, verification pending",
-      "current": "Recording follows resident geometry. After 100,000 replacements payload was zero by default and 96 bytes when enabled.",
+      "current": "Vulkan flat-ocean recording follows resident geometry. Synthetic payload after 100,000 replacements was zero by default and 96 bytes when enabled. GL has no overlay draw.",
       "test": "FlatWaterRegressionTest",
-      "evidence": "flat-water.log"
+      "evidence": "flat-water.log",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ]
     },
     {
       "ids": "ir21 ir22 re02",
@@ -478,7 +510,7 @@
       "ids": "co16 in13 in14 in15 in16 in17 in18 in19 in20 in21 da18 x06",
       "commit": "786dcd0a",
       "status": "Implemented, verification pending",
-      "current": "Use explicit saved-server names when configured. Keep old seed fallback and retain malformed or newer config bytes.",
+      "current": "Use explicit saved-server names when configured. Keep the old seed fallback and retain malformed or newer per-save storage configuration bytes.",
       "test": "WorldIdentityTest and StorageConfigTest",
       "evidence": "final-build.log"
     },
@@ -706,7 +738,7 @@
       ]
     },
     {
-      "ids": "mo24 mo28 mo36",
+      "ids": "mo24 mo28",
       "commit": "8c195099",
       "status": "Implemented, verification pending",
       "current": "Restore biome on waterlogged face paths and anchor the optional ocean to camera sections.",
@@ -733,9 +765,14 @@
       "ids": "mo29 mo34 mo35 x07",
       "commit": "8f3c80eb",
       "status": "Implemented, verification pending",
-      "current": "Remove overlapping water in the combined transparent pass. Ocean row variation declined in both camera positions.",
+      "current": "Removed overlapping water in the combined transparent pass. Ocean row variation fell at both distances from one camera on compute GL.",
       "test": "Compare ridge and short ocean crops with gl45-1",
-      "evidence": "runtime/water-grid-1/client.log"
+      "evidence": "water-grid-1.log",
+      "backends": [
+        "desktop-gl",
+        "native-vulkan",
+        "moltenvk"
+      ]
     },
     {
       "ids": "re43 re44 re45 x02",
@@ -1081,6 +1118,89 @@
       "current": "The packaged client loaded the access widener, 48 mixin registrations and 15 bundled libraries. Optional target-specific and server paths require separate tests.",
       "test": "Class and archive checks plus recorded game startup",
       "evidence": "verified-build.log"
+    },
+    {
+      "ids": "x19 re12 re14 re15 re16",
+      "commit": "c88e9a2a",
+      "status": "Implemented, verification pending",
+      "backends": [
+        "apple-gl41"
+      ],
+      "current": "Order visible siblings by parent frustum and elevation and refresh priorities on turns. Both test sequences recovered 81.37% peak coverage at eight chunks and 88.52% at two.",
+      "test": "Gl41TerrainTest plus two fixed-camera repeats against matched 49abc165 and dfcd3742 controls.",
+      "evidence": "mac/ridge-peaks.csv"
+    },
+    {
+      "ids": "bu05 bu16 bu17",
+      "commit": "c88e9a2a",
+      "status": "Implemented, verification pending",
+      "current": "Two deterministic package builds from a clean Git archive. The normal Gradle verification still needs a host that permits its local lock socket.",
+      "test": "24 Java programs and GL/Vulkan shaders under JDK 25, then byte-for-byte comparison.",
+      "evidence": "package-rebuild.log"
+    },
+    {
+      "ids": "bu01 bu02 bu04 bu06 bu07 bu09",
+      "commit": "c88e9a2a",
+      "status": "Implemented, verification pending",
+      "current": "Tested as a Fabric client mod with 48 mixins registered. See the run logs for the exact Loader, API, game, renderer and optional mods. Dedicated-server and optional entry paths remain separate.",
+      "test": "Verify the manifest, JAR hash, mod startup, terrain draw and client shutdown.",
+      "evidence": "package-build.log"
+    },
+    {
+      "ids": "mo36",
+      "commit": "8c195099",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ],
+      "status": "Implemented, verification pending",
+      "current": "Anchor the optional Vulkan ocean to camera sections.",
+      "test": "Model coverage and water probes",
+      "evidence": "water-coverage.log"
+    },
+    {
+      "ids": "in15",
+      "commit": "786dcd0a",
+      "status": "Blocked by external dependency",
+      "current": "Manual server assignments isolate configured endpoints. Unannounced resets behind the same address are not automatically identified.",
+      "test": "WorldIdentityTest covers explicit identity. Compare real reset and proxy handoffs with and without a server identity signal.",
+      "evidence": "docs/parity/storage.md"
+    },
+    {
+      "ids": "ir18",
+      "commit": "e3240467",
+      "backends": [
+        "apple-gl41"
+      ],
+      "iris": [
+        "active"
+      ],
+      "status": "Architecturally constrained",
+      "current": "GL 4.1 accepts shared declarations at index -1. Actual storage bindings still fall back. Desktop GL and Vulkan have separate binding paths.",
+      "test": "IrisShaderPatchRegression checks header snapshots and invalid indices. A writable buffer still requires native pack verification.",
+      "evidence": "docs/parity/iris.md"
+    },
+    {
+      "ids": "re12 x19",
+      "commit": "c88e9a2a",
+      "backends": [
+        "apple-gl41"
+      ],
+      "status": "Implemented, verification pending",
+      "current": "CPU renderer on Mesa recovered the ridge at both eight-chunk samples. After a 180-degree turn the opposite view was populated at six frames. The return view still changed above the review threshold.",
+      "test": "Compare package-cpu at 8, 2 and 8 chunks and package-turn at six and 24 frames, then compare the return view.",
+      "evidence": "docs/parity/comparison.md"
+    },
+    {
+      "ids": "x20",
+      "commit": "c88e9a2a",
+      "backends": [
+        "desktop-gl"
+      ],
+      "status": "Investigating",
+      "current": "On compute GL, two Unbound trials showed large canopy blocks after 16 frames. The extended trial showed finer terrain at 32 and 64. Shaders-off showed the same shape at 16.",
+      "test": "Switch eight to two chunks. Compare frame 16 against 32, then 32 against 64 in the same run. Repeat with a fixed view and no pack.",
+      "evidence": "runtime/package-delay.csv"
     }
   ],
   "reviews": [
@@ -1319,7 +1439,7 @@
       "next": "Complete the remaining scope described in iris.md for this ID, with the same camera, dimension and pack on matched native devices."
     }
   ],
-  "candidate": "49abc16569cb4887853484e6b59c7d1e394b5009",
+  "candidate": "c88e9a2a357246f7f417a9698fd88cf9500ad6e8",
   "caseOverrides": {
     "co33": {
       "desktop-gl": "Investigating"
@@ -1353,7 +1473,19 @@
     "x17": {
       "desktop-gl": "Investigating",
       "apple-gl41": "Requires hardware verification"
+    },
+    "in15": {
+      "desktop-gl": "Blocked by external dependency",
+      "apple-gl41": "Blocked by external dependency",
+      "native-vulkan": "Blocked by external dependency",
+      "moltenvk": "Blocked by external dependency"
+    },
+    "da33": {
+      "desktop-gl": "Investigating",
+      "apple-gl41": "Investigating",
+      "native-vulkan": "Investigating",
+      "moltenvk": "Investigating"
     }
   },
-  "packageLog": "verified-build.log"
+  "packageLog": "package-build.log"
 }

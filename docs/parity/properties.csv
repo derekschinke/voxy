@@ -1,6 +1,6 @@
 name,upstream,baseline,candidate,locations
 voxy.checkSSBOMaxSize,True,True,True,src/main/java/me/cortex/voxy/client/core/rendering/util/BufferArena.java#L13
-voxy.debug,False,True,True,src/main/java/me/cortex/voxy/client/VoxyClient.java#L174 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L66 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L173 src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java#L47 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L40 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L49 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L58 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L69 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L74
+voxy.debug,False,True,True,src/main/java/me/cortex/voxy/client/VoxyClient.java#L174 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L69 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L173 src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java#L47 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L40 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L49 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L58 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L69 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L74
 voxy.debugBiomeTint,False,True,True,src/main/java/me/cortex/voxy/client/core/model/ModelFactory.java#L149
 voxy.debugBlockQuads,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L79
 voxy.debugChunky,False,True,True,src/main/java/me/cortex/voxy/commonImpl/mixin/chunky/MixinFabricWorld.java#L47
@@ -41,7 +41,7 @@ voxy.disablePackLighting,False,True,True,src/main/java/me/cortex/voxy/client/cor
 voxy.disableShadowMaps,False,True,True,src/main/java/me/cortex/voxy/client/iris/PackUniforms.java#L138
 voxy.disableShadowOverlap,False,True,True,src/main/java/me/cortex/voxy/client/mixin/sodium/MixinRenderSectionManager.java#L46
 voxy.disableTerrainShadows,False,True,True,src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L63
-voxy.disableTransition,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L117 src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L544
+voxy.disableTransition,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L120 src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L544
 voxy.enableShaderDebugPrintf,True,True,True,src/main/java/me/cortex/voxy/client/core/rendering/util/PrintfDebugUtil.java#L12
 voxy.ensureTrackedObjectsAreFreed,True,True,True,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L12
 voxy.exclusiveLock,True,True,True,src/main/java/me/cortex/voxy/client/VoxyClient.java#L87 src/main/java/me/cortex/voxy/client/VoxyClient.java#L110 src/main/java/me/cortex/voxy/client/VoxyClient.java#L130
@@ -60,7 +60,7 @@ voxy.hierarchicalShaderDebug,True,True,True,src/main/java/me/cortex/voxy/client/
 voxy.hizCompare,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkHiZ.java#L38
 voxy.hizSubgroup,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkHiZ.java#L34
 voxy.opaqueNoDepth,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L361
-voxy.opaqueWater,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41PackTargets.java#L115 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L207
+voxy.opaqueWater,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41PackTargets.java#L115 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L210
 voxy.patchVulkanDevice,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/VulkanDevicePatcher.java#L73
 voxy.sodiumCoverage,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/bounding/StreamedBoundStore.java#L15
 voxy.standaloneTest,False,True,True,src/main/java/me/cortex/voxy/commonImpl/VoxyCommon.java#L19

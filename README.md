@@ -8,6 +8,8 @@ This unofficial fork of [MCRcortex’s Voxy](https://github.com/MCRcortex/voxy)
 combines OpenGL and Vulkan in one Fabric mod for Minecraft 26.4. It includes
 optional Iris shader support and native libraries for Apple silicon.
 
+The [26.4 parity report](docs/parity/README.md) lists tested builds, known rendering differences and remaining hardware checks.
+
 ## What this fork changes
 
 - **Graphics settings** in Minecraft determine which renderer Voxy uses.
