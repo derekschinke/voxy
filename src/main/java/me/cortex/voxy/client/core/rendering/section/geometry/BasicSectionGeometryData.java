@@ -6,6 +6,8 @@ import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.ThreadUtils;
 
 import static org.lwjgl.opengl.ARBSparseBuffer.GL_SPARSE_STORAGE_BIT_ARB;
+import static org.lwjgl.opengl.ARBSparseBuffer.GL_SPARSE_BUFFER_PAGE_SIZE_ARB;
+import static org.lwjgl.opengl.GL15C.GL_ARRAY_BUFFER_BINDING;
 import static org.lwjgl.opengl.ARBSparseBuffer.glBufferPageCommitmentARB;
 import static org.lwjgl.opengl.GL11C.*;
 import static org.lwjgl.opengl.GL15C.GL_ARRAY_BUFFER;
@@ -79,18 +81,41 @@ public class BasicSectionGeometryData implements IBasicGeometryData {
     }
 
     private long sparseCommitment = 0;//Tracks the current range of the allocated sparse buffer
+    // maxElementAccess is the exclusive end of the highest upload, in 8-byte quads.
+    static long sparseEnd(long required, long capacity, int page) {
+        if (page <= 0 || required < 0 || required > capacity) {
+            throw new IllegalArgumentException("Invalid sparse geometry request " + required + " / " + capacity);
+        }
+        if (required == 0) return 0;
+        long rounded = me.cortex.voxy.client.core.rendering.util.AbstractUploadStream.alignUp(required, page);
+        long extra = me.cortex.voxy.client.core.rendering.util.AbstractUploadStream.alignUp(64L << 20, page);
+        // The last commitment can end at the exact buffer size, including a partial page.
+        return Math.min(capacity, Math.addExact(rounded, extra));
+    }
+
+    @Override
     public void ensureAccessable(int maxElementAccess) {
-        long size = (Integer.toUnsignedLong(maxElementAccess)*8L+65535L)&~65535L;
-        //If we are a sparse buffer, ensure the memory upto the requested size is allocated
-        if (this.geometryBuffer.isSparse()) {
-            if (this.sparseCommitment < size) {//if we try to access memory outside the allocation range, allocate it
-                glBindBuffer(GL_ARRAY_BUFFER, this.geometryBuffer.id);
-                size += 65536L*1024;//increase size by 64mb to prevent driver allocation thrashing
-                glBufferPageCommitmentARB(GL_ARRAY_BUFFER, this.sparseCommitment, size-this.sparseCommitment, true);
-                glBindBuffer(GL_ARRAY_BUFFER, 0);
-                //Logger.info("Resizing sparse: " + this.sparseCommitment + ", " + (size-this.sparseCommitment));
-                this.sparseCommitment = size;
+        if (!this.geometryBuffer.isSparse()) return;
+        long required = Integer.toUnsignedLong(maxElementAccess) * 8L;
+        if (required <= this.sparseCommitment) return;
+        long end = sparseEnd(required, this.geometryBuffer.size(), glGetInteger(GL_SPARSE_BUFFER_PAGE_SIZE_ARB));
+        changeCommitment(this.sparseCommitment, end - this.sparseCommitment, true);
+        this.sparseCommitment = end;
+    }
+
+    private void changeCommitment(long start, long bytes, boolean commit) {
+        int previous = glGetInteger(GL_ARRAY_BUFFER_BINDING);
+        try {
+            glBindBuffer(GL_ARRAY_BUFFER, this.geometryBuffer.id);
+            glBufferPageCommitmentARB(GL_ARRAY_BUFFER, start, bytes, commit);
+            int error = glGetError();
+            if (error != GL_NO_ERROR) {
+                String reason = "GL sparse page operation failed at " + start + " for " + bytes + " bytes, GL error " + error;
+                if (commit) throw new IllegalStateException(reason);
+                Logger.warn(reason);
             }
+        } finally {
+            glBindBuffer(GL_ARRAY_BUFFER, previous);
         }
     }
 
@@ -138,11 +163,7 @@ public class BasicSectionGeometryData implements IBasicGeometryData {
             glFinish();
             gpuMemory = Capabilities.INSTANCE.getFreeDedicatedGpuMemory();
         }
-        if (this.geometryBuffer.isSparse()) {
-            glBindBuffer(GL_ARRAY_BUFFER, this.geometryBuffer.id);
-            glBufferPageCommitmentARB(GL_ARRAY_BUFFER, 0, this.sparseCommitment, false);
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-        }
+        if (this.sparseCommitment != 0) changeCommitment(0, this.sparseCommitment, false);
 
         glFinish();
 
