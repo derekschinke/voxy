@@ -795,11 +795,8 @@ public class VkTerrainRenderer {
         int sectionsReady = this.geometry.getSectionCount();
         var fixedCounts = viewport.fixedCounts;
         long generation = this.ctx.vk().hasDrawIndirectCount ? 0 : fixedCounts.begin(sectionsReady, waterInOpaque);
-        if (sectionsReady == 0) {
-            viewport.captureDrawsInvalid = true;
-            return;
-        }
-        viewport.captureDrawsInvalid = false;
+        viewport.invalidateDraws();
+        if (sectionsReady == 0) return;
         var cmd = this.ctx.cmd();
         this.uploadUniform(viewport);
 
@@ -959,6 +956,7 @@ public class VkTerrainRenderer {
                     fixedCounts.accept(generation, MemoryUtil.memGetInt(ptr),
                             MemoryUtil.memGetInt(ptr + 4), MemoryUtil.memGetInt(ptr + 8)));
         }
+        viewport.publishDraws(this.geometry);
     }
 
     private static final boolean DEBUG_DIRECT_DRAW = Boolean.getBoolean("voxy.directDrawTest");
@@ -988,7 +986,7 @@ public class VkTerrainRenderer {
 
     void renderOpaque(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
         if ((this.pathCalls++ % 120) == 0) me.cortex.voxy.common.Logger.info("Voxy path: opaque");
-        if (viewport.captureDrawsInvalid || this.geometry.getSectionCount() == 0) return;
+        if (!viewport.hasCurrentDraws(this.geometry) || this.geometry.getSectionCount() == 0) return;
         this.uploadUniform(viewport);
         int cap = VkViewport.OPAQUE_DRAW_COUNT;
         int maxDraw = this.ctx.vk().hasDrawIndirectCount ? cap : viewport.fixedCounts.opaque();

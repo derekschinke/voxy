@@ -45,8 +45,10 @@ public abstract class AbstractUploadStream {
     //Allocation-block alignment of this stream's staging arena.
     public abstract int baseAlignment();
 
-    public final int alignUpAlloc(int val) {
-        return alignUp(val, this.baseAlignment());
+    // Accept byte counts before narrowing to staging offsets. Keep the int
+    // signature available to the GL class for its original static API.
+    public final int alignUpAlloc(long bytes) {
+        return Math.toIntExact(alignUp(bytes, this.baseAlignment()));
     }
 
     public abstract void free();

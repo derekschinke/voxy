@@ -26,6 +26,11 @@ public class UploadStream extends AbstractUploadStream {
     //NOTE: referencing Capabilities does GL queries; this class must only be loaded on the GL backend.
     public static final int BASE_ALLOCATION_ALIGNEMENT = Math.max(Capabilities.INSTANCE.ssboBindingAlignment, 16);
 
+    /** Original GL-only alignment helper. Call it with a current GL context. */
+    public static int alignUpAlloc(int bytes) {
+        return alignUp(bytes, BASE_ALLOCATION_ALIGNEMENT);
+    }
+
     private final AllocationArena allocationArena = new AllocationArena();
     private final GlPersistentMappedBuffer uploadBuffer;
 
@@ -77,7 +82,7 @@ public class UploadStream extends AbstractUploadStream {
 
         //Force natural size alignment, this should ensure that _all_ allocations are aligned to this size, note, this only effects the allocation block
         // not how much data is moved or copied
-        size = alignUp(size, BASE_ALLOCATION_ALIGNEMENT);
+        size = alignUpAlloc(size);
         //size = (size+15)&~15;//Alignment to 16 bytes
 
         if (size > this.uploadBuffer.size()) {

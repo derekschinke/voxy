@@ -56,6 +56,11 @@ public final class LegacyInterfaceTest {
             DownloadStream.class.getMethod("download", GlBuffer.class, callback);
             DownloadStream.class.getMethod("download", GlBuffer.class, long.class, long.class, callback);
         }
+        var glAlign = UploadStream.class.getMethod("alignUpAlloc", int.class);
+        var vkAlign = me.cortex.voxy.client.core.vk.VkUploadStream.class.getMethod("alignUpAlloc", int.class);
+        if (!java.lang.reflect.Modifier.isStatic(glAlign.getModifiers()) || glAlign.getReturnType() != int.class
+                || java.lang.reflect.Modifier.isStatic(vkAlign.getModifiers()) || vkAlign.getReturnType() != int.class)
+            throw new AssertionError("Wrong upload alignment descriptors");
         UploadStream.class.getMethod("uploadTo", GlBuffer.class);
         UploadStream.class.getMethod("upload", GlBuffer.class, long.class, long.class);
         UploadStream.class.getMethod("upload", GlBuffer.class, long.class, MemoryBuffer.class);

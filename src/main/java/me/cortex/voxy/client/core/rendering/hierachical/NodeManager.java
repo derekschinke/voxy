@@ -12,6 +12,7 @@ import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.rendering.ISectionWatcher;
 import me.cortex.voxy.client.core.rendering.building.BuiltSection;
+import me.cortex.voxy.client.core.rendering.section.geometry.BasicAsyncGeometryManager;
 import me.cortex.voxy.client.core.rendering.section.geometry.IGeometryManager;
 import me.cortex.voxy.client.core.rendering.util.UploadStream;
 import me.cortex.voxy.client.core.util.ExpandingObjectAllocationList;
@@ -88,6 +89,8 @@ public class NodeManager {
     private final IntOpenHashSet nodeUpdates = new IntOpenHashSet();
     private final IGeometryManager geometryManager;
     private final ISectionWatcher watcher;
+    final GeometryAdmission geometryAdmission = new GeometryAdmission();
+
     private final Long2IntOpenHashMap activeSectionMap = new Long2IntOpenHashMap();
     private final NodeStore nodeData;
     public final int maxNodeCount;
@@ -134,6 +137,12 @@ public class NodeManager {
         this.maxNodeCount = maxNodeCount;
         this.nodeData = new NodeStore(maxNodeCount);
         this.geometryManager = geometryManager;
+    }
+
+    private boolean unwatch(long pos, int types) {
+        boolean removed = this.watcher.unwatch(pos, types);
+        if ((types & UPDATE_TYPE_BLOCK_BIT) != 0) this.geometryAdmission.cancel(pos);
+        return removed;
     }
 
     private static void assertPosValid(long pos) {
@@ -370,7 +379,7 @@ public class NodeManager {
                                 throw new IllegalStateException("Child pos was in a request but not in active section map");
                             }
 
-                            if (!this.watcher.unwatch(cPos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
+                            if (!this.unwatch(cPos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
                                 throw new IllegalStateException("Child pos was not being watched");
                             }
                         }
@@ -482,7 +491,7 @@ public class NodeManager {
                         if (cnid == -1 || (cnid&NODE_TYPE_MSK) != NODE_TYPE_REQUEST) {//TODO: verify the removed section is a request type of child and the request id matches this
                             throw new IllegalStateException("Child pos was in a request but not in active section map");
                         }
-                        if (!this.watcher.unwatch(cPos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
+                        if (!this.unwatch(cPos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
                             throw new IllegalStateException("Child pos was not being watched");
                         }
                     }
@@ -695,7 +704,7 @@ public class NodeManager {
             if ((cId&NODE_TYPE_MSK) != NODE_TYPE_REQUEST || (cId&REQUEST_TYPE_MSK) != REQUEST_TYPE_CHILD || (cId&NODE_ID_MSK) != reqId) {
                 throw new IllegalStateException("Invalid child active state map: " + cId);
             }
-            if (!this.watcher.unwatch(childPos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
+            if (!this.unwatch(childPos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
                 throw new IllegalStateException("Pos was not being watched");
             }
         }
@@ -816,7 +825,7 @@ public class NodeManager {
                 this.invalidateNode(nodeId);
 
                 //Unwatch position
-                if (!this.watcher.unwatch(pos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
+                if (!this.unwatch(pos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
                     throw new IllegalStateException("Pos was not being watched");
                 }
             } else {
@@ -826,7 +835,7 @@ public class NodeManager {
                 this.invalidateNode(nodeId);
             }
         } else if (type == NODE_TYPE_REQUEST) {
-            if (!this.watcher.unwatch(pos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
+            if (!this.unwatch(pos, WorldEngine.DEFAULT_UPDATE_FLAGS)) {
                 throw new IllegalStateException("Pos was not being watched");
             }
             if ((nodeId&REQUEST_TYPE_MSK) == REQUEST_TYPE_SINGLE) {
@@ -1413,6 +1422,34 @@ public class NodeManager {
         }
     }
 
+    // A full store may have no room for the parent until its children retire.
+    // Check their combined ranges first so a failed restoration preserves every
+    // child, watch and pending upload. Only the node worker can mutate the heap.
+    boolean tryRestoreParent(BuiltSection parent) {
+        long pos = parent.position;
+        int id = this.activeSectionMap.get(pos);
+        if ((id & NODE_TYPE_MSK) != NODE_TYPE_INNER
+                || !(this.geometryManager instanceof BasicAsyncGeometryManager store)) return false;
+        id &= NODE_ID_MSK;
+        if (this.nodeData.getNodeGeometry(id) != NULL_GEOMETRY_ID
+                || !this.nodeData.isNodeGeometryInFlight(id)
+                || !this.nodeData.getAllChildrenAreLeaf(id)) return false;
+
+        int first = this.nodeData.getChildPtr(id);
+        int count = this.nodeData.getChildPtrCount(id);
+        var children = new IntOpenHashSet(count);
+        for (int index = 0; index < count; index++) {
+            int mesh = this.nodeData.getNodeGeometry(first + index);
+            if (mesh != NULL_GEOMETRY_ID && mesh != EMPTY_GEOMETRY_ID) children.add(mesh);
+        }
+        if (!store.canReplaceSections(children, parent)) return false;
+        this.recurseRemoveChildNodes(pos);
+        this.nodeData.setNodeGeometry(id, store.uploadSection(parent));
+        this.nodeData.unmarkNodeGeometryInFlight(id);
+        this.markLeaf(pos, id);
+        return true;
+    }
+
     private void clearGeometryInternal(long pos, int nodeId) {
         int meshId = this.nodeData.getNodeGeometry(nodeId);
 
@@ -1421,7 +1458,7 @@ public class NodeManager {
 
         if (meshId != NULL_GEOMETRY_ID && meshId != EMPTY_GEOMETRY_ID) {
             //Unwatch node geometry changes
-            if (this.watcher.unwatch(pos, WorldEngine.UPDATE_TYPE_BLOCK_BIT)) {
+            if (this.unwatch(pos, WorldEngine.UPDATE_TYPE_BLOCK_BIT)) {
                 throw new IllegalStateException("Unwatching position for geometry removal at: " + WorldEngine.pprintPos(pos) + " resulted in full removal");
             }
             //Remove geometry and set to null

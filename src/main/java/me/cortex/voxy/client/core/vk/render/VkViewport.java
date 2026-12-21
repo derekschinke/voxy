@@ -21,9 +21,22 @@ public class VkViewport extends Viewport<VkViewport> {
 
     private final VkFrameCtx ctx;
 
-    // A capture traversal can replace geometry before its draw list is rebuilt.
-    // Never reuse those old offsets if the batch exceeded its deadline.
-    boolean captureDrawsInvalid;
+    // Each eye keeps its own commands, but all eyes and capture batches share
+    // one geometry heap. A recycled offset no longer names the original quads.
+    private long drawRevision = -1;
+
+    boolean hasCurrentDraws(VkSectionGeometryData geometry) {
+        return this.drawRevision == geometry.revision();
+    }
+
+    void invalidateDraws() {
+        this.drawRevision = -1;
+    }
+
+    void publishDraws(VkSectionGeometryData geometry) {
+        this.drawRevision = geometry.revision();
+    }
+
     final VkFixedDrawCounts fixedCounts = new VkFixedDrawCounts();
     public final VkBuffer drawCountCallBuffer;
     public final VkBuffer drawCallBuffer;

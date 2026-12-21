@@ -43,6 +43,11 @@ public interface IModelStore {
     /** Called once before a batch of texture uploads (GL: unpack-state reset; VK: layout transition). */
     void beginTextureUploads();
 
+    // The render thread checks a complete item before taking it off the queue.
+    // Backends with a fixed staging arena may defer the item until the next batch.
+    default boolean canStageModel(boolean includeMetadata, long colourBytes) { return true; }
+    default boolean canStageBiome(long colourBytes, int modelIndexWrites) { return true; }
+
     //Upload one baked model's mip chain into its atlas slot. Layout of texture:
     // LAYERS consecutive RGBA8 mip images of a (MODEL_TEXTURE_SIZE*3 x
     // MODEL_TEXTURE_SIZE*2) tile, tightly packed.

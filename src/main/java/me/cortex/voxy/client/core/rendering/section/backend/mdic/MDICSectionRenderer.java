@@ -131,6 +131,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
                     .apply(this.properties::apply)
                     .defineIf("TAA_PATCH", taa != null)
                     .defineIf("DEBUG_RENDER", false)
+                    .defineIf("VOXY_UPSTREAM_CUTOUT", Boolean.getBoolean("voxy.upstreamCutout"))
 
                     //.defineIf("USE_NV_JANK", Capabilities.INSTANCE.isNvidia)//TODO: fix use capability to try compile the jank thing to see if it can be and use that
 

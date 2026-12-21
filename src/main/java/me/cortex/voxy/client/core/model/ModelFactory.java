@@ -401,36 +401,46 @@ public class ModelFactory {
         this.processUploads(null);
     }
 
-    void processUploads(java.util.function.BooleanSupplier allowUpload) {
-        if (allowUpload != null && !allowUpload.getAsBoolean()) return;
-        var upload = this.uploadResults.poll();
-        if (upload==null) return;
+    private boolean deferredUploads;
 
-        try {
-            this.storage.beginTextureUploads();
-        } catch (RuntimeException | Error failure) {
-            upload.free();
-            throw failure;
-        }
+    boolean hasDeferredUploads() {
+        return this.deferredUploads;
+    }
+
+    void processUploads(java.util.function.BooleanSupplier allowUpload) {
+        this.deferredUploads = drainUploads(this.uploadResults, this.storage, allowUpload);
+    }
+
+    /** True when the next queued item must wait for a fresh staging batch. */
+    static boolean drainUploads(ConcurrentLinkedDeque<ResultUploader> queue, IModelStore storage,
+                                java.util.function.BooleanSupplier allowUpload) {
+        // A single consumer drains this FIFO. Keep ownership with the queue
+        // until all parts of the next upload can fit the same recording.
+        var upload = queue.peek();
+        if (upload == null) return false;
+        if ((allowUpload != null && !allowUpload.getAsBoolean()) || !upload.canStage(storage)) return true;
+
+        storage.beginTextureUploads();
         try {
             do {
+                queue.removeFirst();
                 try {
-                    upload.upload(this.storage);
+                    upload.upload(storage);
                 } finally {
                     upload.free();
                 }
-                // A producer can keep refilling the queue during capture. End the
-                // texture batch cleanly and leave unconsumed uploads queued.
-                if (allowUpload != null && !allowUpload.getAsBoolean()) break;
-                upload = this.uploadResults.poll();
-            } while (upload != null);
+                // A producer can keep refilling the queue during capture.
+                upload = queue.peek();
+            } while (upload != null && (allowUpload == null || allowUpload.getAsBoolean()) && upload.canStage(storage));
         } finally {
-            this.storage.endTextureUploads();
+            storage.endTextureUploads();
         }
-        this.storage.finishUploads();
+        storage.finishUploads();
+        return upload != null;
     }
 
-    private interface ResultUploader {
+    interface ResultUploader {
+        boolean canStage(IModelStore store);
         void upload(IModelStore store);
         void free();
     }
@@ -443,6 +453,10 @@ public class ModelFactory {
 
         public int biomeUploadIndex = -1;
         public @Nullable MemoryBuffer biomeUpload;
+
+        public boolean canStage(IModelStore store) {
+            return store.canStageModel(true, this.biomeUpload == null ? 0 : this.biomeUpload.size);
+        }
 
         public void upload(IModelStore store) {//Uploads and resets for reuse
             store.uploadModelData(this.modelId, this.model, this.biomeUploadIndex, this.biomeUpload, this.texture);
@@ -953,6 +967,11 @@ public class ModelFactory {
         }
 
         @Override
+        public boolean canStage(IModelStore store) {
+            return store.canStageModel(false, 0);
+        }
+
+        @Override
         public void upload(IModelStore store) {
             store.uploadModelTexture(this.modelId, this.texture);
         }
@@ -977,6 +996,10 @@ public class ModelFactory {
         private BiomeUploadResult(int biomes, int models) {
             this.biomeColourBuffer = new MemoryBuffer(biomes*models*4);
             this.modelBiomeIndexPairs = new MemoryBuffer(models*8);
+        }
+
+        public boolean canStage(IModelStore store) {
+            return store.canStageBiome(this.biomeColourBuffer.size, Math.toIntExact(this.modelBiomeIndexPairs.size / 8));
         }
 
         public void upload(IModelStore store) {

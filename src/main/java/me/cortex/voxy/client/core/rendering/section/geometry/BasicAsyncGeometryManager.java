@@ -2,6 +2,8 @@ package me.cortex.voxy.client.core.rendering.section.geometry;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import me.cortex.voxy.client.core.rendering.building.FlatWaterQuads;
 import me.cortex.voxy.client.core.rendering.building.BuiltSection;
@@ -58,8 +60,7 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
         return this.uploadReplaceSection(-1, section);
     }
 
-    @Override
-    public int uploadReplaceSection(int oldId, BuiltSection section) {
+    private static int elementCount(BuiltSection section) {
         if (section.isEmpty()) {
             throw new IllegalArgumentException("sectionData is empty, cannot upload nothing");
         }
@@ -67,8 +68,30 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
         long bytes = section.geometryBuffer.size;
         if (bytes <= 0 || bytes % GEOMETRY_ELEMENT_SIZE != 0)
             throw new IllegalArgumentException("Invalid geometry size " + bytes);
-        int size = Math.toIntExact(bytes / GEOMETRY_ELEMENT_SIZE);
-        int upsized = Math.addExact(size, 127) & ~127;
+        return Math.toIntExact(bytes / GEOMETRY_ELEMENT_SIZE);
+    }
+
+    private static int alignedSize(int size) {
+        return Math.addExact(size, 127) & ~127;
+    }
+
+    /** The node worker exclusively owns the store through subtree removal and parent upload. */
+    public boolean canReplaceSections(IntSet ids, BuiltSection parent) {
+        if (ids.isEmpty()) return false;
+        var addresses = new LongOpenHashSet(ids.size());
+        for (var it = ids.iterator(); it.hasNext();) {
+            int id = it.nextInt();
+            var old = this.sectionMetadata.get(id);
+            if (old == null) throw new IllegalStateException("Unknown geometry ID " + id);
+            addresses.add(Integer.toUnsignedLong(old.geometryPtr));
+        }
+        return this.allocationHeap.canAllocateAfterFree(alignedSize(elementCount(parent)), addresses);
+    }
+
+    @Override
+    public int uploadReplaceSection(int oldId, BuiltSection section) {
+        int size = elementCount(section);
+        int upsized = alignedSize(size);
         // A failed append must not consume an ID. A failed replacement must
         // also keep the old geometry, pending upload and water column alive.
         long previous = -1;

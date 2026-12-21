@@ -1,6 +1,7 @@
 package me.cortex.voxy.common.util;
 
 import it.unimi.dsi.fastutil.longs.LongRBTreeSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 
 //FIXME: NOTE: if there is a free block of size > 2^30 EVERYTHING BREAKS, need to either increase size
 // or automatically split and manage multiple blocks which is very painful
@@ -67,7 +68,19 @@ public class AllocationArena {
     public boolean canAllocate(int size, long replacing) {
         if (size <= 0 || size > SIZE_MSK) throw new IllegalArgumentException("Invalid allocation size");
         if (sizeLimit - totalSize >= size || (!FREE.isEmpty() && (FREE.lastLong() >>> ADDR_BITS) >= size)) return true;
-        if (replacing < 0) return false;
+        return replacing >= 0 && this.fitsAfterFree(size, replacing, null);
+    }
+
+    /** Preflight a small group of live allocations without releasing any of them. */
+    public boolean canAllocateAfterFree(int size, LongSet replacing) {
+        if (this.canAllocate(size, -1)) return true;
+        for (var it = replacing.iterator(); it.hasNext();) {
+            if (this.fitsAfterFree(size, it.nextLong(), replacing)) return true;
+        }
+        return false;
+    }
+
+    private boolean fitsAfterFree(int size, long replacing, LongSet group) {
         var iter = TAKEN.iterator(replacing << SIZE_BITS);
         long start = 0;
         if (iter.hasPrevious()) {
@@ -77,8 +90,13 @@ public class AllocationArena {
         }
         if (!iter.hasNext() || (iter.nextLong() >>> SIZE_BITS) != replacing)
             throw new IllegalStateException("Unknown allocation " + replacing);
-        long end = iter.hasNext() ? iter.nextLong() >>> SIZE_BITS : sizeLimit;
-        return end - start >= size;
+        // Starting at the first member of each run includes any gaps between
+        // siblings. A live allocation outside the group always ends the run.
+        while (iter.hasNext()) {
+            long next = iter.nextLong() >>> SIZE_BITS;
+            if (group == null || !group.contains(next)) return next - start >= size;
+        }
+        return sizeLimit - start >= size;
     }
 
     public long alloc(int size) {//TODO: add alignment support

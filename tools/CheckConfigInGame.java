@@ -1,6 +1,9 @@
 package vktest;
 
 import me.cortex.voxy.client.DebugEntries;
+import me.cortex.voxy.client.VoxyClient;
+import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
+import me.cortex.voxy.client.core.rendering.util.UploadStream;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
 import me.cortex.voxy.client.core.NormalRenderPipeline;
@@ -49,6 +52,16 @@ final class CheckConfigInGame {
         if (tick == 1) {
             switch (command) {
                 case "config-cancel" -> {
+                    if (!VoxyClient.usesGl41()) {
+                        var stream = AbstractUploadStream.INSTANCE();
+                        int alignment = stream.baseAlignment();
+                        for (int size : new int[]{0, 1, alignment - 1, alignment, alignment + 1}) {
+                            int expected = ((size + alignment - 1) / alignment) * alignment;
+                            expect(UploadStream.alignUpAlloc(size) == expected && stream.alignUpAlloc(size) == expected,
+                                    "GL allocation alignment " + size);
+                        }
+                        System.out.println("[VoxyConfigCheck] PASS static and instance GL alignment " + alignment);
+                    }
                     DebugEntries.onRebuild(Map.of(), List.of());
                     DebugEntries.onRegistryRebuild(Map.of());
                     expect(DebugEntries.GPU_DEBUG.equals(DebugEntries.GPU_DEBUG_KEY.identifier()), "debug identifiers");

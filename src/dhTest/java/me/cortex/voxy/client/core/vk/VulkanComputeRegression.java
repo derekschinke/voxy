@@ -137,6 +137,7 @@ public final class VulkanComputeRegression {
                 viewportRollback(ctx);
                 shutdownDuringSubmit(host);
                 stagingPressure(ctx, down);
+                me.cortex.voxy.client.core.vk.render.VkTerrainRegression.run(ctx, upload, down);
             }
 
             // Hold an actual command buffer open, as a second face in the same
@@ -152,7 +153,12 @@ public final class VulkanComputeRegression {
                 var open = new VkCommandBuffer(pointer.get(0), vk.device);
                 check(vkBeginCommandBuffer(open, VkCommandBufferBeginInfo.calloc(stack).sType$Default()), "probe begin");
                 ctx.beginFrame(open);
-                var payload = new VkBuffer(ctx, 4).fill(123);
+                var payload = new VkBuffer(ctx, 4);
+                var late = new VkUploadStream(ctx, upload.baseAlignment());
+                MemoryUtil.memPutInt(late.upload(payload, 0, 4), 123);
+                late.commit();
+                late.tick();
+                if (late.canStage(upload.baseAlignment())) throw new AssertionError("Early staging reuse");
                 int[] deliveries = {0};
                 down.download(payload, (ptr, n) -> {
                     if (MemoryUtil.memGetInt(ptr) != 123) throw new AssertionError("Missing host copy");
@@ -174,6 +180,8 @@ public final class VulkanComputeRegression {
                 if (!ctx.canPrepareCapture() || !gate.closed) throw new AssertionError("Host never retired");
                 down.tick();
                 if (deliveries[0] != 1) throw new AssertionError("Missing or repeated host callback");
+                if (!late.canStage(upload.baseAlignment())) throw new AssertionError("Late upload missed host retirement");
+                late.free();
                 vkFreeCommandBuffers(vk.device, vk.commandPool, open);
 
                 // Expire the same budget immediately after queue submission.

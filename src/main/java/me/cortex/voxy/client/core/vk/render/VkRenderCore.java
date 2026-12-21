@@ -400,9 +400,11 @@ public class VkRenderCore {
             // (sampled by the terrain draws below to cull LOD fragments behind vanilla)
             if (!prepared) this.boundRenderer.render(viewport, capture ? captureBounds : visibleSectionStream);
 
-            // Captures already have current draw commands. Normal frames use the previous set.
+            // Another eye may have replaced the shared geometry since this
+            // viewport last rendered. Only replay commands with matching offsets.
             var drawTargets = this.irisTerrain.drawTargets(targets);
-            this.terrainRenderer.renderOpaque(viewport, drawTargets);
+            boolean replayOpaque = viewport.hasCurrentDraws(this.geometryData);
+            if (replayOpaque) this.terrainRenderer.renderOpaque(viewport, drawTargets);
 
             if (!prepared) {
                 this.compositor.offscreenToSampled(viewport);
@@ -411,7 +413,10 @@ public class VkRenderCore {
                 this.compositor.offscreenToAttachment(viewport);
                 traverse(viewport);
                 this.terrainRenderer.buildDrawCalls(viewport);
-                this.terrainRenderer.renderTemporal(viewport, drawTargets);
+                // The temporal slice omits sections visible last frame. If we
+                // skipped the previous list, draw all current opaque commands.
+                if (replayOpaque) this.terrainRenderer.renderTemporal(viewport, drawTargets);
+                else this.terrainRenderer.renderOpaque(viewport, drawTargets);
             }
             if (targets == null) {
                 this.ssao.compute(viewport, rt);
@@ -444,11 +449,13 @@ public class VkRenderCore {
             this.compositor.pollFaceMaskCount(this.downloadStream, mask.faceIndex() > 0);
 
             //7. dynamic CPU work (uploads recycled, model baking, render distance tracking)
-            this.uploadStream.tick();
             if (!capture || budget.remainingNanos() != 0) {
                 this.renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ);
                 this.modelService.tick(capture ? () -> budget.remainingNanos() != 0 : null);
             }
+            // The model service commits texture and buffer copies above. Attach
+            // their staging allocations to this host fence, before endFrame().
+            this.uploadStream.tick();
             me.cortex.voxy.client.core.rendering.building.VoxyDebugFluidStats.tick();
 
             //8. Minecraft's encoder records a full barrier after each of its own render passes,
@@ -478,7 +485,11 @@ public class VkRenderCore {
     }
 
     private void traverse(VkViewport viewport) {
-        this.nodeManager.tick(this.traversal.getNodeBuffer(), this.nodeCleaner);
+        // CPU meshes can already reference a model whose upload was deferred.
+        // Continue traversing resident geometry until the model queue catches up.
+        if (!this.modelService.hasDeferredUploads()) {
+            this.nodeManager.tick(this.traversal.getNodeBuffer(), this.nodeCleaner);
+        }
         this.nodeCleaner.tick(this.traversal.getNodeBuffer());
         this.traversal.doTraversal(viewport);
     }
@@ -502,7 +513,7 @@ public class VkRenderCore {
         while (budget.nextBatch(() -> renderGen.hasPendingWork() && modelService.areQueuesEmpty())) {
             modelService.tick(() -> budget.remainingNanos() != 0);
             if (budget.remainingNanos() == 0) break;
-            viewport.captureDrawsInvalid = true;
+            viewport.invalidateDraws();
             traverse(viewport);
             if (!finishCaptureBatch(budget)) {
                 warnIncompleteCapture("the traversal fence exceeded the capture deadline");

@@ -1,0 +1,12 @@
+cmd:gamemode spectator @a+option:hud=hidden+option:clouds=off+
+cmd:execute in minecraft:overworld run tp @a 16.5 170 6.5 0 20+wait:1+
+tp:16.5,170,6.5,0,20+settle:12,250+frames:12+
+live:suggest voxy import world F:"Fixture B/"+live:suggest voxy import bobby F:"Fixture A/"+
+live:overlap+live:await+frames:4+live:1 voxy import cancel+
+live:0 voxy import world "Fixture B/"+live:await+frames:4+
+live:0 voxy import bobby "Fixture A/"+live:await+frames:4+
+live:0 voxy import raw region+live:await+frames:4+
+live:0 voxy import zip sample.zip "sample/region"+live:await+frames:4+
+live:0 voxy import distant_horizons sample.sqlite+live:await+frames:4+
+live:0 voxy debug verifyTLNChildMask false+frames:5+live:0 voxy reload+frames:24+
+live:1 voxyresize 787 431+frames:12+live:1 voxyresize 854 480+frames:16+shot:reloaded+frames:6+live:1 voxyleave

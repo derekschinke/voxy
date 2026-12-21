@@ -379,7 +379,12 @@ void main() {
     // lines. MipGen keeps the alpha of an alpha tested face (the cutout ones) at the coverage of level 0, so the 0.5
     // cutoff of loaded chunks neither thins nor fills them with distance.
     #ifndef TRANSLUCENT
+    #ifdef VOXY_UPSTREAM_CUTOUT
+    // Desktop GL comparison with 26.3. Keep the filtered RGB and test the original texel.
+    bool dropsFragment = useDiscard() && textureLod(blockModelAtlas, texPos, 0).a <= 0.1f;
+    #else
     bool dropsFragment = useDiscard() && colour.a < 0.5f;
+    #endif
     #if defined(VOXY_VULKAN) && !defined(PATCHED_SHADER)
     // A surviving cutout can still cover only part of its pixel. Pass its
     // coverage to SSAO before replacing alpha with opaque surface metadata.

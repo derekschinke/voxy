@@ -129,6 +129,10 @@ public class ModelBakerySubsystem {
         return this.storage;
     }
 
+    public boolean hasDeferredUploads() {
+        return this.factory.hasDeferredUploads();
+    }
+
     public boolean areQueuesEmpty() {
         return this.factory.getInflightCount() == 0;
     }

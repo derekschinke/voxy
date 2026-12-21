@@ -35,6 +35,7 @@ public class VkModelStore implements IModelStore {
     public final long atlasSampler;
     private final boolean useWholeLeafMip;
     private boolean inUploadBatch;
+    private final java.util.BitSet writtenTiles = new java.util.BitSet();
 
     @Override
     public boolean supportsCutoutLeaves() {
@@ -42,17 +43,22 @@ public class VkModelStore implements IModelStore {
     }
 
     public VkModelStore(VkFrameCtx ctx, VkUploadStream uploadStream) {
+        this(ctx, uploadStream, Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).maxMipLevel,
+                new VkImage2D(ctx,
+                        ModelFactory.MODEL_TEXTURE_SIZE * 3 * 256,
+                        ModelFactory.MODEL_TEXTURE_SIZE * 2 * 256,
+                        ModelFactory.LAYERS,
+                        VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                        VK_IMAGE_ASPECT_COLOR_BIT, false));
+    }
+
+    VkModelStore(VkFrameCtx ctx, VkUploadStream uploadStream, int vanillaMaxMipLevel, VkImage2D atlas) {
         this.ctx = ctx;
         this.uploadStream = uploadStream;
         this.modelBuffer = new VkBuffer(ctx, IModelStore.MODEL_SIZE * (1L << 16)).zero();
         this.modelColourBuffer = new VkBuffer(ctx, 4L * COLOUR_CAPACITY).zero();
-        this.atlas = new VkImage2D(ctx,
-                ModelFactory.MODEL_TEXTURE_SIZE * 3 * 256,
-                ModelFactory.MODEL_TEXTURE_SIZE * 2 * 256,
-                ModelFactory.LAYERS,
-                VK_FORMAT_R8G8B8A8_UNORM,
-                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                VK_IMAGE_ASPECT_COLOR_BIT, false);
+        this.atlas = atlas;
         //Start life in shader-read so the first frame can bind it even with no uploads yet
         this.atlas.transition(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                 VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
@@ -62,7 +68,6 @@ public class VkModelStore implements IModelStore {
         //Like the GL ModelStore, sample no deeper mip level than the vanilla block atlas has, so that with the Mipmap
         // Levels option below its maximum, far textures are not blurrier than loaded chunks. The value is read once,
         // when the store is built. The image keeps all LAYERS levels; only the sampler stops at this level.
-        int vanillaMaxMipLevel = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).maxMipLevel;
         this.useWholeLeafMip = vanillaMaxMipLevel >= ModelFactory.LAYERS;
         int maxMipLevel = Math.min(ModelFactory.LAYERS - 1, vanillaMaxMipLevel);
 
@@ -167,10 +172,35 @@ public class VkModelStore implements IModelStore {
         return this.modelColourBuffer;
     }
 
+    private static int tileBytes() {
+        int bytes = 0;
+        for (int lvl = 0; lvl < ModelFactory.LAYERS; lvl++) {
+            int side = ModelFactory.MODEL_TEXTURE_SIZE >> lvl;
+            bytes += side * side * 6 * Integer.BYTES;
+        }
+        return bytes;
+    }
+
+    @Override
+    public boolean canStageModel(boolean includeMetadata, long colourBytes) {
+        int bytes = this.uploadStream.alignUpAlloc(tileBytes());
+        if (includeMetadata) bytes += this.uploadStream.alignUpAlloc(IModelStore.MODEL_SIZE);
+        bytes += this.uploadStream.alignUpAlloc(Math.toIntExact(colourBytes));
+        return this.uploadStream.canStageModel(bytes);
+    }
+
+    @Override
+    public boolean canStageBiome(long colourBytes, int modelIndexWrites) {
+        int bytes = this.uploadStream.alignUpAlloc(Math.toIntExact(colourBytes));
+        bytes += Math.multiplyExact(this.uploadStream.alignUpAlloc(Integer.BYTES), modelIndexWrites);
+        return this.uploadStream.canStageModel(bytes);
+    }
+
     @Override
     public void beginTextureUploads() {
+        this.writtenTiles.clear();
         this.atlas.transition(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         this.inUploadBatch = true;
     }
@@ -183,13 +213,18 @@ public class VkModelStore implements IModelStore {
         int Y = ((modelId >> 8) & 0xFF) * TS * 2;
 
         //Stage the full mip chain in one staging allocation
-        int totalBytes = 0;
-        for (int lvl = 0; lvl < ModelFactory.LAYERS; lvl++) {
-            totalBytes += (TS * TS * 3 * 2 * 4) >> (lvl << 1);
-        }
+        int totalBytes = tileBytes();
         long stageOff = this.uploadStream.rawUploadAddress(totalBytes);
         MemoryUtil.memCopy(texture.address, this.uploadStream.getBaseAddress() + stageOff, totalBytes);
 
+        // A fluid's initial bake and animation can update the same tile in
+        // one batch. The buffer copy uploader cannot see direct image copies.
+        if (this.writtenTiles.get(modelId)) {
+            this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+            this.writtenTiles.clear();
+        }
+        this.writtenTiles.set(modelId);
         var cmd = this.ctx.cmd();
         try (MemoryStack stack = stackPush()) {
             var regions = VkBufferImageCopy.calloc(ModelFactory.LAYERS, stack);

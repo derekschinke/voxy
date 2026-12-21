@@ -1,13 +1,12 @@
 package me.cortex.voxy.jmh;
 
-import me.cortex.voxy.common.config.section.SectionSerializationStorage;
 import me.cortex.voxy.common.util.MemoryBuffer;
-import me.cortex.voxy.common.util.Pair;
 import me.cortex.voxy.common.world.SaveLoadSystem3;
 import me.cortex.voxy.common.world.WorldSection;
+import me.cortex.voxy.common.world.other.Mapper;
 import org.openjdk.jmh.annotations.*;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 
@@ -16,8 +15,6 @@ public class SaveLoadJMH {
     @State(Scope.Benchmark)
     public static class BState {
         private int i;
-        private MemoryBuffer scratchBuffer;
-        private WorldSection scratchSection;
         private WorldSection[] sections;
         private MemoryBuffer[] buffers;
     }
@@ -29,17 +26,14 @@ public class SaveLoadJMH {
         var R = new Random(4326987911L);
         for (int i = 0; i < state.sections.length; i++) {
             state.sections[i] = WorldSection._createRawUntrackedUnsafeSection(0, (int) (R.nextFloat() * 100 - 50), (int) (R.nextFloat() * 10 - 5), (int) (R.nextFloat() * 100 - 50));
-            state.buffers[i] = new MemoryBuffer(SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE);
         }
-        state.scratchBuffer = new MemoryBuffer(SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE);
-        state.scratchSection = WorldSection._createRawUntrackedUnsafeSection(0, 0, 0, 0);
         for (var sec : state.sections) {
             var raw = sec._unsafeGetRawDataArray();
             int notAir = 0;
             for (int i = 0; i < 10000; i++) {
                 int idx = R.nextInt(raw.length);
                 long p = raw[idx];
-                long n = raw[idx] = R.nextLong() & 1023;
+                long n = raw[idx] = Mapper.composeMappingId((byte) 0, R.nextInt(1024), 0);
                 if (p == 0 && n != 0) {
                     notAir++;
                 }
@@ -50,9 +44,22 @@ public class SaveLoadJMH {
             sec.addNonEmptyBlockCount(notAir);
         }
         for (int i = 0; i < state.sections.length; i++) {
-            var buf = SaveLoadSystem3.serialize(state.sections[i]);
-            buf.cpyTo(state.buffers[i].address);
+            // The decoder validates the exact palette length. A maximum-sized
+            // buffer would benchmark its early rejection path instead.
+            var section = state.sections[i];
+            var data = section._unsafeGetRawDataArray();
+            var expected = data.clone();
+            state.buffers[i] = SaveLoadSystem3.serialize(section).copy();
+            Arrays.fill(data, 0);
+            if (!deserialize(section, state.buffers[i]) || !Arrays.equals(data, expected)) {
+                throw new IllegalStateException("Invalid save/load fixture at " + i);
+            }
         }
+    }
+
+    @TearDown(Level.Trial)
+    public void close(BState state) {
+        for (var buffer : state.buffers) buffer.free();
     }
 
     @Setup(Level.Iteration)
@@ -72,7 +79,8 @@ public class SaveLoadJMH {
     @BenchmarkMode(Mode.AverageTime)
     @OutputTimeUnit(TimeUnit.MICROSECONDS)
     public boolean benchDeserial(BState state) {
-        int i = (state.i++)%state.buffers.length;
+        int i = state.i;
+        state.i = (i + 1) % state.buffers.length;
         return deserialize(state.sections[i], state.buffers[i]);
     }
 }

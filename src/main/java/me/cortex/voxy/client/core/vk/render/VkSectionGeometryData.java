@@ -15,6 +15,11 @@ public class VkSectionGeometryData implements IBasicGeometryData {
     private final VkBuffer geometryBuffer;
     private final int maxSectionCount;
     private int currentSectionCount;
+    private long revision;
+
+    long revision() {
+        return this.revision;
+    }
     private final FlatWaterQuads flatWater = FlatWaterQuads.enabled() ? new FlatWaterQuads() : null;
 
     @Override
@@ -71,7 +76,9 @@ public class VkSectionGeometryData implements IBasicGeometryData {
 
     @Override
     public void ensureAccessable(int maxElementAccess) {
-        //Fully-resident allocation: nothing to commit
+        // AsyncNodeManager calls this immediately before every geometry upload.
+        // A replacement can reuse the same quad offset without changing section count.
+        this.revision++;
     }
 
     @Override
@@ -81,6 +88,7 @@ public class VkSectionGeometryData implements IBasicGeometryData {
 
     @Override
     public void setSectionCount(int count) {
+        if (this.currentSectionCount != count) this.revision++;
         this.currentSectionCount = count;
     }
 

@@ -68,6 +68,22 @@ public class VkUploadStream extends AbstractUploadStream {
         return this.stagingPtr + addr;
     }
 
+    // Captures upload models before traversal. Leave a quarter of the arena
+    // for geometry, uniforms and subsequent views in the same host submission.
+    public boolean canStageModel(int bytes) {
+        long capacity = this.stagingBuffer.size();
+        if (bytes > capacity) throw new IllegalArgumentException("Model exceeds staging capacity");
+        return canStage(Math.toIntExact(Math.min(capacity, bytes + capacity / 4)));
+    }
+
+    /** Conservative preflight for a render-thread batch of aligned uploads. */
+    public boolean canStage(int bytes) {
+        if (bytes <= 0 || bytes > this.stagingBuffer.size()) {
+            throw new IllegalArgumentException("Upload item exceeds staging capacity");
+        }
+        return this.allocationArena.canAllocate(bytes, -1);
+    }
+
     @Override
     public long rawUploadAddress(int size) {
         if (size <= 0 || size > this.stagingBuffer.size()) throw new IllegalArgumentException("Invalid upload size");
@@ -168,6 +184,11 @@ public class VkUploadStream extends AbstractUploadStream {
     @Override
     public long getBaseAddress() {
         return this.stagingPtr;
+    }
+
+    // Preserve the Vulkan instance descriptor and use this device's alignment.
+    public final int alignUpAlloc(int bytes) {
+        return super.alignUpAlloc(bytes);
     }
 
     @Override

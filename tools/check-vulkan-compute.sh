@@ -9,8 +9,10 @@ fi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 find src/main/java -name '*.java' -type f > "$out/sources"
+echo src/dhTest/java/me/cortex/voxy/client/core/model/ModelUploadQueueTest.java >> "$out/sources"
 echo src/dhTest/java/me/cortex/voxy/client/core/vk/VulkanComputeRegression.java >> "$out/sources"
 echo src/dhTest/java/me/cortex/voxy/client/core/vk/render/TraversalDiagnosticsTest.java >> "$out/sources"
+echo src/dhTest/java/me/cortex/voxy/client/core/vk/render/VkTerrainRegression.java >> "$out/sources"
 echo src/dhTest/java/me/cortex/voxy/client/core/vk/VulkanDepthRegression.java >> "$out/sources"
 javac -J-Xmx2g --release 25 -encoding UTF-8 -proc:none -cp "$VOXY_TEST_CP" -d "$out" @"$out/sources"
 args=(--enable-native-access=ALL-UNNAMED -Dvoxy.standaloneTest=true)
@@ -25,6 +27,7 @@ if [[ ${VK_INSTANCE_LAYERS:-} == *VK_LAYER_KHRONOS_validation* ]]; then
         export DYLD_LIBRARY_PATH="${VOXY_VULKAN_LIBRARY%/*}${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
     fi
 fi
+java "${args[@]}" -cp "$out:$resources:$VOXY_TEST_CP" me.cortex.voxy.client.core.model.ModelUploadQueueTest
 java "${args[@]}" -cp "$out:$resources:$VOXY_TEST_CP" me.cortex.voxy.client.core.vk.VulkanComputeRegression 2>&1 | tee run.log
 if [[ ${VK_INSTANCE_LAYERS:-} == *VK_LAYER_KHRONOS_validation* ]]; then
     grep -q 'Inserted device layer "VK_LAYER_KHRONOS_validation"' run.log || {

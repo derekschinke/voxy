@@ -69,7 +69,6 @@ public class AsyncNodeManager {
 
     private final NodeManager manager;
     private final BasicAsyncGeometryManager geometryManager;
-    private final GeometryAdmission geometryAdmission = new GeometryAdmission();
     private final IGeometryData geometryData;
     private final SectionUpdateRouter router;
     private final boolean blendsWater;
@@ -197,13 +196,13 @@ public class AsyncNodeManager {
         long untilCheck = this.manager.checkStalledRequests();
         if (this.workCounter.get() <= 0) {
             // A lost mesh result must be diagnosable even if no further work arrives.
-            untilCheck = this.geometryAdmission.wakeAfter(untilCheck, System.nanoTime());
+            untilCheck = this.manager.geometryAdmission.wakeAfter(untilCheck, System.nanoTime());
             if (untilCheck == 0) {
                 LockSupport.park();
             } else {
                 LockSupport.parkNanos(untilCheck);
             }
-            if (this.running) this.geometryAdmission.retry(this.router, false, System.nanoTime());
+            if (this.running) this.manager.geometryAdmission.retry(this.router, false, System.nanoTime());
             if (this.workCounter.get() <= 0 || !this.running) {//No work
                 return;
             }
@@ -221,6 +220,8 @@ public class AsyncNodeManager {
 
 
         int workDone = 0;
+        long usedBefore = this.geometryManager.getGeometryUsedBytes();
+        int sectionsBefore = this.geometryManager.getSectionCount();
 
         {
             LongOpenHashSet add = null;
@@ -270,21 +271,8 @@ public class AsyncNodeManager {
         } while (true);
 
 
-        //Limit uploading as well as by geometry capacity being available
-        // must have 50 mb of free geometry space to upload
-
-        //Limit to X geometry for each loop run to try smooth things more
-        long estimatedGeometryUploadAmount = 0;
-        for (int limit = 0; limit < 300 && ((this.geometryCapacity-this.geometryManager.getGeometryUsedBytes())>50_000_000L) && estimatedGeometryUploadAmount<1_000L<<10; limit++) {
-            var job = this.geometryUpdateQueue.poll();
-            if (job == null)
-                break;
-            workDone++;
-            this.geometryAdmission.process(this.manager, job, System.nanoTime());
-            if (job.geometryBuffer!=null) {
-                estimatedGeometryUploadAmount += job.geometryBuffer.size;
-            }
-        }
+        workDone += drainGeometry(this.geometryUpdateQueue, this.manager,
+                this.geometryCapacity - this.geometryManager.getGeometryUsedBytes());
 
         while (true) {//Process all request batches
             var job = this.requestBatchQueue.poll();
@@ -332,14 +320,34 @@ public class AsyncNodeManager {
             job.free();
         } while (true);
 
-        this.geometryAdmission.retry(this.router, !this.geometryManager.getHeapRemovals().isEmpty(), System.nanoTime());
+        this.manager.geometryAdmission.retry(this.router,
+                capacityReleased(this.geometryManager, usedBefore, sectionsBefore), System.nanoTime());
         if (workDone != 0) {
             finishBatch(this.workCounter, workDone, this::publishResults);
-        } else if (!this.geometryUpdateQueue.isEmpty()) {
-            // The uploader is below its free-space reserve. Give the renderer
-            // time to submit a cleaning batch instead of spinning a full core.
-            LockSupport.parkNanos(1_000_000L);
         }
+    }
+
+    static boolean capacityReleased(BasicAsyncGeometryManager store, long usedBefore, int sectionsBefore) {
+        // Replacing a mesh at the same address can free space without a pending heap removal.
+        return !store.getHeapRemovals().isEmpty() || store.getGeometryUsedBytes() < usedBefore
+                || store.getSectionCount() < sectionsBefore;
+    }
+
+    static int drainGeometry(ConcurrentLinkedDeque<BuiltSection> queue, NodeManager nodes, long freeBytes) {
+        // A child can only be retired after its missing parent has been restored.
+        // Keep draining small batches below the low-water mark so restorations,
+        // empty updates and stale jobs can still complete while the cleaner runs.
+        int limit = freeBytes <= 50_000_000L ? 16 : 300;
+        int processed = 0;
+        long bytes = 0;
+        while (processed < limit && bytes < (1_000L << 10)) {
+            var job = queue.poll();
+            if (job == null) break;
+            if (job.geometryBuffer != null) bytes += job.geometryBuffer.size;
+            nodes.geometryAdmission.process(nodes, job, System.nanoTime());
+            processed++;
+        }
+        return processed;
     }
 
     // A capture must see either outstanding work or the published result, including
@@ -781,11 +789,11 @@ public class AsyncNodeManager {
     }
 
     public boolean needsGeometryEviction() {
-        return this.geometryAdmission.needsEviction() || INodeCleaner.needsEviction(this.geometryCapacity, this.usedGeometryAmount);
+        return this.manager.geometryAdmission.needsEviction() || INodeCleaner.needsEviction(this.geometryCapacity, this.usedGeometryAmount);
     }
 
     public boolean hasWork() {
-        return this.workCounter.get()!=0 || this.results != null || this.geometryAdmission.needsEviction();
+        return this.workCounter.get()!=0 || this.results != null || this.manager.geometryAdmission.hasTimedWork();
     }
 
     public void worldEvent(WorldSection section, int flags, int neighborMask) {
