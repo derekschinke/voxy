@@ -17,6 +17,7 @@
     "iris.MixinShaderPackSourceNames",
     "iris.MixinStandardMacros",
     "minecraft.AccessorBlockBehaviour",
+    "minecraft.MixinAtmosphericFogEnvironment",
     "minecraft.MixinClientChunkCache",
     "minecraft.MixinClientLevel",
     "minecraft.MixinDebugScreenEntryList",
