@@ -8,9 +8,11 @@ import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.joml.Vector4f;
+import org.lwjgl.opengl.GL;
 
 import static org.lwjgl.opengl.GL41C.*;
+import static org.lwjgl.opengl.GL45C.GL_CLIP_DEPTH_MODE;
+import static org.lwjgl.opengl.GL45C.GL_ZERO_TO_ONE;
 
 /** Render thread only. The terrain renderer owns the published depth textures. */
 public final class Gl41VoxyFrame {
@@ -30,6 +32,12 @@ public final class Gl41VoxyFrame {
     }
 
     private Gl41VoxyFrame() {}
+
+    // The compatibility path may also run on a newer context using glClipControl.
+    static boolean zeroToOne() {
+        var caps = GL.getCapabilities();
+        return (caps.OpenGL45 || caps.GL_ARB_clip_control) && glGetInteger(GL_CLIP_DEPTH_MODE) == GL_ZERO_TO_ONE;
+    }
 
     public static boolean enabled() {
         return VoxyClient.usesGl41() && VoxyConfig.CONFIG.isRenderingEnabled()
@@ -94,10 +102,9 @@ public final class Gl41VoxyFrame {
         opaque = translucent = packedDepth = 0;
     }
 
-    static void setMatrices(Matrix4fc clip, Matrix4fc view, boolean reversed) {
+    static void setMatrices(Matrix4fc clip, Matrix4fc view) {
         captured = CapturedRenderingState.INSTANCE.getGbufferProjection();
         projection.set(clip);
-        if (reversed) projection.setRow(2, clip.getRow(2, new Vector4f()).negate());
         modelView.set(view);
     }
 
@@ -124,7 +131,7 @@ public final class Gl41VoxyFrame {
         if (current == null || current == captured || state.getGbufferModelView() == null) return;
         var base = ((GameRendererStorage) Minecraft.getInstance().gameRenderer).sodium$getProjectionMatrix();
         if (base != null) setMatrices(VoxyRenderSystem.computeProjectionMat(
-                new RenderProperties(false, false, false), base, nearPlane(), farPlane), state.getGbufferModelView(), false);
+                new RenderProperties(false, false, false), base, nearPlane(), farPlane), state.getGbufferModelView());
     }
 
     public static Matrix4fc projection() {

@@ -173,11 +173,10 @@ public final class PackUniforms {
         write(address, viewport.modelView, firstFrame);
     }
 
-    /** Call once per frame. OpenGL 4.1 clip depth spans minus one to one. */
-    public void updateGl41(long address, Matrix4fc projection, Matrix4fc modelView, boolean reversed) {
+    /** Call once per frame with the same forward projection Iris receives. */
+    public void updateGl41(long address, Matrix4fc forwardProjection, Matrix4fc modelView) {
         if (glInitialized) savePrevious();
-        this.projection.set(projection);
-        if (reversed) this.projection.setRow(2, projection.getRow(2, depthRow).negate());
+        this.projection.set(forwardProjection);
         // Match the planes used to build this projection. Reconstructing a distant
         // far plane from the rounded float matrix loses precision.
         nearPlane = Gl41VoxyFrame.nearPlane();

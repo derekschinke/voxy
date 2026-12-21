@@ -4,6 +4,7 @@ import com.google.gson.JsonParseException;
 import net.irisshaders.iris.shaderpack.include.AbsolutePackPath;
 
 import me.cortex.voxy.client.core.Gl41PackedDepth;
+import me.cortex.voxy.client.core.RenderProperties;
 import net.irisshaders.iris.gl.uniform.UniformType;
 import org.joml.Matrix4f;
 
@@ -98,6 +99,16 @@ public final class IrisShaderPatchRegression {
     }
 
     private static void testUniforms() {
+        var forward = new Matrix4f().perspective(1f, 1.5f, 8f, 48000f, false);
+        for (boolean reversed : new boolean[]{false, true}) {
+            for (boolean zeroToOne : new boolean[]{false, true}) {
+                var nativeClip = new Matrix4f().perspective(1f, 1.5f, reversed ? 48000f : 8f,
+                        reversed ? 8f : 48000f, zeroToOne);
+                var properties = new RenderProperties(zeroToOne, reversed, false);
+                check(VoxyUniforms.toPackProjection(properties, nativeClip).equals(forward, 0.00001f),
+                        "clip conversion " + properties);
+            }
+        }
         var camera = new Matrix4f().translation(8, 9, 10);
         var history = new VoxyUniforms.PreviousMat(() -> camera);
         check(history.get().equals(camera), "first frame motion");

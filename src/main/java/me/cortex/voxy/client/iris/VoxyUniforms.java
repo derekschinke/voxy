@@ -23,7 +23,7 @@ public class VoxyUniforms {
         }
         var view = vrs.getViewport();
         if (view == null || view.MVP == null) return new Matrix4f();
-        return conditionallyReverseRevZ(view.properties, new Matrix4f(view.MVP));
+        return toPackProjection(view.properties, new Matrix4f(view.MVP));
     }
 
     public static Matrix4f getModelView() {
@@ -50,22 +50,16 @@ public class VoxyUniforms {
         if (mat == null) {
             return new Matrix4f();
         }
-        return conditionallyReverseRevZ(view.properties, new Matrix4f(mat));
+        return toPackProjection(view.properties, new Matrix4f(mat));
     }
 
-    //In is safe to mutate
-    private static Matrix4f conditionallyReverseRevZ(RenderProperties props, Matrix4f in) {
-        if (!props.isReverseZ()) return in;
-        //TODO: FIXME add and wire up the conditional disabling of the reverse revz patcher
-
+    /** Convert the writable native projection to forward, minus-one-to-one pack clip depth. */
+    public static Matrix4f toPackProjection(RenderProperties props, Matrix4f in) {
+        if (!props.isReverseZ() && !props.isZero2One()) return in;
         var row = in.getRow(2, new Vector4f());
-        if (props.isZero2One()) {
-            row = row.mul(-2.0f).add(in.getRow(3, new Vector4f()));
-        } else {
-            row.mul(-1.0f);
-        }
-        in.setRow(2, row);
-        return in;
+        if (props.isZero2One()) row.mul(2.0f).sub(in.getRow(3, new Vector4f()));
+        if (props.isReverseZ()) row.negate();
+        return in.setRow(2, row);
     }
 
     public static void addUniforms(UniformHolder uniforms) {

@@ -3,6 +3,7 @@ package me.cortex.voxy.client.core;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.iris.IGetVoxyPatchData;
 import me.cortex.voxy.client.iris.PackUniforms;
+import me.cortex.voxy.client.iris.VoxyUniforms;
 import me.cortex.voxy.client.iris.IrisShaderPatch;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.world.WorldEngine;
@@ -34,7 +35,7 @@ final class Gl41PackLighting implements AutoCloseable {
     private IrisShaderPatch patch;
     private int oldBuffer, oldIndexed, oldProgram, boundUnits;
     private long oldOffset, oldSize;
-    private boolean bound, reversed, enabled, targetsFailed;
+    private boolean bound, reversed, zeroToOne, enabled, targetsFailed;
     private int opaque, water, buffer;
     private ByteBuffer staging;
     private Object pipeline;
@@ -80,6 +81,9 @@ final class Gl41PackLighting implements AutoCloseable {
         }
         // Retry a failed program only when Iris has replaced its pipeline.
         if (pipeline == current && opaque == 0) return;
+        int compare = glGetInteger(GL_DEPTH_FUNC);
+        reversed = compare == GL_GEQUAL || compare == GL_GREATER;
+        zeroToOne = Gl41VoxyFrame.zeroToOne();
         if (current != pipeline) {
             pipeline = current;
             releasePrograms();
@@ -128,6 +132,7 @@ final class Gl41PackLighting implements AutoCloseable {
             staging = MemoryUtil.memAlloc(uniforms.size());
             buffer = glGenBuffers();
             Logger.info("Voxy OpenGL 4.1 uses Iris pack lighting, shadow maps=" + maps
+                    + ", reversed=" + reversed + ", zeroToOne=" + zeroToOne
                     + ", water=" + (water != 0) + ", opaque targets=" + java.util.Arrays.toString(patch.getOpqaueTargets())
                     + ", translucent targets=" + java.util.Arrays.toString(patch.getTranslucentTargets()));
         }
@@ -137,12 +142,12 @@ final class Gl41PackLighting implements AutoCloseable {
             uploaded = shadowFrame;
         }
         shadows.transform(camera.x, camera.y, camera.z).get(shadowTransform);
-        int compare = glGetInteger(GL_DEPTH_FUNC);
-        reversed = compare == GL_GEQUAL || compare == GL_GREATER;
-        projection = VoxyRenderSystem.computeProjectionMat(new RenderProperties(false, reversed, false),
+        var properties = new RenderProperties(zeroToOne, reversed, false);
+        projection = VoxyRenderSystem.computeProjectionMat(properties,
                 matrices.projection(), Gl41VoxyFrame.nearPlane(), Gl41VoxyFrame.farPlane());
-        Gl41VoxyFrame.setMatrices(projection, matrices.modelView(), reversed);
-        uniforms.updateGl41(MemoryUtil.memAddress(staging), projection, matrices.modelView(), reversed);
+        var forward = VoxyUniforms.toPackProjection(properties, new Matrix4f(projection));
+        Gl41VoxyFrame.setMatrices(forward, matrices.modelView());
+        uniforms.updateGl41(MemoryUtil.memAddress(staging), forward, matrices.modelView());
         int previous = glGetInteger(GL_UNIFORM_BUFFER_BINDING);
         try {
             glBindBuffer(GL_UNIFORM_BUFFER, buffer);
@@ -318,6 +323,7 @@ final class Gl41PackLighting implements AutoCloseable {
             var transform = new Matrix4f(vanilla).mul(projection.invert(new Matrix4f()));
             glUniformMatrix4fv(glGetUniformLocation(depthProgram, "transform"), false, transform.get(new float[16]));
             glUniform1i(glGetUniformLocation(depthProgram, "depthTexture"), 0);
+            glUniform1i(glGetUniformLocation(depthProgram, "zeroToOne"), zeroToOne ? 1 : 0);
             glDrawArrays(GL_TRIANGLES, 0, 3);
         } finally {
             glDrawBuffers(buffers);
@@ -350,11 +356,13 @@ final class Gl41PackLighting implements AutoCloseable {
             in vec2 ndc;
             uniform sampler2D depthTexture;
             uniform mat4 transform;
+            uniform bool zeroToOne;
             void main() {
                 float z = texelFetch(depthTexture, ivec2(gl_FragCoord.xy), 0).r;
                 if (z == 0.0 || z == 1.0) discard;
-                vec4 clip = transform * vec4(ndc, z * 2.0 - 1.0, 1.0);
-                gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0000001, 0.9999999);
+                vec4 clip = transform * vec4(ndc, zeroToOne ? z : z * 2.0 - 1.0, 1.0);
+                float nativeDepth = clip.z / clip.w;
+                gl_FragDepth = clamp(zeroToOne ? nativeDepth : nativeDepth * 0.5 + 0.5, 0.0000001, 0.9999999);
             }
             """;
 
