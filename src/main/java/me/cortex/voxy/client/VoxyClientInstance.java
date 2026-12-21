@@ -20,17 +20,33 @@ import java.nio.file.Path;
 public class VoxyClientInstance extends VoxyInstance {
     private final Config config;
     private final Path basePath;
+    private final String selectedWorldId;
     private final boolean noIngestOverride;
 
     public VoxyClientInstance() {
         {
             var path = FlashbackCompat.getReplayStoragePath();
-            this.noIngestOverride = path != null;
+            boolean replay = this.noIngestOverride = path != null;
             if (path == null) {
                 path = getBasePath();
             }
             var basePath = this.basePath = path.normalize();
-            this.config = StorageConfigUtil.getCreateStorageConfig(Config.class, c->c.version==1&&c.sectionStorageConfig!=null, ()->DEFAULT_STORAGE_CONFIG, basePath);
+            Config config = this.config = StorageConfigUtil.getCreateStorageConfig(Config.class, c->c.version==1&&c.sectionStorageConfig!=null, ()->DEFAULT_STORAGE_CONFIG, basePath);
+            String selected = config.worldId;
+            if (!replay && !config.disabled && config.worldIdsByServerName != null) {
+                var minecraft = Minecraft.getInstance();
+                if (minecraft.getSingleplayerServer() == null) {
+                    var listener = minecraft.gameMode == null ? minecraft.getConnection() : minecraft.gameMode.connection;
+                    var data = listener == null ? null : listener.getServerData();
+                    try {
+                        selected = ServerCachePath.worldId(selected, config.worldIdsByServerName,
+                                data == null ? null : data.name);
+                    } catch (IllegalArgumentException e) {
+                        throw new StorageConfigUtil.InvalidStorageConfig("Check " + basePath.resolve("config.json"), e);
+                    }
+                }
+            }
+            this.selectedWorldId = selected;
         }
         super();
         this.updateDedicatedThreads();
@@ -66,7 +82,7 @@ public class VoxyClientInstance extends VoxyInstance {
     protected SectionStorage createStorage(WorldIdentifier identifier) {
         var ctx = new ConfigBuildCtx();
         ctx.setProperty(ConfigBuildCtx.BASE_SAVE_PATH, this.basePath.toString());
-        ctx.setProperty(ConfigBuildCtx.WORLD_IDENTIFIER, identifier.getWorldId(this.config.worldId, this.config.biomeSeed));
+        ctx.setProperty(ConfigBuildCtx.WORLD_IDENTIFIER, identifier.getWorldId(this.selectedWorldId, this.config.biomeSeed));
         ctx.setProperty(ConfigBuildCtx.PLAYER_UUID, Minecraft.getInstance().getUser().getProfileId().toString().replace(':','-'));
         ctx.pushPath(ConfigBuildCtx.DEFAULT_STORAGE_PATH);
         return this.config.sectionStorageConfig.build(ctx);
@@ -94,6 +110,7 @@ public class VoxyClientInstance extends VoxyInstance {
         // Optional overrides for worlds behind one proxy and caches made before 26.4.
         public String worldId;
         public Long biomeSeed;
+        public java.util.Map<String, String> worldIdsByServerName;
         public SectionStorageConfig sectionStorageConfig;
     }
 

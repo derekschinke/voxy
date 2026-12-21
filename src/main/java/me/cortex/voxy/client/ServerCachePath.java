@@ -37,6 +37,16 @@ final class ServerCachePath {
         return Path.of(".servers", digest(address));
     }
 
+    /** Saved server entries can identify different proxy destinations at the same address. */
+    static String worldId(String fallback, java.util.Map<String, String> byName, String name) {
+        if (byName == null || byName.isEmpty()) return fallback;
+        String selected = name == null ? null : byName.get(name);
+        if (selected == null || selected.isBlank()) {
+            throw new IllegalArgumentException("Missing worldIdsByServerName mapping for this server entry");
+        }
+        return selected;
+    }
+
     private static String digest(String value) {
         return UUID.nameUUIDFromBytes(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }

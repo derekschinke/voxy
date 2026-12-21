@@ -84,6 +84,8 @@ public class VoxyCommon implements ModInitializer {
         }
         try {
             INSTANCE = FACTORY.create();
+        } catch (me.cortex.voxy.common.StorageConfigUtil.InvalidStorageConfig e) {
+            Logger.error("Voxy stopped before opening the terrain cache. Check config.json and reload.", e);
         } catch (DontCreateInstance e) {
             Logger.info("Not creating instance due to DontCreateInstance");
         }

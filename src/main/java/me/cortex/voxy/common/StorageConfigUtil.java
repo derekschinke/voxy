@@ -13,42 +13,30 @@ import java.util.function.Supplier;
 
 public class StorageConfigUtil {
 
+    public static final class InvalidStorageConfig extends RuntimeException {
+        public InvalidStorageConfig(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     public static <T> T getCreateStorageConfig(Class<T> clz, Predicate<T> verifier, Supplier<T> defaultConfig, Path path) {
+        var json = path.resolve("config.json");
         try {
             Files.createDirectories(path);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
-        var json = path.resolve("config.json");
-        T config = null;
-        if (Files.exists(json)) {
-            try {
-                config = Serialization.GSON.fromJson(Files.readString(json), clz);
-                if (config == null) {
-                    Logger.error("Config deserialization null, reverting to default");
-                } else {
-                    if (!verifier.test(config)) {
-                        Logger.error("Config section storage null, reverting to default");
-                        config = null;
-                    }
-                }
-            } catch (Exception e) {
-                Logger.error("Failed to load the storage configuration file, resetting it to default, this will probably break your save if you used a custom storage config", e);
+            // Never replace an existing config on a parse failure. Falling back can open the
+            // wrong cache, particularly for a proxy, a legacy seed or a custom backend.
+            if (Files.notExists(json)) {
+                T initial = defaultConfig.get();
+                if (initial == null || !verifier.test(initial)) throw new IllegalStateException("Invalid default storage");
+                Files.writeString(json, Serialization.GSON.toJson(initial), java.nio.file.StandardOpenOption.CREATE_NEW);
+                return initial;
             }
+            T config = Serialization.GSON.fromJson(Files.readString(json), clz);
+            if (config == null || !verifier.test(config)) throw new IllegalArgumentException("Invalid storage settings");
+            return config;
+        } catch (java.io.IOException | RuntimeException failure) {
+            throw new InvalidStorageConfig("Cannot use Voxy storage configuration " + json, failure);
         }
-
-        if (config == null) {
-            config = defaultConfig.get();
-        }
-        try {
-            Files.writeString(json, Serialization.GSON.toJson(config));
-        } catch (Exception e) {
-            throw new RuntimeException("Failed write the config, aborting!", e);
-        }
-        if (config == null) {
-            throw new IllegalStateException("Config is still null\n");
-        }
-        return config;
     }
 
     public static SectionSerializationStorage.Config createDefaultSerializer() {

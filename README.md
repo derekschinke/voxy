@@ -34,6 +34,20 @@ names, Voxy cannot tell them apart automatically. With Minecraft closed, set
 `"worldId": "survival"` in the server’s `config.json` and choose a different
 value before joining another world. Changing this value selects a separate cache.
 
+If you use two saved server entries with the same address, you can assign each
+one a cache by adding the following field to that server’s existing configuration.
+
+```json
+"worldIdsByServerName": {"My Survival": "survival", "My Creative": "creative"}
+```
+
+Names match the multiplayer list exactly. When the map is nonempty, Voxy
+leaves the cache closed for unlisted entries. Each mapping takes precedence
+over `worldId` and `biomeSeed`. Change its value after a world reset. The map
+cannot detect an in-session proxy switch that keeps the same server name and
+dimension. Invalid storage configurations now leave the original file untouched.
+Correct the file and reconnect.
+
 To reuse a cache from before 26.4, leave `worldId` unset and set `biomeSeed`
 to the old **obfuscated** biome seed if you know it. The server no longer sends
 this number at login. Keep a backup and leave both fields unset if you cannot
@@ -91,8 +105,9 @@ and 3](https://gitlab.com/distant-horizons-team/distant-horizons-core/-/raw/main
    replace terrain in Voxy’s cache at the same coordinates.
 3. Run `/voxy import distant_horizons DistantHorizons.sqlite` in chat.
    Voxy opens the database read-only. The game log reports how many chunks
-   Voxy wrote and how many sections failed. Voxy skips chunks with missing
-   columns to preserve existing terrain.
+   Voxy wrote and how many sections failed. Voxy merges partial chunks column by column.
+   Missing columns retain the existing terrain. Imported columns replace the
+   terrain at those positions.
 
 ## Credits
 

@@ -29,6 +29,20 @@ public final class WorldIdentityTest {
         check(!slot.equals(ServerCachePath.realm(77, 2, false, -1)), "Realm slots shared a cache");
         check(!slot.equals(ServerCachePath.realm(77, 1, true, 1)), "Minigame reused the active slot");
 
+        var aliases = java.util.Map.of("Server A", "survival", "Server B", "creative");
+        check("survival".equals(ServerCachePath.worldId("fallback", aliases, "Server A")), "Wrong proxy world");
+        check("creative".equals(ServerCachePath.worldId(null, aliases, "Server B")), "Proxy worlds collided");
+        check(ServerCachePath.worldId(null, null, null) == null, "Legacy seed path changed");
+        check("default".equals(ServerCachePath.worldId("default", java.util.Map.of(), "server")), "Existing ID changed");
+        for (String unknown : new String[]{"unknown", null}) {
+            try {
+                ServerCachePath.worldId("fallback", aliases, unknown);
+                throw new AssertionError("Unmapped proxy entry selected a shared cache");
+            } catch (IllegalArgumentException expected) {
+                // The instance must remain closed.
+            }
+        }
+
         long seed = BiomeManager.obfuscateSeed(12345L);
         var folders = new HashSet<String>();
         for (String name : new String[]{"overworld", "the_nether", "the_end"}) {
