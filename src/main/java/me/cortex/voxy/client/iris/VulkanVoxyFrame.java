@@ -2,6 +2,8 @@ package me.cortex.voxy.client.iris;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import me.cortex.voxy.client.config.VoxyConfig;
@@ -16,11 +18,23 @@ import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
+import java.util.function.ToLongFunction;
+
 /** Render-thread state shared between Voxy's terrain passes and Iris. */
 public final class VulkanVoxyFrame {
     private static VkImage2D opaque;
     private static VkImage2D translucent;
-    private static VulkanGpuTextureView blankDepth;
+    private static BlankDepth blankDepth;
+
+    private record BlankDepth(GpuTexture texture, GpuTextureView view, long handle, int width, int height) {
+        void close() {
+            try {
+                view.close();
+            } finally {
+                texture.close();
+            }
+        }
+    }
     private static Matrix4fc capturedProjection;
     private static Matrices matrices;
     private static float farPlane = 48000;
@@ -63,38 +77,55 @@ public final class VulkanVoxyFrame {
         return matrices;
     }
 
-    // Called after Iris resizes its targets, outside any open graphics pass.
-    // Discard last frame's views even when this frame never reaches CUTOUT.
     public static float farPlane() {
         return farPlane;
     }
 
     public static void beginFrame(int width, int height, IrisShaderPatch patch) {
         farPlane = VoxyRenderSystem.getFarPlane(patch != null && patch.useDynamicFarPlane());
+        prepareDepth(width, height, patch);
+    }
+
+    // Iris builds its initial descriptor heap in the pipeline constructor, before
+    // the first frame. Both calls run on the render thread outside a graphics pass.
+    public static void prepareDepth(int width, int height, IrisShaderPatch patch) {
+        prepareDepth(width, height, patch, RenderSystem.getDevice(), view -> ((VulkanGpuTextureView) view).vkImageView());
+    }
+
+    static void prepareDepth(int width, int height, IrisShaderPatch patch, GpuDevice device,
+                             ToLongFunction<GpuTextureView> imageView) {
+        // A skipped terrain pass must never expose a previous frame's borrowed images.
         setDepth(null, null);
         if (width <= 0 || height <= 0) {
-            closeBlankDepth();
-            return;
-        }
-        if (patch != null) {
+            width = height = 1;
+        } else if (patch != null) {
             float[] scale = patch.getRenderScale();
             width = Math.max(1, (int) (width * scale[0]));
             height = Math.max(1, (int) (height * scale[1]));
         }
-        // Complementary uses texelFetch at screen coordinates, so a single texel is insufficient.
-        if (blankDepth == null || blankDepth.texture().getWidth(0) != width || blankDepth.texture().getHeight(0) != height) {
-            closeBlankDepth();
-            var device = RenderSystem.getDevice();
-            var texture = device.createTexture("Voxy blank depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING
-                    | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.D32_FLOAT, width, height, 1, 1);
+        // Packs can use texelFetch at screen coordinates. Match the scaled viewport.
+        var previous = blankDepth;
+        if (previous != null && previous.width == width && previous.height == height) return;
+
+        var texture = device.createTexture("Voxy blank depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING
+                | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.D32_FLOAT, width, height, 1, 1);
+        GpuTextureView view = null;
+        try {
+            device.createCommandEncoder().clearDepthTexture(texture, 0.0);
+            view = device.createTextureView(texture);
+            long handle = imageView.applyAsLong(view);
+            if (handle == 0) throw new IllegalStateException("Missing Vulkan fallback depth image view");
+            blankDepth = new BlankDepth(texture, view, handle, width, height);
+        } catch (RuntimeException | Error failure) {
             try {
-                device.createCommandEncoder().clearDepthTexture(texture, 0.0);
-                blankDepth = (VulkanGpuTextureView) device.createTextureView(texture);
-            } catch (RuntimeException | Error failure) {
+                if (view != null) view.close();
+            } finally {
                 texture.close();
-                throw failure;
             }
+            throw failure;
         }
+        // RenderPearl queues destruction of the old view and texture after submission.
+        if (previous != null) previous.close();
     }
 
     // Iris can query size before deferred rendering, or later when the corresponding
@@ -102,27 +133,19 @@ public final class VulkanVoxyFrame {
     static int width(boolean includeTranslucent, int fallback) {
         var depth = includeTranslucent ? translucent : opaque;
         if (depth != null) return depth.width;
-        return blankDepth == null ? fallback : blankDepth.texture().getWidth(0);
+        return blankDepth == null ? fallback : blankDepth.width;
     }
 
     static int height(boolean includeTranslucent, int fallback) {
         var depth = includeTranslucent ? translucent : opaque;
         if (depth != null) return depth.height;
-        return blankDepth == null ? fallback : blankDepth.texture().getHeight(0);
+        return blankDepth == null ? fallback : blankDepth.height;
     }
 
     static long depthView(boolean includeTranslucent) {
         var depth = includeTranslucent ? translucent : opaque;
         if (depth != null) return depth.view;
-        return blankDepth == null ? 0L : blankDepth.vkImageView();
-    }
-
-    private static void closeBlankDepth() {
-        if (blankDepth == null) return;
-        var texture = blankDepth.texture();
-        blankDepth.close();
-        texture.close();
-        blankDepth = null;
+        return blankDepth == null ? 0L : blankDepth.handle;
     }
 
     public static void clear() {
@@ -131,6 +154,8 @@ public final class VulkanVoxyFrame {
         capturedProjection = null;
         matrices = null;
         farPlane = 48000;
-        closeBlankDepth();
+        var previous = blankDepth;
+        blankDepth = null;
+        if (previous != null) previous.close();
     }
 }

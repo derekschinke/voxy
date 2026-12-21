@@ -49,6 +49,18 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
         }
     }
 
+    // The pipeline builds its Vulkan sampler heap before beginLevelRendering.
+    // Wait until Iris has assigned the render targets and the patch data is available.
+    @Inject(method = "<init>", at = @At(value = "FIELD", opcode = org.objectweb.asm.Opcodes.PUTFIELD,
+            target = "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;renderTargets:Lnet/irisshaders/iris/targets/RenderTargets;",
+            shift = At.Shift.AFTER))
+    private void voxy$prepareVulkanDepth(ProgramSet programSet, CallbackInfo ci) {
+        if (!VulkanVoxyFrame.enabled()) return;
+        var targets = ((IrisRenderingPipelineAccessor) (Object) this).getRenderTargets();
+        int width = targets.getCurrentWidth(), height = targets.getCurrentHeight();
+        VulkanVoxyFrame.prepareDepth(width, height, this.voxy$validatedScale(width, height));
+    }
+
     // Iris can ask for previous matrices before its first composite pass.
     @Inject(method = "beginLevelRendering", at = @At("HEAD"))
     private void voxy$beginGl41View(CallbackInfo ci) {
@@ -61,18 +73,23 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
         if (!Gl41VoxyFrame.enabled() && !VulkanVoxyFrame.enabled()) return;
         var targets = ((IrisRenderingPipelineAccessor) (Object) this).getRenderTargets();
         int width = targets.getCurrentWidth(), height = targets.getCurrentHeight();
+        var patch = this.voxy$validatedScale(width, height);
+        if (Gl41VoxyFrame.enabled()) {
+            Gl41VoxyFrame.beginFrame(width, height, this.patchData);
+            return;
+        }
+        VulkanVoxyFrame.beginFrame(width, height, patch);
+    }
+
+    @Unique
+    private IrisShaderPatch voxy$validatedScale(int width, int height) {
         int limit = com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize();
         boolean oversized = this.patchData != null && !this.patchData.fitsViewport(width, height, limit);
         if (oversized && !this.voxy$invalidScale) {
             me.cortex.voxy.common.Logger.warn("Scaled Voxy depth exceeds device limits. Using unscaled clear depth.");
         }
         this.voxy$invalidScale = oversized;
-        var patch = oversized ? null : this.patchData;
-        if (Gl41VoxyFrame.enabled()) {
-            Gl41VoxyFrame.beginFrame(width, height, this.patchData);
-            return;
-        }
-        VulkanVoxyFrame.beginFrame(width, height, patch);
+        return oversized ? null : this.patchData;
     }
 
     // Iris has closed the world pass. Use its opaque targets before it flips
