@@ -46,8 +46,10 @@ public final class Gl41VoxyFrame {
             return;
         }
         float[] scale = patch.getRenderScale();
-        w = Math.max(1, (int) (w * scale[0]));
-        h = Math.max(1, (int) (h * scale[1]));
+        if (patch.fitsViewport(w, h, glGetInteger(GL_MAX_TEXTURE_SIZE))) {
+            w = Math.max(1, (int) (w * scale[0]));
+            h = Math.max(1, (int) (h * scale[1]));
+        }
         if (blankDepth != 0 && width == w && height == h) return;
 
         // Iris may sample depth before CUTOUT, or in a frame with no visible LODs.

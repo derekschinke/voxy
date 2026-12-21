@@ -89,6 +89,15 @@ public class IrisShaderPatch {
 
     public record BlendState(int buffer, boolean off, int sRGB, int dRGB, int sA, int dA) {
         public static BlendState ALL_OFF = new BlendState(-1, true, 0,0,0,0);
+
+        public boolean usesSecondarySource() {
+            return !off && (secondary(sRGB) || secondary(dRGB) || secondary(sA) || secondary(dA));
+        }
+
+        private static boolean secondary(int value) {
+            return value == GL_SRC1_COLOR || value == GL_ONE_MINUS_SRC1_COLOR
+                    || value == GL_SRC1_ALPHA || value == GL_ONE_MINUS_SRC1_ALPHA;
+        }
     }
 
 
@@ -268,6 +277,11 @@ public class IrisShaderPatch {
         return new float[]{Math.max(0.01f,this.patchData.renderScale[0]),Math.max(0.01f,this.patchData.renderScale[1])};
     }
 
+    public boolean fitsViewport(int width, int height, int limit) {
+        float[] scale = getRenderScale();
+        return (int) (width * scale[0]) <= limit && (int) (height * scale[1]) <= limit;
+    }
+
     public boolean deferedTranslucentRendering() {
         return false;//this.patchData.deferTranslucentRendering;
     }
@@ -283,7 +297,18 @@ public class IrisShaderPatch {
         return blending.getOrDefault(location, blending.get(-1));
     }
 
+    public void validateOpenGlBlendLimits() {
+        int count = getTranslucentTargets().length;
+        for (int i = 0; i < count; i++) {
+            var rule = getBlendState(i);
+            if (rule != null && rule.usesSecondarySource() && count > glGetInteger(GL_MAX_DUAL_SOURCE_DRAW_BUFFERS)) {
+                throw new IllegalArgumentException("Too many draw buffers for dual-source OpenGL blending: " + count);
+            }
+        }
+    }
+
     public Runnable createBlendSetup() {
+        validateOpenGlBlendLimits();
         if (this.patchData.blending == null || this.patchData.blending.isEmpty()) {
             return ()->{};//No blending change
         }
@@ -342,16 +367,19 @@ public class IrisShaderPatch {
             throw new ShaderLoadError("Failed to parse Voxy shader patch", e);
         }
         var patchData = patch.patchData;
+        boolean gl41 = me.cortex.voxy.client.VoxyClient.usesGl41();
+        patchData.opaquePatchData = adaptDepthWrites(patchData.opaquePatchData, gl41);
+        patchData.translucentPatchData = adaptDepthWrites(patchData.translucentPatchData, gl41);
         if (me.cortex.voxy.client.core.util.IrisUtil.usesPackFragments()) {
             patchData.opaquePatchData = PackUniforms.splitDeclarations(patchData.opaquePatchData);
             patchData.translucentPatchData = PackUniforms.splitDeclarations(patchData.translucentPatchData);
             patchData.taaOffset = PackUniforms.splitDeclarations(patchData.taaOffset);
         } else {
             if (patchData.opaquePatchData != null) {
-                patchData.opaquePatchData = stupidEvilHackFixForRevZThatReallyShouldntExistOrBeDoneEverNeedsFixing(patchData.opaquePatchData);
+                patchData.opaquePatchData = transformDepthReads(patchData.opaquePatchData);
             }
             if (patchData.translucentPatchData != null) {
-                patchData.translucentPatchData = stupidEvilHackFixForRevZThatReallyShouldntExistOrBeDoneEverNeedsFixing(patchData.translucentPatchData);
+                patchData.translucentPatchData = transformDepthReads(patchData.translucentPatchData);
             }
         }
 
@@ -402,17 +430,32 @@ public class IrisShaderPatch {
         return inline == null || inline.isBlank() ? null : inline;
     }
 
-    private static String stupidEvilHackFixForRevZThatReallyShouldntExistOrBeDoneEverNeedsFixing(String scr) {
-        if (scr == null) return null;
-        scr = scr.replaceAll("(?<!\\w)?gl_FragDepth(?=\\W|$)", "(1.0-gl_FragDepth)");
+    // Inverting the left hand side of a GLSL assignment produces an invalid lvalue.
+    // Keep a writable forward-depth variable inside the pack, convert it once on exit.
+    // Wrapping the entry point also handles writes in helpers and early returns.
+    static String adaptDepthWrites(String source, boolean gl41) {
+        if (source == null || !source.contains("gl_FragDepth")) return source;
+        String code = source.replaceAll("//[^\\n]*|/\\*[\\s\\S]*?\\*/", " ");
+        if (!code.matches("(?s).*\\bgl_FragDepth\\b.*")) return source;
+        String pack = source.replaceAll("\\bgl_FragDepth\\b", "vxPackOutputDepth")
+                .replaceAll("\\bvoxy_emitFragment\\b", "vxPackOutputFragment");
+        String depth = gl41 ? "vxDepth(vxPackOutputDepth)" : "1.0 - vxPackOutputDepth";
+        return "float vxPackOutputDepth;\n" + pack + """
+
+                void voxy_emitFragment(VoxyFragmentParameters p) {
+                    vxPackOutputDepth = gl_FragCoord.z;
+                    vxPackOutputFragment(p);
+                    gl_FragDepth = %s;
+                }
+                """.formatted(depth);
+    }
+
+    private static String transformDepthReads(String source) {
         var parser = new ASTParser();
         var transform = new SingleASTTransformer<>((translationUnit, root)->{
             root.replaceReferenceExpressions(parser, "gl_FragCoord", "(vec4(gl_FragCoord.xy,1.0-gl_FragCoord.z,gl_FragCoord.w))");
             DepthTransformerAccessor.voxy$invertDepthReads(parser, translationUnit, root, DepthTransformerAccessor.voxy$getDepthSamplers());
         });
-        return transform.transform(scr);
-        //scr = scr.replaceAll("(?<!\\w)?gl_FragCoord(?=\\W|$)", "(vec4(gl_FragCoord.xy,1.0-gl_FragCoord.z,gl_FragCoord.w))");
-
+        return transform.transform(source);
     }
-
 }

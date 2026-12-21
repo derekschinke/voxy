@@ -1,6 +1,5 @@
 package me.cortex.voxy.client.core;
 
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.lwjgl.opengl.GL41C.*;
@@ -9,7 +8,9 @@ import static org.lwjgl.opengl.GL41C.*;
 public final class Gl41PackedDepth implements AutoCloseable {
     private static final Pattern DECLARATION = Pattern.compile("\\buniform\\s+sampler2D\\s+vxDepthTexTrans\\s*;");
     private static final Pattern READ = Pattern.compile(
-            "\\b(texelFetch|texture|texture2D|textureLod|texture2DLod)\\s*\\(\\s*vxDepthTex(Opaque|Trans)\\s*,([^;{}]+?)\\)\\s*\\.[rx]\\b");
+            "\\b(texelFetch|texture|texture2D|textureLod|texture2DLod)\\s*\\(\\s*vxDepthTex(Opaque|Trans)\\s*,");
+    private static final Pattern CHANNEL = Pattern.compile("\\s*\\.\\s*[rx]\\b");
+    private static final Pattern COMMENTS = Pattern.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/");
     private int framebuffer, texture, program;
     private static volatile boolean requested;
 
@@ -19,24 +20,47 @@ public final class Gl41PackedDepth implements AutoCloseable {
 
     public static String adapt(String source) {
         if (!source.contains("vxDepthTexTrans") || !source.contains("vxDepthTexOpaque")) return source;
-        if (!DECLARATION.matcher(source).find()) return source;
-        var reads = READ.matcher(source);
+        // Preserve offsets into the original source while ignoring commented calls and parentheses.
+        var code = COMMENTS.matcher(source).replaceAll(match -> " ".repeat(match.end() - match.start()));
+        var declaration = DECLARATION.matcher(code);
+        if (!declaration.find()) return source;
+        var reads = READ.matcher(code);
+        var channel = CHANNEL.matcher(code);
         boolean opaque = false;
         boolean translucent = false;
         var result = new StringBuilder();
-        while (reads.find()) {
+        int cursor = declaration.end(), copied = 0;
+        while (reads.find(cursor)) {
+            int close = endOfCall(code, reads.end());
+            if (close < 0 || !channel.region(close + 1, code.length()).lookingAt()) {
+                cursor = reads.end();
+                continue;
+            }
             boolean solid = reads.group(2).equals("Opaque");
             opaque |= solid;
             translucent |= !solid;
-            // The combined texture is a color target. Iris inverts only its known depth samplers.
-            String read = "(1.0 - " + reads.group(1) + "(vxPackedTerrainDepth," + reads.group(3)
-                    + (solid ? ").r)" : ").g)");
-            reads.appendReplacement(result, Matcher.quoteReplacement(read));
+            result.append(source, copied, reads.start()).append("(1.0 - ").append(reads.group(1))
+                    .append("(vxPackedTerrainDepth,").append(source, reads.end(), close)
+                    .append(solid ? ").r)" : ").g)");
+            copied = cursor = channel.end();
         }
         if (!opaque || !translucent) return source;
-        reads.appendTail(result);
+        result.append(source, copied, source.length());
         requested = true;
-        return DECLARATION.matcher(result).replaceFirst("$0\nuniform sampler2D vxPackedTerrainDepth;");
+        return result.insert(declaration.end(), "\nuniform sampler2D vxPackedTerrainDepth;").toString();
+    }
+
+    // A vector read such as texture(...).rgb must never consume the .r of a later call.
+    private static int endOfCall(String code, int start) {
+        int depth = 1;
+        for (int i = start; i < code.length(); i++) {
+            switch (code.charAt(i)) {
+                case '(' -> depth++;
+                case ')' -> { if (--depth == 0) return i; }
+                case ';', '{', '}' -> { return -1; }
+            }
+        }
+        return -1;
     }
 
     void create(int w, int h) {

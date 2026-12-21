@@ -3,7 +3,12 @@ package me.cortex.voxy.client.iris;
 import com.google.gson.JsonParseException;
 import net.irisshaders.iris.shaderpack.include.AbsolutePackPath;
 
+import me.cortex.voxy.client.core.Gl41PackedDepth;
+import net.irisshaders.iris.gl.uniform.UniformType;
+import org.joml.Matrix4f;
+
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import static org.lwjgl.opengl.GL33C.*;
@@ -84,6 +89,59 @@ public final class IrisShaderPatchRegression {
                 "blending:{-1:'off',0:'ONE ZERO BAD ZERO'}", "blending:{2:'off'}", "blending:{-2:'off'}"}) {
             reject(BASE + "," + invalid + "}");
         }
+        check(patch.fitsViewport(4096, 2048, 2048) && !patch.fitsViewport(4096, 4096, 2048), "device size limits");
+        check(parse(",blending:'ONE ZERO SRC1_ALPHA ONE'").getBlendState(1).usesSecondarySource(), "dual source");
+        check(!patch.getBlendState(0).usesSecondarySource(), "single source");
+        testUniforms();
+        testDepth();
         System.out.println("Iris shader patch parsing, external sources, 19 blend factors and invalid pack checks passed");
+    }
+
+    private static void testUniforms() {
+        var camera = new Matrix4f().translation(8, 9, 10);
+        var history = new VoxyUniforms.PreviousMat(() -> camera);
+        check(history.get().equals(camera), "first frame motion");
+        camera.translation(18, 19, 20);
+        check(history.get().equals(new Matrix4f().translation(8, 9, 10)), "previous frame motion");
+        check(history.get().equals(camera), "camera history copy");
+
+        long[] offsets = new long[3];
+        var block = IrisVoxyRenderPipelineData.createUniformLayoutStructAndUpdater(List.of(
+                new IrisVoxyRenderPipelineData.UniformWritingHolder("projection", UniformType.MAT3, n -> ptr -> offsets[0] = n),
+                new IrisVoxyRenderPipelineData.UniformWritingHolder("viewSize", UniformType.VEC2, n -> ptr -> offsets[1] = n),
+                new IrisVoxyRenderPipelineData.UniformWritingHolder("time", UniformType.FLOAT, n -> ptr -> offsets[2] = n)));
+        block.updater().accept(0);
+        check(block.size() == 64 && Arrays.equals(offsets, new long[]{0, 48, 56}), "std140 layout and trailing alignment");
+        String declarations = "uniform highp float viewWidth, viewHeight; uniform sampler2D a,b;";
+        check(PackUniforms.splitDeclarations(declarations).equals("uniform highp float viewWidth;uniform highp float viewHeight;"
+                + " uniform sampler2D a;uniform sampler2D b;"), "grouped uniforms and samplers");
+    }
+
+    private static void testDepth() {
+        String forward = "void assignZ() { gl_FragDepth = 0.2; } void voxy_emitFragment(VoxyFragmentParameters p) { assignZ(); }";
+        String wrapped = IrisShaderPatch.adaptDepthWrites(forward, false);
+        check(wrapped.contains("vxPackOutputDepth = 0.2;") && wrapped.contains("gl_FragDepth = 1.0 - vxPackOutputDepth;"),
+                "helper depth writes");
+        check(IrisShaderPatch.adaptDepthWrites(forward, true).contains("gl_FragDepth = vxDepth(vxPackOutputDepth);"),
+                "Apple depth writes");
+        String comment = "// gl_FragDepth = 0.2;";
+        check(IrisShaderPatch.adaptDepthWrites(comment, true).equals(comment), "commented depth writes");
+
+        String prefix = """
+                uniform sampler2D vxDepthTexOpaque;
+                uniform sampler2D vxDepthTexTrans;
+                vec3 relative = texture(vxDepthTexOpaque, uv).rgb * texture(extra, uv).r;
+                // texture(vxDepthTexOpaque, uv).r
+                float water = texelFetch(vxDepthTexTrans, ivec2(uv * vec2(size)), 0).x;
+                """;
+        check(Gl41PackedDepth.adapt(prefix).equals(prefix), "unmatched depth reads");
+        String packed = Gl41PackedDepth.adapt(prefix + "float solid = textureLod(vxDepthTexOpaque, vec2(uv), 0.0).r;");
+        check(packed.contains("vec3 relative = texture(vxDepthTexOpaque, uv).rgb * texture(extra, uv).r;")
+                && packed.contains("texelFetch(vxPackedTerrainDepth, ivec2(uv * vec2(size)), 0).g")
+                && packed.contains("textureLod(vxPackedTerrainDepth, vec2(uv), 0.0).r"), "balanced packed depth reads");
+        VulkanVoxyFrame.clear();
+        check(VulkanVoxyFrame.width(false, 700) == 700 && VulkanVoxyFrame.height(true, 512) == 512
+                && VulkanVoxyFrame.depthView(true) == 0, "Vulkan frame teardown");
+        System.out.println("Iris depth writes, packed reads, camera history and std140 layout passed");
     }
 }

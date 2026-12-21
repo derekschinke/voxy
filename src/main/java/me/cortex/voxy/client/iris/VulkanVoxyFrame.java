@@ -72,25 +72,47 @@ public final class VulkanVoxyFrame {
     public static void beginFrame(int width, int height, IrisShaderPatch patch) {
         farPlane = patch != null && patch.useDynamicFarPlane()
                 ? (VoxyConfig.CONFIG.sectionRenderDistance * 32 + 2) * (float) Math.sqrt(3) * 16 : 48000;
+        setDepth(null, null);
+        if (width <= 0 || height <= 0) {
+            closeBlankDepth();
+            return;
+        }
         if (patch != null) {
             float[] scale = patch.getRenderScale();
-            width = (int) (width * scale[0]);
-            height = (int) (height * scale[1]);
+            width = Math.max(1, (int) (width * scale[0]));
+            height = Math.max(1, (int) (height * scale[1]));
         }
-        setDepth(null, null);
-        if (width <= 0 || height <= 0) return;
         // Complementary uses texelFetch at screen coordinates, so a single texel is insufficient.
         if (blankDepth == null || blankDepth.texture().getWidth(0) != width || blankDepth.texture().getHeight(0) != height) {
             closeBlankDepth();
             var device = RenderSystem.getDevice();
             var texture = device.createTexture("Voxy blank depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING
                     | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.D32_FLOAT, width, height, 1, 1);
-            device.createCommandEncoder().clearDepthTexture(texture, 0.0);
-            blankDepth = (VulkanGpuTextureView) device.createTextureView(texture);
+            try {
+                device.createCommandEncoder().clearDepthTexture(texture, 0.0);
+                blankDepth = (VulkanGpuTextureView) device.createTextureView(texture);
+            } catch (RuntimeException | Error failure) {
+                texture.close();
+                throw failure;
+            }
         }
     }
 
-    static long depthView(boolean includeTranslucent, int width, int height) {
+    // Iris can query size before deferred rendering, or later when the corresponding
+    // terrain image replaces the clear texture. Always report the selected view.
+    static int width(boolean includeTranslucent, int fallback) {
+        var depth = includeTranslucent ? translucent : opaque;
+        if (depth != null) return depth.width;
+        return blankDepth == null ? fallback : blankDepth.texture().getWidth(0);
+    }
+
+    static int height(boolean includeTranslucent, int fallback) {
+        var depth = includeTranslucent ? translucent : opaque;
+        if (depth != null) return depth.height;
+        return blankDepth == null ? fallback : blankDepth.texture().getHeight(0);
+    }
+
+    static long depthView(boolean includeTranslucent) {
         var depth = includeTranslucent ? translucent : opaque;
         if (depth != null) return depth.view;
         return blankDepth == null ? 0L : blankDepth.vkImageView();
@@ -109,6 +131,7 @@ public final class VulkanVoxyFrame {
         translucent = null;
         capturedProjection = null;
         matrices = null;
+        farPlane = 48000;
         closeBlankDepth();
     }
 }

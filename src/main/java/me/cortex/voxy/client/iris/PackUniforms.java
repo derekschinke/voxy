@@ -2,6 +2,7 @@ package me.cortex.voxy.client.iris;
 
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
+import me.cortex.voxy.client.core.Gl41VoxyFrame;
 import me.cortex.voxy.client.core.vk.render.VkViewport;
 import me.cortex.voxy.client.iris.IrisVoxyRenderPipelineData.StructLayout;
 import me.cortex.voxy.client.iris.IrisVoxyRenderPipelineData.UniformWritingHolder;
@@ -177,8 +178,10 @@ public final class PackUniforms {
         if (glInitialized) savePrevious();
         this.projection.set(projection);
         if (reversed) this.projection.setRow(2, projection.getRow(2, depthRow).negate());
-        nearPlane = this.projection.perspectiveNear();
-        farPlane = this.projection.perspectiveFar();
+        // Match the planes used to build this projection. Reconstructing a distant
+        // far plane from the rounded float matrix loses precision.
+        nearPlane = Gl41VoxyFrame.nearPlane();
+        farPlane = Gl41VoxyFrame.farPlane();
         write(address, modelView, !glInitialized);
         glInitialized = true;
     }

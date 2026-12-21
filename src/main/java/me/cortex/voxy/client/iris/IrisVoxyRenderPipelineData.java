@@ -232,7 +232,8 @@ public class IrisVoxyRenderPipelineData {
                 }
             };//Writes all the uniforms to the locations
         }
-        return new StructLayout(pos*4, structLayout, updater);//*4 since each slot is 4 bytes
+        // std140 rounds the final block size to a vec4 even when the last field is scalar.
+        return new StructLayout((pos * 4 + 15) & ~15, structLayout, updater);
     }
 
     private static LongConsumer createWriter(long offset, FunctionReturn ret, CachedUniform uniform) {
@@ -388,7 +389,7 @@ public class IrisVoxyRenderPipelineData {
         if (samplerDataSet == null) return null;
         Set<String> samplerNameSet = new LinkedHashSet<>(samplerDataSet.keySet());
         if (samplerNameSet.isEmpty()) return null;
-        Set<TextureWSampler> samplerSet = new LinkedHashSet<>();
+        Map<String, TextureWSampler> samplerSet = new LinkedHashMap<>();
 
         //Built up the external samplers list
         Map<String, IntSupplier> externalTextures = new HashMap<>();
@@ -408,32 +409,26 @@ public class IrisVoxyRenderPipelineData {
                 return false;
             }
 
-            private String name(String... names) {
-                for (var name : names) {
-                    if (samplerNameSet.contains(name)) return name;
-                }
-                return null;
-            }
-
             @Override
             public boolean addTextureSampler(TextureBinding binding, boolean defaultSampler, String... names) {
-                if (!this.hasSampler(names)) return false;
-                var name = this.name(names);
-                //Iris 1.12 picks a comparison sampler from the declared sampler type, so do the same
-                boolean comparison = samplerDataSet.get(name).endsWith("Shadow");
-                samplerSet.add(new TextureWSampler(name, ()->getTextureId(binding), ()->getSamplerId(binding, comparison)));
-                return true;
+                boolean matched = false;
+                for (String name : names) {
+                    if (!hasSampler(name)) continue;
+                    // The same texture can be requested by two aliases with different comparison modes.
+                    boolean comparison = samplerDataSet.get(name).endsWith("Shadow");
+                    samplerSet.put(name, new TextureWSampler(name, () -> getTextureId(binding),
+                            () -> getSamplerId(binding, comparison)));
+                    matched = true;
+                }
+                return matched;
             }
 
             @Override
             public void addExternalSampler(int texture, String... names) {
-                if (!this.hasSampler(names)) return;
-                var name = this.name(names);
-                var ex = externalTextures.get(name);
-                if (ex != null) {
-                    samplerSet.add(new TextureWSampler(name, ex, () -> 0));//unbind any sampler and use the externalTextureSupplier
-                } else {
-                    samplerSet.add(new TextureWSampler(name, () -> texture, () -> -1));
+                for (String name : names) {
+                    if (!hasSampler(name)) continue;
+                    var ex = externalTextures.get(name);
+                    samplerSet.put(name, new TextureWSampler(name, ex == null ? () -> texture : ex, () -> 0));
                 }
             }
         };
@@ -460,7 +455,7 @@ public class IrisVoxyRenderPipelineData {
 
         //samplerSet contains our samplers
         if (samplerSet.size() != samplerNameSet.size()) {
-            Logger.error("Did not find all requested samplers. Found [" + samplerSet.stream().map(a->a.name).collect(Collectors.joining(", ")) + "] expected " + samplerNameSet);
+            Logger.error("Did not find all requested samplers. Found [" + String.join(", ", samplerSet.keySet()) + "] expected " + samplerNameSet);
         }
 
         //TODO: generate a layout (defines) for all the samplers with the correct types
@@ -468,7 +463,7 @@ public class IrisVoxyRenderPipelineData {
         StringBuilder builder = new StringBuilder();
         TextureWSampler[] samplers = new TextureWSampler[samplerSet.size()];
         int i = 0;
-        for (var entry : samplerSet) {
+        for (var entry : samplerSet.values()) {
             samplers[i]=entry;
 
             String samplerType = samplerDataSet.get(entry.name);
@@ -525,10 +520,14 @@ public class IrisVoxyRenderPipelineData {
     public record SSBOSet(String layout, IntConsumer bindingFunction){}
     private record SSBOBinding(int irisIndex, int bindingOffset) {}
     private static SSBOSet createSSBOLayouts(Int2ObjectMap<String> ssbos, ShaderStorageBufferHolder ssboStore) {
-        if (ssboStore == null) return null;//If there is no store, there cannot be any ssbos
         if (ssbos.isEmpty()) return null;
         String header = "";
         if (ssbos.containsKey(-1)) header = ssbos.remove(-1);
+        for (int index : ssbos.keySet()) {
+            if (ssboStore == null || ssboStore.getBuffer(index) == null) {
+                throw new ShaderLoadError("Missing Iris storage buffer " + index);
+            }
+        }
         StringBuilder builder = new StringBuilder(header);
         builder.append("\n");
         SSBOBinding[] bindings = new SSBOBinding[ssbos.size()];

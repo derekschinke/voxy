@@ -34,7 +34,7 @@ final class Gl41PackLighting implements AutoCloseable {
     private IrisShaderPatch patch;
     private int oldBuffer, oldIndexed, oldProgram, boundUnits;
     private long oldOffset, oldSize;
-    private boolean bound, reversed, enabled;
+    private boolean bound, reversed, enabled, targetsFailed;
     private int opaque, water, buffer;
     private ByteBuffer staging;
     private Object pipeline;
@@ -45,7 +45,7 @@ final class Gl41PackLighting implements AutoCloseable {
     private TerrainShadowMap.Frame uploaded;
     private int terrainDepth;
     private Matrix4f projection;
-    private int depthProgram;
+    private int depthProgram, maskProgram;
 
     Matrix4fc projection() {
         return projection;
@@ -84,9 +84,16 @@ final class Gl41PackLighting implements AutoCloseable {
             pipeline = current;
             releasePrograms();
             patch = data.voxy$getPatchData();
-            if (!patch.getSSBOs().isEmpty()) {
-                throw new IllegalArgumentException("Shader storage buffers require newer OpenGL than 4.1");
+            patch.validateOpenGlBlendLimits();
+            var storage = patch.getSSBOs();
+            // Index -1 is a shared GLSL header, not a buffer binding.
+            String header = storage.remove(-1);
+            if (!storage.isEmpty()) {
+                throw new IllegalArgumentException("Iris storage buffer bindings " + storage.keySet()
+                        + " require shader storage support unavailable on OpenGL 4.1");
             }
+            if (header == null) header = "";
+            else header += "\n";
             if (patch.getSamplerSet() != null) samplerTypes.putAll(patch.getSamplerSet());
             boolean maps = iris.hasShadowRenderTargets();
             uniforms = new PackUniforms(data.voxy$getCustomUniforms(), patch);
@@ -94,9 +101,9 @@ final class Gl41PackLighting implements AutoCloseable {
             oldTextures = new int[units];
             textureTargets = new int[units];
             oldSamplers = new int[units];
-            opaque = compile(patch.getPatchOpaqueSource(), false, maps, patch.getTAAShift());
+            opaque = compile(header + patch.getPatchOpaqueSource(), false, maps, patch.getTAAShift());
             if (patch.getPatchTranslucentSource() != null) {
-                water = compile(patch.getPatchTranslucentSource(), true, maps, patch.getTAAShift());
+                water = compile(header + patch.getPatchTranslucentSource(), true, maps, patch.getTAAShift());
             }
             var requested = new LinkedHashMap<String, String>();
             for (var names : bindings.values()) {
@@ -114,6 +121,9 @@ final class Gl41PackLighting implements AutoCloseable {
             textures = new Gl41PackTextures(iris, requested);
             if (patch.emitToVanillaDepth()) {
                 depthProgram = Gl41TerrainRenderer.linkProgram(DEPTH_VERTEX, DEPTH_FRAGMENT);
+            }
+            if (patch.skipShaderDepthHackFix()) {
+                maskProgram = Gl41TerrainRenderer.linkProgram(DEPTH_VERTEX, MASK_FRAGMENT);
             }
             staging = MemoryUtil.memAlloc(uniforms.size());
             buffer = glGenBuffers();
@@ -226,17 +236,58 @@ final class Gl41PackLighting implements AutoCloseable {
         return enabled;
     }
 
-    void begin(int width, int height) {
+    int width() { return targets.width(); }
+    int height() { return targets.height(); }
+
+    void begin(int width, int height, int loadedDepth) {
         try {
             targets.begin((IrisRenderingPipeline) pipeline, patch, width, height, reversed);
             for (var entry : bindings.entrySet()) {
                 for (String name : entry.getValue()) {
-                    if (resolve(name, entry.getKey() == water, 1) == null) throw new IllegalStateException("Missing Iris sampler " + name);
+                    if (resolve(name, entry.getKey() == water, 1) == null) throw new Gl41PackTargets.Unavailable("Missing Iris sampler " + name);
                 }
             }
-        } catch (RuntimeException failure) {
+            if (maskProgram != 0) seedMaskedDepth(loadedDepth);
+        } catch (Gl41PackTargets.Unavailable failure) {
+            if (!targetsFailed) Logger.warn("Voxy cannot bind OpenGL 4.1 pack targets. Retrying next frame.", failure);
+            targetsFailed = true;
+            enabled = false;
+            targets.end();
+            Gl41VoxyFrame.resetDepth();
+            return;
+        } catch (RuntimeException | LinkageError failure) {
             Logger.warn("Voxy cannot bind OpenGL 4.1 pack targets. Using terrain lighting.", failure);
             releasePrograms();
+            return;
+        }
+        targetsFailed = false;
+    }
+
+    // Default pack behavior leaves masked pixels at far depth. With the override,
+    // place them at near depth before opaque drawing, then copy them into water depth.
+    private void seedMaskedDepth(int loadedDepth) {
+        int oldTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
+        int oldSampler = glGetInteger(GL_SAMPLER_BINDING);
+        int unit = glGetInteger(GL_ACTIVE_TEXTURE) - GL_TEXTURE0;
+        int compare = glGetInteger(GL_DEPTH_FUNC);
+        int program = glGetInteger(GL_CURRENT_PROGRAM);
+        int[] outputs = new int[patch.getOpqaueTargets().length];
+        for (int i = 0; i < outputs.length; i++) outputs[i] = GL_COLOR_ATTACHMENT0 + i;
+        try {
+            glDrawBuffer(GL_NONE);
+            glDepthFunc(GL_ALWAYS);
+            glUseProgram(maskProgram);
+            glBindSampler(unit, 0);
+            glBindTexture(GL_TEXTURE_2D, loadedDepth);
+            glUniform1i(glGetUniformLocation(maskProgram, "sceneDepth"), unit);
+            glUniform1f(glGetUniformLocation(maskProgram, "farDepth"), reversed ? 0 : 1);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        } finally {
+            glBindTexture(GL_TEXTURE_2D, oldTexture);
+            glBindSampler(unit, oldSampler);
+            glUseProgram(program);
+            glDepthFunc(compare);
+            glDrawBuffers(outputs);
         }
     }
 
@@ -267,7 +318,6 @@ final class Gl41PackLighting implements AutoCloseable {
             var transform = new Matrix4f(vanilla).mul(projection.invert(new Matrix4f()));
             glUniformMatrix4fv(glGetUniformLocation(depthProgram, "transform"), false, transform.get(new float[16]));
             glUniform1i(glGetUniformLocation(depthProgram, "depthTexture"), 0);
-            glUniform1f(glGetUniformLocation(depthProgram, "clearDepth"), reversed ? 0 : 1);
             glDrawArrays(GL_TRIANGLES, 0, 3);
         } finally {
             glDrawBuffers(buffers);
@@ -284,15 +334,25 @@ final class Gl41PackLighting implements AutoCloseable {
             }
             """;
 
+    private static final String MASK_FRAGMENT = """
+            #version 410 core
+            in vec2 ndc;
+            uniform sampler2D sceneDepth;
+            uniform float farDepth;
+            void main() {
+                if (textureLod(sceneDepth, ndc * 0.5 + 0.5, 0.0).r == farDepth) discard;
+                gl_FragDepth = 1.0 - farDepth;
+            }
+            """;
+
     private static final String DEPTH_FRAGMENT = """
             #version 410 core
             in vec2 ndc;
             uniform sampler2D depthTexture;
             uniform mat4 transform;
-            uniform float clearDepth;
             void main() {
                 float z = texelFetch(depthTexture, ivec2(gl_FragCoord.xy), 0).r;
-                if (z == clearDepth) discard;
+                if (z == 0.0 || z == 1.0) discard;
                 vec4 clip = transform * vec4(ndc, z * 2.0 - 1.0, 1.0);
                 gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0000001, 0.9999999);
             }
@@ -383,6 +443,9 @@ final class Gl41PackLighting implements AutoCloseable {
         samplerTypes.clear();
         bindings.clear();
         patch = null;
+        targetsFailed = false;
+        if (maskProgram != 0) glDeleteProgram(maskProgram);
+        maskProgram = 0;
         if (depthProgram != 0) glDeleteProgram(depthProgram);
         depthProgram = 0;
         if (opaque != 0) glDeleteProgram(opaque);

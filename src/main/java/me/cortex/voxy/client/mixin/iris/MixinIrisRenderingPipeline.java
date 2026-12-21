@@ -35,6 +35,7 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
     @Unique private boolean voxy$dimensionFog;
     @Unique private boolean voxy$endBeams;
     @Unique private boolean voxy$failedTargets;
+    @Unique private boolean voxy$invalidScale;
     @Unique
     IrisVoxyRenderPipelineData pipeline;
 
@@ -53,11 +54,19 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
     private void voxy$beginVulkanFrame(CallbackInfo ci) {
         if (!Gl41VoxyFrame.enabled() && !VulkanVoxyFrame.enabled()) return;
         var targets = ((IrisRenderingPipelineAccessor) (Object) this).getRenderTargets();
+        int width = targets.getCurrentWidth(), height = targets.getCurrentHeight();
+        int limit = com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize();
+        boolean oversized = this.patchData != null && !this.patchData.fitsViewport(width, height, limit);
+        if (oversized && !this.voxy$invalidScale) {
+            me.cortex.voxy.common.Logger.warn("Scaled Voxy depth exceeds device limits. Using unscaled clear depth.");
+        }
+        this.voxy$invalidScale = oversized;
+        var patch = oversized ? null : this.patchData;
         if (Gl41VoxyFrame.enabled()) {
-            Gl41VoxyFrame.beginFrame(targets.getCurrentWidth(), targets.getCurrentHeight(), this.patchData);
+            Gl41VoxyFrame.beginFrame(width, height, this.patchData);
             return;
         }
-        VulkanVoxyFrame.beginFrame(targets.getCurrentWidth(), targets.getCurrentHeight(), this.patchData);
+        VulkanVoxyFrame.beginFrame(width, height, patch);
     }
 
     // Iris has closed the world pass. Use its opaque targets before it flips
@@ -66,7 +75,7 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
             target = "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;removePhaseIfNeeded()V",
             shift = At.Shift.AFTER))
     private void voxy$beforeDeferred(CallbackInfo ci) {
-        if (this.voxy$failedTargets || this.patchData == null || !VulkanVoxyFrame.enabled()) return;
+        if (this.voxy$invalidScale || this.patchData == null || !VulkanVoxyFrame.enabled()) return;
         if (Boolean.getBoolean("voxy.disablePackLighting")) return;
         VkIrisTerrain.Targets frame;
         try {
@@ -84,10 +93,13 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
                     Arrays.stream(this.patchData.getTranslucentTargets()).mapToObj(view).toArray(GpuTextureView[]::new),
                     this.patchData);
         } catch (RuntimeException | LinkageError failure) {
+            if (!this.voxy$failedTargets) {
+                me.cortex.voxy.common.Logger.warn("Unable to access the pack's terrain targets. Retrying next frame.", failure);
+            }
             this.voxy$failedTargets = true;
-            me.cortex.voxy.common.Logger.warn("Unable to access the pack's terrain targets", failure);
             return;
         }
+        this.voxy$failedTargets = false;
         VoxyTerrainRendering.beforeDeferred(frame);
     }
 
@@ -127,6 +139,9 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
     @Inject(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;createSetupComputes([Lnet/irisshaders/iris/shaderpack/programs/ComputeSource;Lnet/irisshaders/iris/shaderpack/programs/ProgramSet;Lnet/irisshaders/iris/shaderpack/texture/TextureStage;)[Lnet/irisshaders/iris/pipeline/programs/ComputeProgram;"))
     private void voxy$injectPipeline(ProgramSet programSet, CallbackInfo ci) {
         if (IrisUtil.supportsOpenGlShaders() && this.patchData != null) {
+            // The desktop pipeline captures writers before Iris prunes unused uniforms.
+            // Keep their pack-only dependencies alive for subsequent frame updates.
+            PackUniforms.retain(this.customUniforms, this.patchData);
             this.pipeline = IrisVoxyRenderPipelineData.buildPipeline((IrisRenderingPipeline)(Object)this, this.patchData, this.customUniforms, this.shaderStorageBufferHolder);
         }
     }

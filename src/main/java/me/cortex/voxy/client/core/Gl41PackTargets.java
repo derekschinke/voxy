@@ -19,6 +19,8 @@ final class Gl41PackTargets implements AutoCloseable {
         var scale = patch.getRenderScale();
         w = Math.max(1, (int) (w * scale[0]));
         h = Math.max(1, (int) (h * scale[1]));
+        int limit = glGetInteger(GL_MAX_TEXTURE_SIZE);
+        if (w > limit || h > limit) throw new Unavailable("Scaled pack viewport exceeds GL_MAX_TEXTURE_SIZE");
         int count = Math.max(patch.getOpqaueTargets().length, patch.getTranslucentTargets().length);
         if (count > Math.min(glGetInteger(GL_MAX_DRAW_BUFFERS), glGetInteger(GL_MAX_COLOR_ATTACHMENTS))) {
             throw new IllegalArgumentException("Too many Voxy outputs for OpenGL 4.1: " + count);
@@ -67,6 +69,10 @@ final class Gl41PackTargets implements AutoCloseable {
         return texture;
     }
 
+    static final class Unavailable extends IllegalStateException {
+        Unavailable(String reason) { super(reason); }
+    }
+
     private void attach(IrisRenderingPipeline iris, int framebuffer, int depth, int[] indices) {
         var targets = ((IrisRenderingPipelineAccessor) iris).getRenderTargets();
         var flipped = iris.isBeforeTranslucent ? iris.getFlippedAfterPrepare() : iris.getFlippedAfterTranslucent();
@@ -78,7 +84,7 @@ final class Gl41PackTargets implements AutoCloseable {
             if (target == null || target.getWidth() < width || target.getHeight() < height
                     || !(target.getTextureView(flipped.contains(index), false) instanceof GlTextureView view)
                     || view.isClosed()) {
-                throw new IllegalStateException("Missing or incompatible Voxy target colortex" + index);
+                throw new Unavailable("Missing or incompatible Voxy target colortex" + index);
             }
             outputs[i] = GL_COLOR_ATTACHMENT0 + i;
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, outputs[i], GL_TEXTURE_2D, view.glId(), 0);

@@ -69,19 +69,21 @@ public class VoxySamplers {
     private record FrameDepthImage(RenderTargets targets, boolean includeTranslucent, boolean packed) implements DepthImage {
         @Override
         public int getWidth() {
-            return Gl41VoxyFrame.enabled() ? Gl41VoxyFrame.width(targets.getCurrentWidth()) : targets.getCurrentWidth();
+            return Gl41VoxyFrame.enabled() ? Gl41VoxyFrame.width(targets.getCurrentWidth())
+                    : VulkanVoxyFrame.width(includeTranslucent, targets.getCurrentWidth());
         }
 
         @Override
         public int getHeight() {
-            return Gl41VoxyFrame.enabled() ? Gl41VoxyFrame.height(targets.getCurrentHeight()) : targets.getCurrentHeight();
+            return Gl41VoxyFrame.enabled() ? Gl41VoxyFrame.height(targets.getCurrentHeight())
+                    : VulkanVoxyFrame.height(includeTranslucent, targets.getCurrentHeight());
         }
 
         @Override
         public long getView() {
             if (packed) return Gl41VoxyFrame.packedDepthView();
             if (Gl41VoxyFrame.enabled()) return Gl41VoxyFrame.depthView(includeTranslucent, getWidth(), getHeight());
-            return VulkanVoxyFrame.depthView(includeTranslucent, getWidth(), getHeight());
+            return VulkanVoxyFrame.depthView(includeTranslucent);
         }
     }
 
