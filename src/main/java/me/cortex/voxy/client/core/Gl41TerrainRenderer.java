@@ -110,6 +110,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
 
     private final Gl41PackLighting pack;
     private final Gl41AmbientOcclusion ambient = new Gl41AmbientOcclusion();
+    private final Gl41HiZ hiZ = Gl41HiZ.ENABLED ? new Gl41HiZ() : null;
     private final List<Draw> draws = new ArrayList<>();
     private int loadedDepth;
     private int copyWidth, copyHeight;
@@ -196,10 +197,10 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             glVertexAttribDivisor(0, 1);
             glEnableVertexAttribArray(1);
             glVertexAttribDivisor(1, 1);
-            if (pack.active()) {
-                copyLoadedDepth();
-                pack.begin(copyWidth, copyHeight, loadedDepth);
-            }
+            boolean buildHiZ = hiZ != null && hiZ.canBuild(viewport);
+            if (pack.active() || buildHiZ) copyLoadedDepth();
+            if (buildHiZ) hiZ.bind(loadedDepth, viewport, reversed);
+            if (pack.active()) pack.begin(copyWidth, copyHeight, loadedDepth);
             if (!pack.active() && iris && glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING) != 0) {
                 drawBuffers = new int[glGetInteger(GL_MAX_DRAW_BUFFERS)];
                 for (int i = 0; i < drawBuffers.length; i++) {
@@ -234,6 +235,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             }
             if (pack.active()) pack.finish(matrices.projection());
         } finally {
+            if (hiZ != null) hiZ.unbind();
             if (modelsBound) modelTable.unbind();
             if (coverageBound) coverage.unbind();
             pack.end();
@@ -292,6 +294,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         glUniform1i(glGetUniformLocation(id, "vxAtlas"), 1);
         glUniform1i(glGetUniformLocation(id, "vxModelTable"), modelTable.unit());
         coverage.uniforms(id);
+        if (hiZ != null) hiZ.uniforms(id);
         glUniform1i(glGetUniformLocation(id, "vxZeroToOne"), Gl41VoxyFrame.zeroToOne() ? 1 : 0);
         glUniform1i(glGetUniformLocation(id, "vxTransition"), transition ? 1 : 0);
         glUniform1i(glGetUniformLocation(id, "vxAlignSea"), water && !iris ? 1 : 0);
@@ -794,6 +797,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         coverage.close();
         modelTable.close();
         ambient.close();
+        if (hiZ != null) hiZ.close();
         pack.close();
         world.releaseRef();
         meshes.values().forEach(this::free);
@@ -810,6 +814,13 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
 
     static int createProgram(String fragment, String jitter) {
         String vertex = jitter == null ? VERTEX : VERTEX.replace("vec2 vxShift() { return vec2(0.0); }", jitter);
+        if (Gl41HiZ.ENABLED) {
+            try {
+                return linkProgram(vertex.replace("#version 410 core", "#version 410 core\n#define VX_GL41_HIZ"), fragment);
+            } catch (IllegalStateException failure) {
+                Logger.warn("GL 4.1 hierarchical terrain program unavailable. Retrying without occlusion.", failure);
+            }
+        }
         return linkProgram(vertex, fragment);
     }
 
@@ -868,6 +879,9 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             uniform vec3 vxCoverageOffset;
             uniform ivec3 vxCoverageSize;
             uniform bool vxZeroToOne;
+            #ifdef VX_GL41_HIZ
+            """ + Gl41HiZ.VISIBILITY + """
+            #endif
             bool vxCovered(vec3 cell) {
                 ivec3 section = ivec3(floor((origin.xyz + vxCoverageOffset + (cell + .5) * origin.w) / 16.));
                 if (any(lessThan(section, ivec3(0))) || any(greaterThanEqual(section, vxCoverageSize))) return false;
@@ -900,7 +914,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 bool liquid = (i & (1 << 18)) != 0;
                 int axis = side / 2;
                 vec3 p = vec3(i & 31, (i >> 10) & 31, (i >> 5) & 31);
+                #ifdef VX_GL41_HIZ
+                vec2 vxJitter = vxShift();
+                if (vxCovered(p) || vxHidden(p, vxJitter)) {
+                #else
                 if (vxCovered(p)) {
+                #endif
                     gl_Position = vec4(2., 2., 2., 1.);
                     return;
                 }
@@ -954,7 +973,11 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     else position.y -= origin.w == 1. ? 1. - float(lighting >> 4) / 8. : 1.125;
                 }
                 gl_Position = viewProjection * vec4(position, 1);
+                #ifdef VX_GL41_HIZ
+                gl_Position.xy += vxJitter * gl_Position.w;
+                #else
                 gl_Position.xy += vxShift() * gl_Position.w;
+                #endif
                 // Loaded blocks win opaque ties. The sea already blends into
                 // the bed here. Keep its depth so the later translucent pass
                 // cannot tint the same surface a second time.

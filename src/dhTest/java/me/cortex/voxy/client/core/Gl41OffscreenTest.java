@@ -57,6 +57,7 @@ public final class Gl41OffscreenTest {
                 checkPackDepth();
                 checkDepthViews();
                 checkStereoViews();
+                Gl41HiZTest.check();
                 System.out.println(glGetString(GL_VERSION) + ", " + glGetString(GL_RENDERER));
                 for (int i = 0; i < 3; i++) checkFrame();
                 GL.setCapabilities(null);

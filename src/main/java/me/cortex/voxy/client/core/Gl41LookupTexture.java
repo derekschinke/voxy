@@ -10,7 +10,7 @@ import static org.lwjgl.opengl.GL41C.*;
 final class Gl41LookupTexture implements AutoCloseable {
     static final int WIDTH = 1024;
     static final int MAX_TEXELS = WIDTH * WIDTH;
-    static final int RESERVED_UNITS = 2;
+    static final int RESERVED_UNITS = Gl41HiZ.ENABLED ? 3 : 2;
     private final int fromEnd, components, format, internalFormat;
     private int texture, unit, previousTexture, previousSampler, rows;
     private boolean bound;
