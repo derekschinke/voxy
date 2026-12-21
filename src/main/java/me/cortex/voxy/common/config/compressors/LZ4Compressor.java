@@ -11,10 +11,10 @@ public class LZ4Compressor implements StorageCompressor {
     private static final ResizingThreadLocalMemoryBuffer SCRATCH = new ResizingThreadLocalMemoryBuffer(SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE + 1024);
 
     private final net.jpountz.lz4.LZ4Compressor compressor;
-    private final net.jpountz.lz4.LZ4FastDecompressor decompressor;
+    private final net.jpountz.lz4.LZ4SafeDecompressor decompressor;
     public LZ4Compressor() {
-        this.decompressor = LZ4Factory.nativeInstance().fastDecompressor();
-        this.compressor = LZ4Factory.nativeInstance().fastCompressor();
+        this.decompressor = LZ4Factory.fastestInstance().safeDecompressor();
+        this.compressor = LZ4Factory.fastestInstance().fastCompressor();
     }
 
     @Override
@@ -27,9 +27,16 @@ public class LZ4Compressor implements StorageCompressor {
 
     @Override
     public MemoryBuffer decompress(MemoryBuffer saveData) {
-        var res = SCRATCH.get().createUntrackedUnfreeableReference();
-        int size = this.decompressor.decompress(saveData.asByteBuffer(), 4, res.asByteBuffer(), 0, MemoryUtil.memGetInt(saveData.address));
-        return res.subSize(size);
+        if (saveData.size <= 4) throw new IllegalArgumentException("Truncated LZ4 section header");
+        int size = MemoryUtil.memGetInt(saveData.address);
+        if (size <= 0 || size > SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE) {
+            throw new IllegalArgumentException("Invalid decoded LZ4 section size " + size);
+        }
+        var res = SCRATCH.get(size).createUntrackedUnfreeableReference();
+        int decoded = this.decompressor.decompress(saveData.asByteBuffer(), 4, (int) saveData.size - 4,
+                res.asByteBuffer(), 0, size);
+        if (decoded != size) throw new IllegalArgumentException("Truncated LZ4 section");
+        return res.subSize(decoded);
     }
 
     @Override

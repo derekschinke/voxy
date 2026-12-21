@@ -1,6 +1,7 @@
 package me.cortex.voxy.common.config.storage.other;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.common.config.storage.StorageBackend;
 import me.cortex.voxy.common.config.storage.StorageConfig;
@@ -34,7 +35,10 @@ public class ReadonlyCachingLayer extends StorageBackend {
 
     @Override
     public void iteratePositions(int level , LongConsumer consumer) {
-        throw new IllegalStateException("Not yet implemented");
+        var positions = new LongOpenHashSet();
+        this.cache.iteratePositions(level, positions::add);
+        this.onMiss.iteratePositions(level, positions::add);
+        positions.forEach(consumer);
     }
 
     @Override
@@ -54,14 +58,25 @@ public class ReadonlyCachingLayer extends StorageBackend {
 
     @Override
     public Int2ObjectOpenHashMap<byte[]> getIdMappingsData() {
-        //TODO: replicate this data onto the cache
-        return this.onMiss.getIdMappingsData();
+        var mappings = this.onMiss.getIdMappingsData();
+        for (var entry : this.cache.getIdMappingsData().int2ObjectEntrySet()) {
+            var previous = mappings.putIfAbsent(entry.getIntKey(), entry.getValue());
+            if (previous != null && !java.util.Arrays.equals(previous, entry.getValue())) {
+                throw new IllegalStateException("Conflicting cached mapping " + entry.getIntKey());
+            }
+        }
+        return mappings;
+    }
+
+    @Override
+    public List<StorageBackend> getChildBackends() {
+        return List.of(this.cache, this.onMiss);
     }
 
     @Override
     public void flush() {
-        this.cache.close();
-        this.onMiss.close();
+        this.cache.flush();
+        this.onMiss.flush();
     }
 
     @Override

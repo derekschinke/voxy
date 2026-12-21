@@ -32,6 +32,7 @@ public final class ActiveSectionTracker {
         public volatile int preAcquireCount;
         public volatile int postAcquireCount;
         public volatile T obj;
+        public volatile Throwable failure;
     }
 
     private final AtomicInteger loadedSections = new AtomicInteger();
@@ -151,7 +152,21 @@ public final class ActiveSectionTracker {
                         WorldEngine.getZ(key),
                         this);
 
-                status = this.loader.load(section);
+                try {
+                    status = this.loader.load(section);
+                } catch (RuntimeException | Error failure) {
+                    // Never leave waiters spinning on a placeholder after a storage error.
+                    long write = lock.writeLock();
+                    try {
+                        holder.failure = failure;
+                        cache.remove(key);
+                        this.loadedSections.decrementAndGet();
+                    } finally {
+                        lock.unlockWrite(write);
+                    }
+                    section._releaseArray();
+                    throw failure;
+                }
 
                 if (status < 0) {
                     //TODO: Instead if throwing an exception do something better, like attempting to regen
@@ -187,6 +202,9 @@ public final class ActiveSectionTracker {
             //TODO: mark the time the loading started in nanos, then here if it has been a while, spin lock, else jump back to the executing service and do work
             VarHandle.fullFence();
             while ((section = holder.obj) == null) {
+                if (holder.failure != null) {
+                    throw new IllegalStateException("Could not load " + WorldEngine.pprintPos(key), holder.failure);
+                }
                 VarHandle.fullFence();
                 Thread.onSpinWait();
                 Thread.yield();

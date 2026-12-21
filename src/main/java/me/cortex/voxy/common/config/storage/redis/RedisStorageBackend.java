@@ -1,6 +1,8 @@
 package me.cortex.voxy.common.config.storage.redis;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.common.config.storage.StorageBackend;
 import me.cortex.voxy.common.config.storage.StorageConfig;
@@ -33,7 +35,23 @@ public class RedisStorageBackend extends StorageBackend {
 
     @Override
     public void iteratePositions(int level , LongConsumer consumer) {
-        throw new IllegalStateException("Not yet implemented");
+        var positions = new LongOpenHashSet();
+        try (var jedis = this.pool.getResource()) {
+            if (this.user != null) jedis.auth(this.user, this.password);
+            // HSCAN can repeat a field during a resize. Never send it to the consumer twice.
+            byte[] cursor = {'0'};
+            while (true) {
+                var page = jedis.hscan(WORLD, cursor);
+                for (var entry : page.getResult()) {
+                    if (entry.getKey().length != Long.BYTES) throw new IllegalStateException("Invalid Redis section key");
+                    long id = bytesToLong(entry.getKey());
+                    if (level == -1 || WorldEngine.getLevel(id) == level) positions.add(id);
+                }
+                if (page.isCompleteIteration()) break;
+                cursor = page.getCursorAsBytes();
+            }
+        }
+        positions.forEach(consumer);
     }
 
     @Override
@@ -48,6 +66,7 @@ public class RedisStorageBackend extends StorageBackend {
                 return null;
             }
             //Need to copy to native memory
+            if (result.length > scratch.size) throw new IllegalArgumentException("Section exceeds read buffer");
             UnsafeUtil.memcpy(result, scratch.address);
             return scratch.subSize(result.length);
         }

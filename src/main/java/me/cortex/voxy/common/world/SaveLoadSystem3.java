@@ -82,7 +82,14 @@ public class SaveLoadSystem3 {
         return buffer.subSize(ptr-buffer.address);//Does not get freed
     }
 
+    private static final int LUT_OFFSET = 16 + WorldSection.SECTION_VOLUME * Short.BYTES;
+
+    private static boolean validTableSize(long size, int count) {
+        return count > 0 && count <= WorldSection.SECTION_VOLUME && size == LUT_OFFSET + count * Long.BYTES;
+    }
+
     public static boolean deserialize(WorldSection section, MemoryBuffer data) {
+        if (data.size < LUT_OFFSET) return false;
         long ptr = data.address;
         long key = MemoryUtil.memGetLong(ptr); ptr += 8;
 
@@ -93,13 +100,18 @@ public class SaveLoadSystem3 {
         }
 
         final long metadata = MemoryUtil.memGetLong(ptr); ptr += 8;
-        section.nonEmptyChildren = (byte) ((metadata>>>16)&0xFF);
+        int count = (int) (metadata & 0xffff);
+        if (!validTableSize(data.size, count)) return false;
         final long lutBasePtr = ptr + WorldSection.SECTION_VOLUME * 2;
 
         final var blockData = section.data;
         for (int i = 0; i < WorldSection.SECTION_VOLUME; i++) {
-            blockData[i] = MemoryUtil.memGetLong(lutBasePtr + Short.toUnsignedLong(MemoryUtil.memGetShort(ptr)) * 8L);ptr += 2;
+            int index = Short.toUnsignedInt(MemoryUtil.memGetShort(ptr));
+            if (index >= count) return false;
+            blockData[i] = MemoryUtil.memGetLong(lutBasePtr + index * 8L);
+            ptr += 2;
         }
+        section.nonEmptyChildren = (byte) ((metadata>>>16)&0xFF);
 
         if (section.lvl == 0) {
             int notEmpty = 0;
@@ -109,14 +121,13 @@ public class SaveLoadSystem3 {
             section.nonEmptyBlockCount = notEmpty;
         }
 
-        ptr = lutBasePtr + (metadata & 0xFFFF) * 8L;
         return true;
     }
 
 
     //Warning: mutates the inout buffer directly, returns a sliced version of the input if something changed (frees the memory)
     public static MemoryBuffer remap(MemoryBuffer inout, int[] blockStates, int @Nullable [] biomes) {
-        if (blockStates == null) throw new IllegalArgumentException();
+        if (blockStates == null || inout.size < LUT_OFFSET) throw new IllegalArgumentException();
         long ptr = inout.address;
         long key = MemoryUtil.memGetLong(ptr); ptr += 8;
         //dont care about the key
@@ -125,6 +136,12 @@ public class SaveLoadSystem3 {
         long metadata = MemoryUtil.memGetLong(ptr); final long metadataPtr = ptr; ptr += 8;
         final int lutSize  = (int) (metadata&0xFFFF);
         final long lutBasePtr = ptr + WorldSection.SECTION_VOLUME * 2;
+        if (!validTableSize(inout.size, lutSize)) throw new IllegalArgumentException("Invalid section palette size");
+        for (int i = 0; i < WorldSection.SECTION_VOLUME; i++) {
+            if (Short.toUnsignedInt(MemoryUtil.memGetShort(ptr + i * 2L)) >= lutSize) {
+                throw new IllegalArgumentException("Invalid section palette index");
+            }
+        }
         long lutWritePtr = lutBasePtr;
 
         var cache = CACHE.get();

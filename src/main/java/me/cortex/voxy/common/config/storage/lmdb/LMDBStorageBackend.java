@@ -1,7 +1,9 @@
 package me.cortex.voxy.common.config.storage.lmdb;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import me.cortex.voxy.common.Logger;
+import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.common.config.storage.StorageBackend;
 import me.cortex.voxy.common.config.storage.StorageConfig;
@@ -50,16 +52,18 @@ public class LMDBStorageBackend extends StorageBackend {
             try {
                 return this.synchronizedTransaction(transaction);
             } catch (Throwable e) {
-                if (e.getMessage().startsWith("Code: -30792")) {
+                if (e.getMessage() != null && e.getMessage().startsWith("Code: " + MDB_MAP_FULL + " ")) {
                     if (this.resizeLock.tryLock()) {
                         //We must wait until all the other transactions have finished before we can resize
                         while (this.accessingCounts.get() != 0) {
                             Thread.onSpinWait();
                         }
 
-                        this.growEnv();
-
-                        this.resizeLock.unlock();
+                        try {
+                            this.growEnv();
+                        } finally {
+                            this.resizeLock.unlock();
+                        }
                     }
                 } else {
                     throw e;
@@ -87,7 +91,21 @@ public class LMDBStorageBackend extends StorageBackend {
 
     @Override
     public void iteratePositions(int level, LongConsumer consumer) {
-        throw new IllegalStateException("Not yet implemented");
+        // Consumers may acquire sections, opening another transaction on this thread.
+        var positions = this.synchronizedTransaction(() -> this.sectionDatabase.transaction(MDB_RDONLY, transaction -> {
+            var keys = new LongArrayList();
+            try (var cursor = transaction.createCursor()) {
+                var key = MDBVal.malloc(transaction.stack);
+                var value = MDBVal.malloc(transaction.stack);
+                while (cursor.get(MDB_NEXT, key, value) != MDB_NOTFOUND) {
+                    if (key.mv_size() != Long.BYTES) throw new IllegalStateException("Invalid LMDB section key");
+                    long id = Objects.requireNonNull(key.mv_data()).getLong(0);
+                    if (level == -1 || WorldEngine.getLevel(id) == level) keys.add(id);
+                }
+            }
+            return keys;
+        }));
+        positions.forEach(consumer);
     }
 
     //TODO: make batch get and updates
@@ -100,6 +118,7 @@ public class LMDBStorageBackend extends StorageBackend {
             if (bb == null) {
                 return null;
             }
+            if (bb.remaining() > scratch.size) throw new IllegalArgumentException("Section exceeds read buffer");
             UnsafeUtil.memcpy(MemoryUtil.memAddress(bb), scratch.address, bb.remaining());
             return scratch.subSize(bb.remaining());
         }));
