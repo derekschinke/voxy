@@ -1,82 +1,50 @@
 package me.cortex.voxy.common.util;
 
-import sun.misc.Unsafe;
+import java.lang.foreign.MemorySegment;
 
-import java.lang.reflect.Field;
-
+/**
+ * Copies raw bytes in native order. Callers must keep each native allocation
+ * alive and ensure it covers the requested range for the entire copy.
+ */
 public class UnsafeUtil {
-    private static final Unsafe UNSAFE;
-    static {
-        try {
-            Field field = Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
-            UNSAFE = (Unsafe)field.get(null);
-        } catch (Exception e) {throw new RuntimeException(e);}
-    }
-
-    private static final long BYTE_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(byte[].class);
-    private static final long SHORT_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(short[].class);
-    private static final long INT_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(int[].class);
-    private static final long LONG_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(long[].class);
-
     public static void memcpy(long src, long dst, long length) {
-        UNSAFE.copyMemory(src, dst, length);
+        MemorySegment.copy(nativeRange(src, length), 0, nativeRange(dst, length), 0, length);
     }
 
-
-
-    //Copy the entire length of src to the dst memory where dst is a byte array (source length from dst)
     public static void memcpy(long src, byte[] dst) {
-        UNSAFE.copyMemory(null, src, dst, BYTE_ARRAY_BASE_OFFSET, dst.length);
+        memcpy(src, dst.length, dst, 0);
     }
 
     public static void memcpy(long src, int length, byte[] dst) {
-        UNSAFE.copyMemory(null, src, dst, BYTE_ARRAY_BASE_OFFSET, length);
+        memcpy(src, length, dst, 0);
     }
 
     public static void memcpy(long src, int length, byte[] dst, int offset) {
-        UNSAFE.copyMemory(null, src, dst, BYTE_ARRAY_BASE_OFFSET+offset, length);
+        MemorySegment.copy(nativeRange(src, length), 0, MemorySegment.ofArray(dst), offset, length);
     }
 
-    //Copy the entire length of src to the dst memory where src is a byte array (source length from src)
     public static void memcpy(byte[] src, long dst) {
-        UNSAFE.copyMemory(src, BYTE_ARRAY_BASE_OFFSET, null, dst, src.length);
+        memcpy(src, src.length, dst);
     }
 
-    public static void memcpy(byte[] src, int len, long dst) {
-        UNSAFE.copyMemory(src, BYTE_ARRAY_BASE_OFFSET, null, dst, len);
+    public static void memcpy(byte[] src, int length, long dst) {
+        MemorySegment.copy(MemorySegment.ofArray(src), 0, nativeRange(dst, length), 0, length);
     }
-    public static void memcpy(short[] src, long dst) {
-        UNSAFE.copyMemory(src, SHORT_ARRAY_BASE_OFFSET, null, dst, (long) src.length <<1);
-    }
+
     public static void memcpy(long[] src, long dst) {
-        UNSAFE.copyMemory(src, LONG_ARRAY_BASE_OFFSET, null, dst, (long) src.length <<3);
+        MemorySegment source = MemorySegment.ofArray(src);
+        nativeRange(dst, source.byteSize()).copyFrom(source);
     }
 
-    public static void memcpy(int[] src, long dst) {
-        UNSAFE.copyMemory(src, INT_ARRAY_BASE_OFFSET, null, dst, (long) src.length <<2);
-    }
     public static void memcpy(int[] src, int count, long dst) {
-        UNSAFE.copyMemory(src, INT_ARRAY_BASE_OFFSET, null, dst, (long) count <<2);
+        long length = (long) count * Integer.BYTES;
+        MemorySegment.copy(MemorySegment.ofArray(src), 0, nativeRange(dst, length), 0, length);
     }
 
-
-    //Cause lwjgl is being a clown with var handles, we need to do things ourselves
-
-
-    public static boolean memGetBoolean(long ptr) { return UNSAFE.getByte(null, ptr) != 0; }
-    public static byte memGetByte(long ptr)       { return UNSAFE.getByte(null, ptr); }
-    public static short memGetShort(long ptr)     { return UNSAFE.getShort(null, ptr); }
-    public static int memGetInt(long ptr)         { return UNSAFE.getInt(null, ptr); }
-    public static long memGetLong(long ptr)       { return UNSAFE.getLong(null, ptr); }
-    public static float memGetFloat(long ptr)     { return UNSAFE.getFloat(null, ptr); }
-    public static double memGetDouble(long ptr)   { return UNSAFE.getDouble(null, ptr); }
-
-    public static void memPutByte(long ptr, byte value)     { UNSAFE.putByte(null, ptr, value); }
-    public static void memPutShort(long ptr, short value)   { UNSAFE.putShort(null, ptr, value); }
-    public static void memPutInt(long ptr, int value)       { UNSAFE.putInt(null, ptr, value); }
-    public static void memPutLong(long ptr, long value)     { UNSAFE.putLong(null, ptr, value); }
-    public static void memPutFloat(long ptr, float value)   { UNSAFE.putFloat(null, ptr, value); }
-    public static void memPutDouble(long ptr, double value) { UNSAFE.putDouble(null, ptr, value); }
-
+    private static MemorySegment nativeRange(long address, long length) {
+        if (address == 0 && length != 0) {
+            throw new IllegalArgumentException("A nonempty copy requires a nonzero native address");
+        }
+        return MemorySegment.ofAddress(address).reinterpret(length);
+    }
 }

@@ -433,7 +433,7 @@ dependencies {
 
 jmh {
     zip64 = true
-    includes=["SaveLoadJMH"]
+    includes = [providers.gradleProperty("voxyBenchmark").getOrElse("SaveLoadJMH")]
     //profilers = ["xperfasm"]
 }
 
@@ -473,6 +473,7 @@ def regressionTest = { String name, String entryPoint ->
     }
 }
 
+regressionTest('checkMemoryCopy', 'common.util.MemoryCopyTest')
 regressionTest('checkDHColumns', 'commonImpl.importers.DHColumnReaderTest')
 regressionTest('checkChildUpdates', 'client.core.rendering.hierachical.ChildUpdateTest')
 regressionTest('checkDuplicateRequests', 'client.core.rendering.hierachical.DuplicateRequestTest')

@@ -5,6 +5,12 @@ native access for libraries on the test classpath and sets `voxy.standaloneTest=
 in each test JVM. Voxy logs `Running Voxy tests without Minecraft` at INFO level
 when these tests start outside Minecraft.
 
+`./gradlew checkMemoryCopy` checks native copies, array offsets, overlapping
+ranges and invalid sizes. Run `./gradlew jmh -PvoxyBenchmark=MemoryCopyJMH`
+to measure the five copy paths at 64 bytes, 4 KiB and 256 KiB. To compare
+revisions, use the same benchmark source, Java version and machine for both.
+Keep Minecraft closed during timing runs.
+
 `./gradlew checkDuplicateRequests` uses a simulated clock to check that repeated
 requests share one set of mesh builds. Duplicates log at debug level. Voxy warns
 if tracking is inconsistent or a request waits 30 seconds without progress.
