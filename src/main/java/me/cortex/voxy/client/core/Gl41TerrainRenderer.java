@@ -44,6 +44,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private final Set<Long> activeTerrain = new HashSet<>();
     private final Map<Long, Replacement> replacements = new HashMap<>();
     private record Replacement(List<Long> previous, List<Long> next) {}
+    private static final int CELL = 64;
     private static final int CANOPY_RANGE = 352;
     private static final int EXTRA_CHILD_LIMIT = 768;
     private final Set<Long> canopyCandidates = new LinkedHashSet<>();
@@ -442,8 +443,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     }
 
     private void updateSelection(CameraTransform camera, ChunkRenderMatrices matrices) {
-        int x = (int) Math.floor(camera.x / 64) * 64 + 32;
-        int z = (int) Math.floor(camera.z / 64) * 64 + 32;
+        int x = (int) Math.floor(camera.x / CELL) * CELL + CELL / 2;
+        int z = (int) Math.floor(camera.z / CELL) * CELL + CELL / 2;
         // Bound the cache on machines where CPU and GPU share memory.
         int distance = (int) (VoxyConfig.CONFIG.renderSections() * 512);
         // Project a section edge into pixels. CPU meshes cover the entire ring, so
@@ -474,12 +475,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         detailed.clear();
         canopyCandidates.clear();
         extraChildren.clear();
-        List<Long> keys = new ArrayList<>();
-        for (int tx = (x - radius) >> 9; tx <= (x + radius) >> 9; tx++) {
-            for (int tz = (z - radius) >> 9; tz <= (z + radius) >> 9; tz++) {
-                select(keys, 4, tx, tz);
-            }
-        }
+        List<Long> keys = new Selection(x, z, radius, vanilla, detail, minY, maxY).keys();
         keys.sort(Comparator.comparingDouble(key -> {
             int size = 32 << WorldEngine.getLevel(key);
             return Math.hypot((WorldEngine.getX(key) + .5) * size - x, (WorldEngine.getZ(key) + .5) * size - z);
@@ -589,19 +585,42 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         });
     }
 
-    private void select(List<Long> keys, int level, int x, int z) {
-        int size = 32 << level;
-        double distance = Math.hypot((x + .5) * size - centerX, (z + .5) * size - centerZ);
-        if (distance > radius + size) return;
-        // Preserve individual blocks across the loaded chunk boundary, with a
-        // two-block mesh behind them when the finer data has yet to arrive.
-        if (level > 1 && distance < Math.max(refinementDistance * size, vanillaDistance + CANOPY_RANGE + size * .71)) {
-            for (int i = 0; i < 4; i++) select(keys, level - 1, x * 2 + (i & 1), z * 2 + (i >> 1));
-            return;
+    // The renderer reuses these columns until the camera leaves its 64-block cell.
+    record Selection(int centerX, int centerZ, int radius, int vanillaDistance,
+                     float refinementDistance, int minY, int maxY) {
+        List<Long> keys() {
+            List<Long> keys = new ArrayList<>();
+            int reach = radius + CELL / 2;
+            // Include roots touching either edge, even on a negative coordinate boundary.
+            for (int tx = (centerX - reach - 1) >> 9; tx <= (centerX + reach) >> 9; tx++) {
+                for (int tz = (centerZ - reach - 1) >> 9; tz <= (centerZ + reach) >> 9; tz++) {
+                    select(keys, 4, tx, tz);
+                }
+            }
+            return keys;
         }
-        for (int y = minY >> (5 + level); y <= maxY >> (5 + level); y++) {
-            long key = WorldEngine.getWorldSectionId(level, x, y, z);
-            keys.add(key);
+
+        private void select(List<Long> keys, int level, int x, int z) {
+            int size = 32 << level;
+            // Reject only if the closest points of the tile and camera cell are
+            // too far apart. The fragment shader still clips to the actual camera.
+            int dx = Math.abs(x * size + size / 2 - centerX);
+            int dz = Math.abs(z * size + size / 2 - centerZ);
+            int halfSpan = (size + CELL) / 2;
+            int gapX = Math.max(0, dx - halfSpan);
+            int gapZ = Math.max(0, dz - halfSpan);
+            if ((long) gapX * gapX + (long) gapZ * gapZ > (long) radius * radius) return;
+            double distance = Math.hypot(dx, dz);
+            // Preserve individual blocks across the loaded chunk boundary, with a
+            // two-block mesh behind them when the finer data has yet to arrive.
+            if (level > 1 && distance < Math.max(refinementDistance * size, vanillaDistance + CANOPY_RANGE + size * .71)) {
+                for (int i = 0; i < 4; i++) select(keys, level - 1, x * 2 + (i & 1), z * 2 + (i >> 1));
+                return;
+            }
+            for (int y = minY >> (5 + level); y <= maxY >> (5 + level); y++) {
+                long key = WorldEngine.getWorldSectionId(level, x, y, z);
+                keys.add(key);
+            }
         }
     }
 

@@ -28,6 +28,12 @@ public class ConfigRegressionTest {
         for (int i = 0; i <= 100; i++) {
             if (VoxyConfigMenu.subDiv2ln(VoxyConfigMenu.ln2subDiv(i)) != i) throw new AssertionError("Slider drift " + i);
         }
+        var limited = new VoxyConfig() {
+            @Override public int maxRenderSections() { return 16; }
+        };
+        limited.sectionRenderDistance = 64;
+        if (limited.renderSections() * 512 != 8192 || limited.sectionRenderDistance != 64)
+            throw new AssertionError("Runtime limit must preserve the saved cross-backend distance");
         c.subDivisionSize = Float.NaN;
         c.sectionRenderDistance = Float.POSITIVE_INFINITY;
         c.serviceThreads = -1;

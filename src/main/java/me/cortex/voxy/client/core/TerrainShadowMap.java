@@ -78,7 +78,7 @@ public final class TerrainShadowMap implements AutoCloseable {
         }
         double displacement = ready == null ? Double.MAX_VALUE : Math.max(Math.abs(ready.x - x), Math.abs(ready.z - z));
         float angleChange = ready == null ? Float.MAX_VALUE : light.distance(ready.light);
-        int distance = (int) Math.ceil(VoxyConfig.CONFIG.sectionRenderDistance * 512);
+        int distance = (int) Math.ceil(VoxyConfig.CONFIG.renderSections() * 512);
         if (pending == null && now - retryAfter >= 0 && (ready == null || ready.distance != distance
                 || displacement >= 96 || angleChange > 0.006f
                 || (changed && now - ready.built > 750_000_000L))) {

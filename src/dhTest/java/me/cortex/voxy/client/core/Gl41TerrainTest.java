@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import me.cortex.voxy.common.world.WorldEngine;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -29,6 +30,7 @@ public final class Gl41TerrainTest {
         checkCoverage();
         checkSorting();
         checkPriority();
+        checkSelection();
         check(Gl41TerrainMesh.averageHeight(7, 0, 0, 0) == 7, "isolated surface");
         check(Gl41TerrainMesh.averageHeight(7, 3, 2, 4) == 4, "flowing edge");
         check(Gl41TerrainMesh.averageHeight(7, 3, 2, 8) == 8, "waterfall corner");
@@ -68,6 +70,49 @@ public final class Gl41TerrainTest {
             Files.writeString(out.resolve("translucent.frag"), translucent);
         }
         System.out.println("GL 4.1: verified 196608 face neighbors, 6144 border cells, model packing, shader inputs and fog scaling");
+    }
+
+    private static void checkSelection() {
+        // Camera (320.5, 0.5) can see x=-1, across the boundary of a 512-block root.
+        var boundary = new Gl41TerrainRenderer.Selection(352, 32, 352, 128, 2, -64, 319);
+        checkOwner(new LongOpenHashSet(boundary.keys()), -1, 0, 0);
+        // A tile corner can be within reach even though the tile centre is outside.
+        var diagonal = new Gl41TerrainRenderer.Selection(32, 32, 384, 128, 2, -64, 319);
+        checkOwner(new LongOpenHashSet(diagonal.keys()), -321, 0, -193);
+
+        // Exercise every GL 4.1 distance slider step, with both signs and all
+        // camera cell corners. The query uses the real camera, not the snapped centre.
+        for (int chunks = 20; chunks <= 512; chunks += 2) {
+            int radius = chunks * 16;
+            int cx = 32 + (chunks % 16 - 8) * 64;
+            int cz = 32 - (chunks % 14 - 7) * 64;
+            var selection = new Gl41TerrainRenderer.Selection(cx, cz, radius, 128,
+                    (chunks & 2) == 0 ? 1f : 4.5f, -64, 319);
+            var keys = selection.keys();
+            var unique = new LongOpenHashSet(keys);
+            check(unique.size() == keys.size(), "duplicate terrain key");
+            for (int corner = 0; corner < 4; corner++) {
+                double x = cx + ((corner & 1) == 0 ? -31.5 : 31.5);
+                double z = cz + ((corner & 2) == 0 ? -31.5 : 31.5);
+                for (int ray = 0; ray < 64; ray++) {
+                    double angle = ray * Math.PI / 32;
+                    int bx = (int) Math.floor(x + (radius - .25) * Math.cos(angle));
+                    int bz = (int) Math.floor(z + (radius - .25) * Math.sin(angle));
+                    checkOwner(unique, bx, -64, bz);
+                    checkOwner(unique, bx, 319, bz);
+                }
+            }
+        }
+        System.out.println("GL 4.1: verified 247 distances, 126464 boundary points and two missed tiles");
+    }
+
+    private static void checkOwner(LongOpenHashSet selected, int x, int y, int z) {
+        int owners = 0;
+        for (int level = 1; level <= 4; level++) {
+            int shift = 5 + level;
+            if (selected.contains(WorldEngine.getWorldSectionId(level, x >> shift, y >> shift, z >> shift))) owners++;
+        }
+        if (owners != 1) throw new AssertionError("Terrain owners=" + owners + " at " + x + "," + y + "," + z);
     }
 
     private static void checkPriority() {
