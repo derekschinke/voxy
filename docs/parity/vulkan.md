@@ -2,6 +2,8 @@
 
 The shared Vulkan path passed isolated compute and reverse-Z drawing tests on SwiftShader. **In-game Vulkan and MoltenVK parity remains open** with Iris absent, installed with shaders off, and active. The upstream 26.3 reference uses OpenGL. The feature IDs below describe behavior to compare across backends.
 
+See the [M1 Max run](native.md) for three completed MoltenVK game tests at c88e9a2a. The trials confirmed draw submission and inspected the ridge at three distances in the sequence. Desktop Vulkan, validation layers in game and quantitative parity remain open.
+
 ## Results and scope
 
 Logs are under `../verification-26.4/parity-implementation` relative to the repository root. The tests cover changes from fork commit `dfcd3742`, including the follow-up for partial pipeline creation.

@@ -66,7 +66,7 @@ assert not subprocess.check_output(['git','diff','--name-only',current,'--','src
 assert not subprocess.check_output(['git','ls-files','--others','--exclude-standard','--','src'])
 print('PASS release archive', digest, meta['custom']['commit'])
 profiles = reg['runtime']['softwareProfiles']
-manifest = evidence / 'runtime' / 'package-captures.csv'
+manifest = evidence / summary.get('captureLog','runtime/package-captures.csv')
 images = {(r['run'],r['file']): r for r in rows(manifest)} if manifest.is_file() else {}
 for run in sys.argv[2:]:
     p = evidence / 'runtime' / run
@@ -105,7 +105,7 @@ for run in sys.argv[2:]:
     for name,f in pngs.items():
         data = f.read_bytes()
         assert data[:8]==b'\x89PNG\r\n\x1a\n' and data[-8:]==b'IEND\xaeB\x60\x82', f
-        if run.startswith('package-'):
+        if run.startswith(('package-', 'repair-')):
             entry = images[run,name]
             assert hashlib.sha256(data).hexdigest()==entry['sha256'], f
             assert struct.unpack('>II',data[16:24])==(int(entry['width']),int(entry['height'])), f

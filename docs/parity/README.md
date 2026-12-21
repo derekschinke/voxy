@@ -1,31 +1,31 @@
 # Voxy 26.4 parity checkpoint
 
-**December 21, 2026. Local test candidate. Full parity is unproven.** The package can be evaluated in a disposable Fabric profile. The release gates below are open.
+**December 21, 2026. Test only.** The Mac run found a native Apple GL 4.1 crash in c88e9a2a with and without Iris. Avoid that build on Apple GL. The [native report](native.md) describes the failure, three successful MoltenVK trials, and the replacement in 93c5ba1e. The new package needs Apple verification.
 
 | Item | Reproducible reference |
 | --- | --- |
 | Upstream dev | [1db539c0](https://github.com/MCRcortex/voxy/commit/1db539c05e86e9d655f4ba4af1a349ef239c938f), Minecraft 26.3 |
 | Fork vulkan-26.4-fixes | [dfcd3742](https://github.com/derekschinke/voxy/commit/dfcd3742c700a5efc67758771d47fea1388a8bd6), Minecraft 26.4 |
 | Local branch | `parity/26.4-dfcd3742` in `voxy-merged`. All commits are local and unsigned. No branch was pushed. |
-| Packaged source | `c88e9a2a357246f7f417a9698fd88cf9500ad6e8`. Later documentation and evidence commits do not change the mod. |
-| Distribution | [voxy-26.4-parity-c88e9a2a.jar](../../../dist/parity-implementation/voxy-26.4-parity-c88e9a2a.jar) with [checksum](../../../dist/parity-implementation/voxy-26.4-parity-c88e9a2a.jar.sha256) |
-| SHA-256 | `1b0420267f49e69959e5da20a86faa3f69cb6194759f42ecbb98c9c8c191c533` |
+| Packaged source | `93c5ba1ec9dd1dd8d80e883c0ab1b912317cc543`. Later documentation and evidence commits do not change the mod. |
+| Distribution | [voxy-26.4-parity-93c5ba1e.jar](../../../dist/parity-implementation/voxy-26.4-parity-93c5ba1e.jar) with [checksum](../../../dist/parity-implementation/voxy-26.4-parity-93c5ba1e.jar.sha256) |
+| SHA-256 | `729799bce854735090e8e3e44937faab523b5997fc384dd09821ef694b065f3a` |
 | Decision | Keep as a test build. Native-device coverage, matching reference images, performance and the unresolved implementation cases are required before a parity release. |
 
 Both GitHub branch heads matched the supplied audit. The local checkout started clean at the fork tip. Upstream was already its ancestor, with 0 missing and 307 additional fork commits. The [sibling worktree comparison](../../../verification-26.4/parity-implementation/other-worktrees.txt) includes the GL, Vulkan, Mac and route experiments. No unrelated tree was reset or merged wholesale. The original fork commit remains a recovery point.
 
 ## Read the evidence
 
-- [Feature index](features.md) covers 308 original IDs and 20 additional findings. [Register](register.json) preserves the 91 retained, 118 changed, 58 limited, 33 added and 8 open classifications, along with per-feature sources and revision histories. [Case list](cases.csv) has one row for each of 3,936 unique renderer and Iris combinations.
+- [Feature index](features.md) covers 308 original IDs and 22 additional findings. [Register](register.json) preserves the 91 retained, 118 changed, 58 limited, 33 added and 8 open classifications, along with per-feature sources and revision histories. [Case list](cases.csv) has one row for each of 3,960 unique renderer and Iris combinations.
 - The initial classification describes the old fork. Read the scoped history for changes. An ID can cover several implementations. The latest note in the index summarizes one observation. The full history takes precedence for other renderers. A source-only review, retained symbol or successful load cannot establish visual equivalence. An implementation can still need hardware checks even when the case names a different primary blocker.
 - The 60 cases marked verified improvement repeat five renderer-independent results over twelve combinations each. These address native memory utility behavior, nested compression, biome resolution, overlay migration and region coordinates. They are five scoped results, not sixty game runs. No full renderer matrix was certified.
 - [Storage](storage.md), [GL 4.1](gl41.md), [Vulkan](vulkan.md), [Iris](iris.md), [API declarations](declarations.csv) and [system properties](properties.csv) describe the implementation and outstanding checks. [Comparison](comparison.md) connects the runtime results to the exact builds and captures.
-- The [runtime archive](../../../verification-26.4/parity-implementation/runtime/README.md) includes significant earlier builds. Directories beginning with `final-` refer to the review revision `0c15b7cf`. The `rc-` group used `efce55ab`, except the old `rc-control`. The `verified-` group used `49abc165`. Only `package-` runs used the distributed `c88e9a2a` artifact. Use the input hashes for every comparison.
+- The [runtime archive](../../../verification-26.4/parity-implementation/runtime/README.md) includes significant earlier builds. Directories beginning with `final-` refer to the review revision `0c15b7cf`. The `rc-` group used `efce55ab`, except the old `rc-control`. The `verified-` group used `49abc165`. The `package-` and `mac-20261221-123209-46pgyt3a-` groups used `c88e9a2a`. The `repair-` group used `93c5ba1e`. Use the input hashes for every comparison.
 
 | Primary status | Cases |
 | --- | ---: |
-| Implemented, verification pending | 1,915 |
-| Investigating | 1,123 |
+| Implemented, verification pending | 1,918 |
+| Investigating | 1,144 |
 | Requires hardware verification | 599 |
 | Blocked by external dependency | 192 |
 | Verified improvement | 60 |
@@ -35,7 +35,7 @@ Both GitHub branch heads matched the supplied audit. The local checkout started 
 
 The 46 cases explicitly requiring implementation concern co10, co38, ir19, ir25, ir31, re09, re11, re24, re29, re34 and re36. The other open statuses can also require code changes. Use [cases.csv](cases.csv) to filter by ID, backend and mode. The 192 external cases include automatic reset detection in15. The server-name mapping in16 is a manual alternative.
 
-The distributed JAR completed 13 offscreen client sessions with 46 captures. The [session and file checks](../../../verification-26.4/parity-implementation/package-register.log) verify the tested artifact and requested outputs. The [image review](comparison.md) records failed comparisons separately, including an invalid ocean shot, a mismatched cross-build driver and visible changes on reload.
+The repaired JAR completed five offscreen sessions with 13 captures across all three Iris states. See the [new session checks](../../../verification-26.4/parity-implementation/native-review/repair-register.log). The earlier c88e9a2a JAR completed 13 offscreen client sessions with 46 captures. The [session and file checks](../../../verification-26.4/parity-implementation/package-register.log) verify the tested artifact and requested outputs. The [image review](comparison.md) records failed comparisons separately, including an invalid ocean shot, a mismatched cross-build driver and visible changes on reload.
 
 ## What changed
 
@@ -58,23 +58,22 @@ Use a separate Minecraft 26.4 profile and Java 25. Copy only the candidate JAR i
 
 Read the [configuration guide](../../README.md) before opening older or multiplayer caches. Back up the entire cache and config. A malformed global `voxy-config.json` can still be reset to defaults on load. The preservation test applies to per-save storage configuration. An explicit `worldIdsByServerName` map must include each participating saved server name. A missing mapping fails closed. Assign a new ID after a reset. Do not guess a legacy seed. Keep the experimental flat ocean off for ordinary playback. A rollback should use the pre-test cache copy.
 
-The normal `./gradlew --offline clean build` failed before task execution. The local sandbox refused the Gradle lock service socket even with a private cache. See [gradle-baseline.log](../../../verification-26.4/parity-implementation/gradle-baseline.log). The offline builder reads a fresh Git archive, checks the recorded classpath hashes and compiles the main and test trees from source. It imports just the 15 nested dependencies and their manifest information from the audited distribution, verifies resources, entry points, mixins and class versions and checks the complete output ZIP. Two runs produced identical bytes. Hosted Actions and a normal Loom release build remain outstanding.
+In the Mac Terminal, both 1db539c0 and c88e9a2a passed clean Gradle builds. The sandboxed `./gradlew --offline clean build` failed before task execution. The local sandbox refused the Gradle lock service socket even with a private cache. See [gradle-baseline.log](../../../verification-26.4/parity-implementation/gradle-baseline.log). The offline builder reads a fresh Git archive, checks the recorded classpath hashes and compiles the main and test trees from source. It imports just the 15 nested dependencies and their manifest information from the audited distribution, verifies resources, entry points, mixins and class versions and checks the complete output ZIP. Two runs produced identical bytes. Hosted Actions and a normal Loom build of the repaired revision remain outstanding.
 
 From `voxy-merged` with Java 25, Python 3, glslangValidator and spirv-val on PATH, use a fresh output name for each build.
 
 ```bash
 ev="$PWD/../verification-26.4/parity-implementation"
 kit="$ev/Voxy-evidence"
-rev=c88e9a2a357246f7f417a9698fd88cf9500ad6e8
-jar="$PWD/../dist/parity-implementation/voxy-26.4-parity-c88e9a2a.jar"
+rev=93c5ba1ec9dd1dd8d80e883c0ab1b912317cc543
+jar="$PWD/../dist/parity-implementation/voxy-26.4-parity-93c5ba1e.jar"
 tmp=$(mktemp -d)
 python3 tools/offline-26.4.py "$kit" "$tmp/candidate.jar" --revision "$rev"
 cmp "$tmp/candidate.jar" "$jar"
 python3 tools/parity-surface.py "$kit"
 python3 tools/parity-register.py "$kit"
-python3 tools/parity-verify.py "$jar" package-cpu package-compute package-iris package-compute-iris \
-  package-off package-compute-off package-mods package-turn package-age package-dimensions \
-  package-materials package-coast package-switch
+python3 "$ev/native-review/verify-results.py"
+python3 tools/parity-verify.py "$jar" repair-bare repair-off repair-off-repeat repair-unbound repair-coast
 export VOXY_TEST_CP="$(python3 "$kit/classpath.py")"
 bash "$kit/model-compare.sh" 1db539c05e86e9d655f4ba4af1a349ef239c938f "$rev"
 python3 "$ev/current-mipper.py"
@@ -85,11 +84,11 @@ Run the original `bash "$kit/audit.sh"` with the classpath above to reproduce th
 
 ## Release gates and next work
 
-1. **Reference and GPU matrix.** Obtain a 26.3 client and equivalent dependencies. Run identical camera routes, saves and weather on native desktop GL, Apple GL 4.1, native Vulkan and MoltenVK. This session exposed no display or Metal device. The isolated Vulkan ICD lacks Minecraft's required `shaderDrawParameters` and `vertexAttributeInstanceRateDivisor`. The desktop GL substitute was Mesa software rendering on a test surface. The device failures are in the [comparison report](comparison.md).
+1. **Reference and GPU matrix.** The 26.3 reference and client are now available. Complete its asset and native dependencies and use a GL 4.6 host. Run identical camera routes, saves and weather on native desktop GL, Apple GL 4.1, native Vulkan and MoltenVK. The Mac Terminal saw one display and one Metal device. The sandbox exposed neither. The isolated Vulkan ICD lacks Minecraft's required `shaderDrawParameters` and `vertexAttributeInstanceRateDivisor`. The desktop GL substitute was Mesa software rendering on a test surface. The device failures are in the [comparison report](comparison.md).
 2. **Visible differences.** Check the brightness gap, angular water boundary, reload differences, short-distance pools, shadow wall, lava and the exact arrival time of distant terrain. Compare material and depth data before changing lighting. The software camera checks detect gross omissions but cannot certify identical depth or motion.
-3. **CPU rendering.** Preserve the 512-chunk safety limit while testing cache eviction under pressure, per-eye resize, conservative depth tiles, non-cubic coarse meshes, transparency intersections and resource-pack animation. Buffer textures and CPU meshing cover several missing GL features. Arbitrary writable shader storage still needs a compatible implementation or pack fallback. No native Apple performance measurements exist.
+3. **CPU rendering.** Preserve the 512-chunk safety limit while testing cache eviction under pressure, per-eye resize, conservative depth tiles, non-cubic coarse meshes, transparency intersections and resource-pack animation. Integer 2D lookup textures and CPU meshing supply vertex data. Arbitrary writable shader storage still needs a compatible implementation or pack fallback. Retest the changed Apple GL path before measuring its performance.
 4. **Vulkan.** Match traversal and culling jitter to pack vertices, measure count fallback during rapid movement, verify subgroup results per device, and validate capture completion with outstanding submissions. Test real independent and dual-source attachments, failed shader fallback, repeated allocation pressure and destruction under validation. The menu checks terrain-patch presence and can still disagree with a late compositor fallback.
 5. **Integration and portability.** Live Redis, multiplayer resets and Realm changes, Chunky, Flashback, Vivecraft, Nvidium, Flawless Frames, actual heavy storage migration and additional native architectures need compatible environments. The client-only architecture provides no remote terrain protocol. Conditional storage and LZMA2 storage were unimplemented upstream. XZ import is a separate path.
 6. **Distribution.** Run Gradle clean build and check, the hosted workflow, native library startup, paired resource-pack captures and prolonged stress in disposable profiles. Keep shader warnings and failed probes alongside successful runs. Recheck after every source change. A new package needs a new commit hash and a fresh evidence row.
 
-Independent review found the cache-upgrade conflict, masked coordinate alias, incomplete group cleanup, stale sparse errors, leaked startup resources and missing hill despite positive draw counters. Corrections and regression tests are recorded under x04 to x19. The follow-up x20 records delayed compute refinement at two chunks. Remaining risks include allocation failure inside other partially constructed components and optional mod-specific lifecycle paths. No release or upstream submission was made.
+Independent review found the cache-upgrade conflict, masked coordinate alias, incomplete group cleanup, stale sparse errors, leaked startup resources and missing hill despite positive draw counters. Corrections and regression tests are recorded under x04 to x19. The follow-up x20 records delayed compute refinement at two chunks. The Mac session added x21 for the GL driver crash and x22 for the Unbound canopy transition. Remaining risks include allocation failure inside other partially constructed components and optional mod-specific lifecycle paths. No release or upstream submission was made.

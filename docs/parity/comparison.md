@@ -1,6 +1,6 @@
 # Before and after on Minecraft 26.4
 
-**Decision for c88e9a2a on December 21, 2026. Keep as a local test build.** The missing ridge was recovered in the measured views. Forest brightness, water and lava boundaries, detail arrival and some reloads still need review. The two GL paths produced substantially different images.
+**Historical comparison for c88e9a2a.** The later [Mac test and repair](native.md) supersede the release decision. Avoid c88e9a2a on Apple GL 4.1. The missing ridge was recovered in the measured views. Forest brightness, water and lava boundaries, detail arrival and some reloads still need review. The two GL paths produced substantially different images.
 
 The [build](../../../verification-26.4/parity-implementation/package-build.log) and [independent rebuild](../../../verification-26.4/parity-implementation/package-rebuild.log) have the same SHA-256. The [validation log](../../../verification-26.4/parity-implementation/package-register.log) checks the embedded commit against the source tree, register and tested mod. The [run table](../../../verification-26.4/parity-implementation/runtime/package-summary.csv) lists exact hashes, time windows and peak memory. The [image manifest](../../../verification-26.4/parity-implementation/runtime/package-captures.csv) identifies the original PNGs.
 

@@ -35,7 +35,7 @@ voxy.debugWaterTintByLevel,False,True,True,src/main/java/me/cortex/voxy/client/c
 voxy.depthSampleCombinedView,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkViewport.java#L32
 voxy.directDrawOpaque,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1116
 voxy.directDrawTest,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1000
-voxy.disableDistantShadows,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41PackLighting.java#L404 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L64 src/main/java/me/cortex/voxy/client/core/vk/render/VkPackLighting.java#L46
+voxy.disableDistantShadows,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41PackLighting.java#L405 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L64 src/main/java/me/cortex/voxy/client/core/vk/render/VkPackLighting.java#L46
 voxy.disableIrisIntegration,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41VoxyFrame.java#L44 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L53 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L70 src/main/java/me/cortex/voxy/client/iris/VulkanVoxyFrame.java#L32
 voxy.disablePackLighting,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41VoxyFrame.java#L45 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L52 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L71 src/main/java/me/cortex/voxy/client/core/vk/render/VkPackLighting.java#L41 src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java#L79
 voxy.disableShadowMaps,False,True,True,src/main/java/me/cortex/voxy/client/iris/PackUniforms.java#L138
