@@ -27,6 +27,7 @@ import static org.lwjgl.opengl.GL41C.*;
 public final class Gl41TerrainRenderer implements AutoCloseable {
     private final WorldEngine world;
     private final Gl41TerrainMesh mesher;
+    final Gl41Coverage coverage = new Gl41Coverage();
     private final Gl41ModelTable modelTable = new Gl41ModelTable(glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE));
     private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofPlatform()
             .daemon().name("Voxy GL 4.1 terrain").factory());
@@ -133,9 +134,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         int sampler = glGetInteger(GL_SAMPLER_BINDING);
         int[] drawBuffers = null;
         boolean modelsBound = false;
+        boolean coverageBound = false;
         try {
             glBindVertexArray(vao);
             updateMeshes();
+            coverage.bind(camera.x, camera.y, camera.z, !VoxyClient.disableSodiumChunkRender());
+            coverageBound = true;
             collectDraws(camera, matrices);
             if (draws.isEmpty()) return;
             modelTable.bind();
@@ -199,6 +203,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             if (pack.active()) pack.finish(matrices.projection());
         } finally {
             if (modelsBound) modelTable.unbind();
+            if (coverageBound) coverage.unbind();
             pack.end();
             if (drawBuffers != null) glDrawBuffers(drawBuffers);
             glActiveTexture(GL_TEXTURE1);
@@ -254,6 +259,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         glUniform1i(glGetUniformLocation(id, "lightmap"), 0);
         glUniform1i(glGetUniformLocation(id, "vxAtlas"), 1);
         glUniform1i(glGetUniformLocation(id, "vxModelTable"), modelTable.unit());
+        coverage.uniforms(id);
+        glUniform1i(glGetUniformLocation(id, "vxZeroToOne"), Gl41VoxyFrame.zeroToOne() ? 1 : 0);
         glUniform1i(glGetUniformLocation(id, "vxTransition"), transition ? 1 : 0);
         glUniform1i(glGetUniformLocation(id, "vxAlignSea"), water && !iris ? 1 : 0);
         glUniform1f(glGetUniformLocation(id, "vxSeaLevel"), seaLevelFromCamera);
@@ -346,7 +353,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private int innerRadius() {
         // A teleport can reach a captured frame before Sodium receives the new chunks.
         // Keep the cached terrain beneath the camera until actual world depth covers it.
-        return capture ? 0 : Math.max(8, vanillaDistance - 24);
+        return capture || coverage.active() ? 0 : Math.max(8, vanillaDistance - 24);
     }
 
     private void collectDraws(CameraTransform camera, ChunkRenderMatrices matrices) {
@@ -661,6 +668,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         closed = true;
         world.setDirtyCallback(null);
         worker.close();
+        coverage.close();
         modelTable.close();
         ambient.close();
         pack.close();
@@ -730,6 +738,16 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             uniform float depthSign;
             uniform sampler2D lightmap;
             uniform usamplerBuffer vxModelTable;
+            uniform usamplerBuffer vxCoverage;
+            uniform vec3 vxCoverageOffset;
+            uniform ivec3 vxCoverageSize;
+            uniform bool vxZeroToOne;
+            bool vxCovered(vec3 cell) {
+                ivec3 section = ivec3(floor((origin.xyz + vxCoverageOffset + (cell + .5) * origin.w) / 16.));
+                if (any(lessThan(section, ivec3(0))) || any(greaterThanEqual(section, vxCoverageSize))) return false;
+                int bit = section.x + vxCoverageSize.x * (section.z + vxCoverageSize.z * section.y);
+                return (texelFetch(vxCoverage, bit >> 5).x & (1u << uint(bit & 31))) != 0u;
+            }
             flat out uint vxModelId;
             flat out uint vxSurfaceFlags;
             out vec2 vxExactUV;
@@ -756,6 +774,10 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 bool water = (i & (1 << 18)) != 0;
                 int axis = side / 2;
                 vec3 p = vec3(i & 31, (i >> 10) & 31, (i >> 5) & 31);
+                if (vxCovered(p)) {
+                    gl_Position = vec4(2., 2., 2., 1.);
+                    return;
+                }
                 float u = float(gl_VertexID & 1);
                 float v = float(gl_VertexID >> 1);
                 vxPlantUV = vec2(u, 1. - v);
@@ -806,7 +828,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     gl_Position.z += depthSign * min(0.001, gl_Position.w * 0.000001);
                 // Preserve Minecraft's depth inside the frustum. Outside it, keep
                 // a small inverse-distance range for distant terrain and water.
-                gl_Position.z = depthSign * min(depthSign * gl_Position.z, gl_Position.w - .012);
+                if (vxZeroToOne && depthSign < 0.) gl_Position.z = max(gl_Position.z, .006);
+                else gl_Position.z = depthSign * min(depthSign * gl_Position.z, gl_Position.w - (vxZeroToOne ? .006 : .012));
                 // Two leaf blocks can share a plane. Draw the outward face
                 // toward the camera so its light comes from the visible side.
                 if (!exact && side < 6) back = (side & 1) == 0 ? position[axis] <= 0. : position[axis] >= 0.;

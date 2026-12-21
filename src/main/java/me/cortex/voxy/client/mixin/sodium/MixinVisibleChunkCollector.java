@@ -16,22 +16,13 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(value = VisibleChunkCollector.class, remap = false)
 public class MixinVisibleChunkCollector {
-    /*
-    @Inject(method = "<init>", at = @At("HEAD"))
-    private static void voxy$injectVisibleStreamReset(CallbackInfo ci) {
-        var vrs = IVoxyRenderSystemHolder.getNullable();
-        if (vrs != null) {
-            vrs.visbleSectionStream.reset();
-        }
-    }*/
-
     //Use redirect for performance
     @Redirect(method = "visit", at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/region/RenderRegionManager;getForChunk(III)Lnet/caffeinemc/mods/sodium/client/render/chunk/region/RenderRegion;"), remap = false)
     private RenderRegion voxy$injectVisibleSectionGather(RenderRegionManager instance, int x, int y, int z) {
         var region = instance.getForChunk(x,y,z);
         VoxyRenderSystem vrs;
-        if (!IrisUtil.irisShadowActive() && (vrs = IVoxyRenderSystemHolder.getNullable()) != null && vrs.visbleSectionStream != null && voxy$shouldUseForChunkBound(region, LocalSectionIndex.pack(x, y, z))) {
-            vrs.visbleSectionStream.put(SectionPos.asLong(x,y,z));
+        if (!IrisUtil.irisShadowActive() && (vrs = IVoxyRenderSystemHolder.getNullable()) != null && voxy$shouldUseForChunkBound(region, LocalSectionIndex.pack(x, y, z))) {
+            vrs.visibleSections().put(SectionPos.asLong(x,y,z));
         }
         return region;
     }

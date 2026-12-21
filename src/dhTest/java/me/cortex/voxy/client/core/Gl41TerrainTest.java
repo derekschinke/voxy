@@ -4,6 +4,7 @@ import me.cortex.voxy.common.world.WorldEngine;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import org.joml.Vector3f;
 
 import java.nio.file.Files;
@@ -22,6 +23,7 @@ public final class Gl41TerrainTest {
     public static void main(String[] args) throws Exception {
         checkEdges();
         checkModels();
+        checkCoverage();
         check(DimensionFog.airScale(1024, 128, 8192) == 64, "clear air");
         check(DimensionFog.airScale(96, 128, 8192) == 1, "dense fog");
         check(DimensionFog.airScale(1024, 512, 320) == 1, "short LOD distance");
@@ -37,6 +39,33 @@ public final class Gl41TerrainTest {
             Files.writeString(out.resolve("translucent.frag"), translucent);
         }
         System.out.println("GL 4.1: verified 196608 face neighbors, 6144 border cells, model packing, shader inputs and fog scaling");
+    }
+
+    private static void checkCoverage() {
+        var coverage = new Gl41Coverage();
+        check(coverage.snapshot(1).width() == 0, "empty section list");
+        coverage.put(SectionPos.asLong(-7, -4, 3));
+        coverage.put(SectionPos.asLong(-7, 28, 3));
+        coverage.put(SectionPos.asLong(2, 3, 4));
+        var grid = coverage.snapshot(1024);
+        check(grid.width() == 10 && grid.height() == 33 && grid.depth() == 2, "section range");
+        for (int y = -4; y <= 28; y++) {
+            for (int z = 3; z <= 4; z++) {
+                for (int x = -7; x <= 2; x++) {
+                    int bit = grid.bit(x, y, z);
+                    boolean covered = (grid.words()[bit / 32] & (1 << (bit & 31))) != 0;
+                    boolean expected = (x == -7 && z == 3 && (y == -4 || y == 28))
+                            || (x == 2 && z == 4 && y == 3);
+                    check(covered == expected, "partial section list");
+                }
+            }
+        }
+        coverage.removeColumn(-7, 3);
+        check(coverage.snapshot(1).words()[0] == 1, "column unload");
+        coverage.put(SectionPos.asLong(-100000, -32, 31000));
+        check(coverage.snapshot(65536).width() == 0, "teleport allocation guard");
+        coverage.reset();
+        check(coverage.snapshot(65536).width() == 0, "list reset");
     }
 
     private static void checkEdges() {

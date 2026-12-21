@@ -79,6 +79,7 @@ final class Gl41AmbientOcclusion implements AutoCloseable {
             uniform mat4 viewProjection;
             uniform mat4 inverseViewProjection;
             uniform sampler2D sceneDepth;
+            uniform bool vxZeroToOne;
             uniform int sampleCount;
             layout(location=0) out vec4 factor;
 
@@ -91,7 +92,7 @@ final class Gl41AmbientOcclusion implements AutoCloseable {
                 float z = texelFetch(sceneDepth, pixel, 0).r;
                 if (z <= 0. || z >= 1.) return 0.;
                 vec2 center = (vec2(pixel) + .5) / vec2(size);
-                vec4 point = inverseViewProjection * vec4(vec3(center, z) * 2. - 1., 1.);
+                vec4 point = inverseViewProjection * vec4(center * 2. - 1., vxZeroToOne ? z : z * 2. - 1., 1.);
                 vec3 delta = point.xyz / point.w - position;
                 float d = length(delta);
                 if (d < .01 || d > 2.5) return 0.;

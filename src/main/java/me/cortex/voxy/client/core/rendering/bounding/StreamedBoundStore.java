@@ -11,7 +11,7 @@ import java.util.Arrays;
 import java.util.function.LongFunction;
 
 /** Supplies the same visible Sodium sections to the depth mask and the visibility test. */
-public final class StreamedBoundStore implements IBoundStore {
+public final class StreamedBoundStore implements IBoundStore, VisibleSectionSink {
     public static final boolean CULL_COVERED = Boolean.parseBoolean(System.getProperty("voxy.sodiumCoverage", "true"));
     private final LongOpenHashSet removedColumns = new LongOpenHashSet();
     private static final int INIT_MAX_CHUNK_COUNT = 1<<12;

@@ -19,6 +19,7 @@ import me.cortex.voxy.client.core.rendering.ViewportSelector;
 import me.cortex.voxy.client.core.rendering.bounding.BoundRenderer;
 import me.cortex.voxy.client.core.rendering.bounding.ColumnStreamedBoundStore;
 import me.cortex.voxy.client.core.rendering.bounding.StreamedBoundStore;
+import me.cortex.voxy.client.core.rendering.bounding.VisibleSectionSink;
 import me.cortex.voxy.client.core.rendering.building.RenderGenerationService;
 import me.cortex.voxy.client.core.rendering.hierachical.AsyncNodeManager;
 import me.cortex.voxy.client.core.rendering.hierachical.HierarchicalOcclusionTraverser;
@@ -79,6 +80,11 @@ public class VoxyRenderSystem {
     private final RenderDistanceTracker renderDistanceTracker;
     private final BoundRenderer boundOutlineRenderer;
     public final StreamedBoundStore visbleSectionStream;
+
+    public VisibleSectionSink visibleSections() {
+        return gl41 == null ? visbleSectionStream : gl41.coverage;
+    }
+
     private @Nullable ColumnStreamedBoundStore columnStreamedBoundStore;//Only used when FREX is enabled
 
     private final ViewportSelector<?> viewportSelector;

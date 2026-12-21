@@ -78,24 +78,24 @@ public class MixinRenderSectionManager {
     @Inject(method = "renderOutOfGraph", at = @At("HEAD"))
     private void voxy$injectReset1(Viewport viewport, FogParameters fogParameters, CallbackInfo ci) {
         var vrs = IVoxyRenderSystemHolder.getNullable();
-        if (vrs != null && !IrisUtil.irisShadowActive() && vrs.visbleSectionStream != null) {
-            vrs.visbleSectionStream.reset();
+        if (vrs != null && !IrisUtil.irisShadowActive()) {
+            vrs.visibleSections().reset();
         }
     }
 
     @Inject(method = "readRenderListFromTree", at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/lists/VisibleChunkCollector;<init>(Lnet/caffeinemc/mods/sodium/client/render/chunk/region/RenderRegionManager;I)V"))
     private void voxy$injectReset2(Viewport viewport, FogParameters fogParameters, CallbackInfo ci) {
         var vrs = IVoxyRenderSystemHolder.getNullable();
-        if (vrs != null && !IrisUtil.irisShadowActive() && vrs.visbleSectionStream != null) {
-            vrs.visbleSectionStream.reset();
+        if (vrs != null && !IrisUtil.irisShadowActive()) {
+            vrs.visibleSections().reset();
         }
     }
 
     @Inject(method = "onChunkRemoved", at = @At("HEAD"))
     private void voxy$injectIngest(int x, int z, CallbackInfo ci) {
         var renderer = IVoxyRenderSystemHolder.getNullable();
-        if (renderer != null && renderer.visbleSectionStream != null) {
-            renderer.visbleSectionStream.removeColumn(x, z);
+        if (renderer != null) {
+            renderer.visibleSections().removeColumn(x, z);
         }
         //TODO: Am not quite sure if this is right
         if (VoxyConfig.CONFIG.ingestEnabled && !BOBBY_INSTALLED) {

@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core;
 
+import net.minecraft.core.SectionPos;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.system.Configuration;
@@ -113,6 +114,21 @@ public final class Gl41OffscreenTest {
             draw();
             check(pixel(16) == 0, "loaded terrain mask");
             glDisable(GL_BLEND);
+            glUniform1i(glGetUniformLocation(program, "vxMaskLoaded"), 0);
+            try (var coverage = new Gl41Coverage()) {
+                coverage.put(SectionPos.asLong(-1, -2, 3));
+                coverage.bind(-15.5, -31.5, 51, true);
+                coverage.uniforms(program);
+                draw();
+                check(pixel(16) == 0, "owning visible section");
+                coverage.unbind();
+                coverage.removeColumn(-1, 3);
+                coverage.bind(-15.5, -31.5, 51, true);
+                coverage.uniforms(program);
+                draw();
+                check(pixel(16) > 200, "section visible after column unload");
+                coverage.unbind();
+            }
             glDeleteProgram(program);
             for (boolean water : new boolean[]{false, true}) {
                 int pack = Gl41TerrainRenderer.createProgram(Gl41TerrainTest.fragment(water));
@@ -126,7 +142,7 @@ public final class Gl41OffscreenTest {
             table.unbind();
             glDeleteBuffers(priorBinding);
             glUseProgram(0);
-            System.out.println("PASS model growth, slab alpha " + red + "/255, loaded mask, opaque and translucent Iris model IDs");
+            System.out.println("PASS model growth, slab alpha " + red + "/255, loaded mask, section coverage/unload, opaque and translucent Iris model IDs");
         } finally {
             glDeleteTextures(light);
             glDeleteTextures(atlas);
@@ -140,6 +156,7 @@ public final class Gl41OffscreenTest {
     private static void uniforms(int program, Gl41ModelTable table) {
         glUseProgram(program);
         glUniform1i(glGetUniformLocation(program, "vxModelTable"), table.unit());
+        glUniform1i(glGetUniformLocation(program, "vxCoverage"), table.unit());
         glUniform1i(glGetUniformLocation(program, "vxAtlas"), 1);
         glUniform1i(glGetUniformLocation(program, "lightmap"), 0);
         glUniform1f(glGetUniformLocation(program, "depthSign"), 1);
