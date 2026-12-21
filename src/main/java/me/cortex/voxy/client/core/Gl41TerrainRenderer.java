@@ -945,10 +945,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 // change. Keep lakes outside that cell at their own height.
                 if (surfaceEdge) {
                     float seaBlockCenter = vxSeaLevel - .5;
-                    bool sea = water && vxAlignSea && position.y - origin.w < seaBlockCenter && seaBlockCenter < position.y;
-                    // Preserve the existing ocean alignment. Match the shared mesher's
-                    // coarse surface drop and use the saved fluid level at block scale.
-                    if (sea) position.y = vxSeaLevel;
+                    bool sea = water && position.y - origin.w < seaBlockCenter && seaBlockCenter < position.y;
+                    // Unshaded water uses a flush seam. The pack's block-scale
+                    // ocean uses level 7/8. A fixed coarse drop only matches it
+                    // when the top of this cell is one block above sea level.
+                    if (sea && vxAlignSea) position.y = vxSeaLevel;
+                    else if (sea && origin.w > 1.) position.y = vxSeaLevel - .125;
                     else position.y -= origin.w == 1. ? 1. - float(lighting >> 4) / 8. : 1.125;
                 }
                 gl_Position = viewProjection * vec4(position, 1);

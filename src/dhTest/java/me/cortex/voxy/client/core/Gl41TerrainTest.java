@@ -39,6 +39,14 @@ public final class Gl41TerrainTest {
         check(DimensionFog.airScale(96, 128, 8192) == 1, "dense fog");
         check(DimensionFog.airScale(1024, 512, 320) == 1, "short LOD distance");
         check(DimensionFog.airScale(768, 0, 8192) == 1, "unavailable vanilla distance");
+        for (String name : new String[]{"depthtex", "gdepthtex", "depthtex0", "depthtex1", "depthtex2"}) {
+            check(Gl41PackLighting.depthBinding(name, true).equals("vxLoadedDepth"), "current scene " + name);
+        }
+        for (String name : new String[]{"vxDepthTexOpaque", "vxDepthTexTrans"}) {
+            check(Gl41PackLighting.depthBinding(name, false).equals("vxLoadedDepth"), "opaque depth feedback");
+            check(Gl41PackLighting.depthBinding(name, true).equals("vxDepthTexOpaque"), "water depth feedback");
+        }
+        check(Gl41PackLighting.depthBinding("shadowtex0", true).equals("shadowtex0"), "shadow alias");
         String opaque = fragment(false);
         String translucent = fragment(true);
         for (String pack : new String[]{opaque, translucent}) {

@@ -54,6 +54,7 @@ public final class Gl41OffscreenTest {
                 GL.createCapabilities();
                 me.cortex.voxy.client.core.model.ModelIdentityTest.checkTextureUnpack();
                 checkBlendRules();
+                checkPackDepth();
                 checkDepthViews();
                 System.out.println(glGetString(GL_VERSION) + ", " + glGetString(GL_RENDERER));
                 for (int i = 0; i < 3; i++) checkFrame();
@@ -62,6 +63,80 @@ public final class Gl41OffscreenTest {
             } finally {
                 destroy.invokeExact(ctx);
             }
+        }
+    }
+
+    // Run the real pack adapter on a fullscreen input. The shader discards if any
+    // alias, gather, offset or gradient reads the wrong depth or changes a color.
+    private static void checkPackDepth() throws Exception {
+        var raw = me.cortex.voxy.client.iris.IrisShaderPatchRegression.depthProbe(true);
+        var shader = Gl41PackShader.fragment(raw, "{ mat4 vxModelView; }", true, false,
+                Map.of("gdepthtex", "sampler2D", "depthtex2", "sampler2D", "vxDepthTexOpaque", "sampler2D",
+                        "vxDepthTexTrans", "sampler2D", "colortex0", "sampler2D"));
+        int program = Gl41TerrainRenderer.linkProgram(Gl41PackLighting.DEPTH_VERTEX,
+                shader.substring(0, shader.lastIndexOf("void main()")) + """
+                    void main() { VoxyFragmentParameters p; voxy_emitFragment(p); }
+                    """);
+        int vao = glGenVertexArrays();
+        int framebuffer = glGenFramebuffers();
+        int depth = Gl41PackTargets.allocate(3, 1);
+        glActiveTexture(GL_TEXTURE0);
+        int input = Gl41PackTargets.allocate(2, 2);
+        try {
+            glBindVertexArray(vao);
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
+            glDrawBuffer(GL_NONE);
+            glReadBuffer(GL_NONE);
+            glViewport(0, 0, 3, 1);
+            glUseProgram(program);
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_ALWAYS);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_DEPTH_COMPONENT, GL_FLOAT,
+                    new float[]{.25f, .25f, .25f, .25f});
+            for (boolean reversed : new boolean[]{false, true}) {
+                glUniform1i(glGetUniformLocation(program, "vxReversed"), reversed ? 1 : 0);
+                glClearBufferfv(GL_DEPTH, 0, new float[]{1});
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                float[] actual = new float[3];
+                glReadPixels(0, 0, 3, 1, GL_DEPTH_COMPONENT, GL_FLOAT, actual);
+                float[] expected = reversed ? new float[]{.5f, .625f, .5f} : new float[]{.5f, .125f, .25f};
+                check(Arrays.equals(actual, expected), "pack depth " + reversed + " " + Arrays.toString(actual));
+            }
+            // The two exported channels always hold reversed depth, independently
+            // of the native depth direction. Distinguish the two source images.
+            int second = Gl41PackTargets.allocate(2, 2);
+            try (var packed = new Gl41PackedDepth()) {
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_DEPTH_COMPONENT, GL_FLOAT,
+                        new float[]{.75f, .75f, .75f, .75f});
+                glViewport(0, 0, 2, 2);
+                packed.create(2, 2);
+                for (boolean reversed : new boolean[]{false, true}) {
+                    packed.draw(input, second, reversed);
+                    glBindTexture(GL_TEXTURE_2D, (int) Gl41VoxyFrame.packedDepthView());
+                    float[] actual = new float[8];
+                    glGetTexImage(GL_TEXTURE_2D, 0, GL_RG, GL_FLOAT, actual);
+                    for (int i = 0; i < actual.length; i++) {
+                        check(actual[i] == (((i & 1) == 0) == reversed ? .25f : .75f), "packed depth channel " + i);
+                    }
+                    check(glGetTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S) == GL_CLAMP_TO_EDGE
+                            && glGetTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T) == GL_CLAMP_TO_EDGE, "reflection UV clamp");
+                }
+            } finally {
+                Gl41VoxyFrame.resetDepth();
+                glDeleteTextures(second);
+            }
+            System.out.println("PASS depth aliases, offsets, gradients, gather, early exits and packed water depths");
+        } finally {
+            glDisable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LESS);
+            glUseProgram(0);
+            glDeleteProgram(program);
+            glDeleteFramebuffers(framebuffer);
+            glDeleteTextures(depth);
+            glDeleteTextures(input);
+            glDeleteVertexArrays(vao);
+            glViewport(0, 0, SIZE, SIZE);
         }
     }
 
@@ -393,6 +468,7 @@ public final class Gl41OffscreenTest {
                         "pack fragment depth " + forward + "/" + reversed);
                 glDeleteProgram(pack);
             }
+            checkSeaSurface(buffer, table);
             table.unbind();
             host.restored(host.models);
             glUseProgram(0);
@@ -406,6 +482,46 @@ public final class Gl41OffscreenTest {
             glDeleteVertexArrays(vao);
         }
         check(glGetError() == GL_NO_ERROR, "GL cleanup error");
+    }
+
+    private static void checkSeaSurface(int buffer, Gl41ModelTable table) {
+        int program = Gl41TerrainRenderer.createProgram("""
+                #version 410 core
+                in vec3 position;
+                uniform float expectedHeight;
+                layout(location=0) out vec4 outputColor;
+                void main() { outputColor = vec4(abs(position.y - expectedHeight) < 0.0001 ? 1. : 0.); }
+                """);
+        try {
+            uniforms(program, table);
+            glUniform1f(glGetUniformLocation(program, "vxSeaLevel"), -2);
+            glUniform2f(glGetUniformLocation(program, "distanceRange"), 0, 100);
+            glBindBuffer(GL_ARRAY_BUFFER, buffer);
+            for (int sea : new int[]{63, 64, 65, -63}) for (int step = 1; step <= 16; step *= 2) {
+                // Direct water descriptor, top face, level 7/8. The camera is two blocks above sea level.
+                int[] face = {(3 << 15) | (1 << 18) | (16 << 19), 0xffffffff, 0xc0000001, 0x80008000, 0x7f7f7f7f};
+                glBufferData(GL_ARRAY_BUFFER, face, GL_STATIC_DRAW);
+                float bottom = Math.floorDiv(sea - 1, step) * step - sea - 2;
+                glUniform4f(glGetUniformLocation(program, "origin"), -step * .5f, bottom, -step * .5f, step);
+                glUniformMatrix4fv(glGetUniformLocation(program, "viewProjection"), false,
+                        new Matrix4f().zero().m00(2f/step).m21(2f/step).m33(1).get(new float[16]));
+                for (boolean bare : new boolean[]{false, true}) {
+                    glUniform1i(glGetUniformLocation(program, "vxAlignSea"), bare ? 1 : 0);
+                    glUniform1f(glGetUniformLocation(program, "expectedHeight"), bare ? -2 : -2.125f);
+                    draw();
+                    check(pixel(16) == 255, "sea " + sea + ", mesh scale " + step + ", bare " + bare);
+                }
+                // Keep a lake outside the coastal cell at its own height.
+                glUniform1i(glGetUniformLocation(program, "vxAlignSea"), 0);
+                glUniform4f(glGetUniformLocation(program, "origin"), -step * .5f, 3, -step * .5f, step);
+                glUniform1f(glGetUniformLocation(program, "expectedHeight"), 3 + step - (step == 1 ? .125f : 1.125f));
+                draw();
+                check(pixel(16) == 255, "lake away from sea level");
+            }
+            System.out.println("PASS four sea levels, five mesh scales, bare and pack alignment, separate lake");
+        } finally {
+            glDeleteProgram(program);
+        }
     }
 
     private static void uniforms(int program, Gl41ModelTable table) {

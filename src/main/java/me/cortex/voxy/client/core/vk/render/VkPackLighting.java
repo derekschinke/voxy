@@ -10,6 +10,7 @@ import me.cortex.voxy.client.core.vk.VkUploadStream;
 import me.cortex.voxy.client.core.vk.VkViewJitter;
 import me.cortex.voxy.client.iris.IGetVoxyPatchData;
 import me.cortex.voxy.client.iris.LeafLighting;
+import me.cortex.voxy.client.iris.PackDepthReads;
 import me.cortex.voxy.client.iris.PackUniforms;
 import me.cortex.voxy.common.Logger;
 import net.irisshaders.iris.Iris;
@@ -142,10 +143,7 @@ final class VkPackLighting {
         String pack = source.replaceAll("\\bsampler\\b", "voxySamplerParam")
                 .replace("gl_FragCoord", "(vec4(gl_FragCoord.xy, 1.0 - gl_FragCoord.z, gl_FragCoord.w))")
                 .replaceAll("\\bmiplevel\\b", "max(0.0, textureQueryLod(blockModelAtlas, uv).x)")
-                .replaceAll("\\b(?:texture|texture2D)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepth($1,")
-                .replaceAll("\\b(?:textureLod|texture2DLod)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepthLod($1,")
-                .replaceAll("\\btexelFetch\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxFetchDepth($1,")
-                .replace("void voxy_emitFragment", "void voxy_packFragment")
+                .replaceAll("\\bvoxy_emitFragment\\b", "voxy_packFragment")
                 .replace("texture(colortex18, screenSpaceShadowPos.xy).r",
                         !shadowsEnabled ? "1.0" : "voxyShadow(playerPos, worldGeoNormal, shadowMapBias)");
         if (!materialEnabled) {
@@ -168,7 +166,7 @@ final class VkPackLighting {
         }
         var textures = new IrisPackTextures(pipeline.voxy$getPatchData(), pack, translucent,
                 materialEnabled, storage.nextBinding(), desc);
-        pack = PackUniforms.removeDeclarations(pack, uniforms.layout());
+        pack = PackDepthReads.adapt(PackUniforms.removeDeclarations(pack, uniforms.layout()));
         if (translucent) translucentTextures = textures;
         else opaqueTextures = textures;
         return "\nlayout(std140, binding=13) uniform PackUniforms " + uniforms.layout() + ";\n"
@@ -221,17 +219,13 @@ final class VkPackLighting {
 
     private static final Pattern OUTPUT = Pattern.compile(
             "layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*out\\s+vec4\\s+(\\w+)");
-    private static final String DEPTH_ARGUMENT = "(depthtex[012]?|vxDepthTexOpaque|vxDepthTexTrans)\\s*,";
     private static final String DEPTH_READS = """
             #define shadow2D(s,c) vec4(texture(s,c))
+            vec4 vxForwardGather(vec4 value) { return 1.0 - value; }
             vec4 vxForwardDepth(vec4 sampleValue) {
                 sampleValue.r = 1.0 - sampleValue.r;
                 return sampleValue;
             }
-            vec4 vxReadDepth(sampler2D s, vec2 p) { return vxForwardDepth(texture(s,p)); }
-            vec4 vxReadDepth(sampler2D s, vec2 p, float b) { return vxForwardDepth(texture(s,p,b)); }
-            vec4 vxReadDepthLod(sampler2D s, vec2 p, float l) { return vxForwardDepth(textureLod(s,p,l)); }
-            vec4 vxFetchDepth(sampler2D s, ivec2 p, int l) { return vxForwardDepth(texelFetch(s,p,l)); }
             """;
     private static final String WATER_INPUTS = """
             #ifdef TRANSLUCENT_BEHIND_WATER

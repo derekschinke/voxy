@@ -99,6 +99,16 @@ final class IrisPackTextures implements SamplerHolder, ImageHolder {
     public boolean addTextureSampler(TextureBinding texture, boolean defaultSampler, String... names) {
         boolean matched = false;
         for (String name : names) {
+            if ("depthtex0".equals(name)) {
+                // The gbuffer and post-processing providers expose different
+                // aliases for the same scene depth. Keep custom bindings first.
+                for (String alias : new String[]{"depthtex", "gdepthtex"}) {
+                    if (hasSampler(alias)) {
+                        textures.putIfAbsent(alias, texture);
+                        matched = true;
+                    }
+                }
+            }
             if (hasSampler(name)) {
                 textures.put(name, texture);
                 matched = true;

@@ -1,14 +1,13 @@
 package me.cortex.voxy.client.core;
 
 import me.cortex.voxy.client.iris.LeafLighting;
+import me.cortex.voxy.client.iris.PackDepthReads;
 
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /** Keep the pack’s fragment outputs in their declared locations. */
 final class Gl41PackShader {
-    private static final String DEPTH_ARGUMENT = "(depthtex[012]?|vxDepthTexOpaque|vxDepthTexTrans)\\s*,";
-
     private static final Pattern OUTPUT = Pattern.compile(
             "(layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*out\\s+)([iu]?vec[234]|float|uint|int)\\s+(\\w+)\\s*;");
     private static final Pattern FRAGMENT_INPUT = Pattern.compile(
@@ -23,9 +22,6 @@ final class Gl41PackShader {
         // Interpolation gives the true position even when the vertex depth is clamped.
         String pack = forwardCoordinates(unsignedFaceParity(source))
                 .replaceAll("vec3 viewPos = ScreenToView\\(.*?\\);", "vec3 viewPos = (vxModelView * vec4(position, 1.0)).xyz;")
-                .replaceAll("\\b(?:texture|texture2D)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepth($1,")
-                .replaceAll("\\b(?:textureLod|texture2DLod)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepthLod($1,")
-                .replaceAll("\\btexelFetch\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxFetchDepth($1,")
                 .replace("miplevel", "vxMipLevel")
                 .replace("textureLod(tex, texCoord, 0)", "vxSample")
                 .replace("texture(colortex18, screenSpaceShadowPos.xy).r", "vxShadow(playerPos, worldGeoNormal, shadowMapBias)");
@@ -34,6 +30,7 @@ final class Gl41PackShader {
             pack = pack.replace("shadowMult *= skyLightShadowMult;",
                     "shadowMult *= skyLightShadowMult * vxShadow(playerPos, worldGeoNormal, shadowMapBias);");
         }
+        pack = PackDepthReads.adapt(pack);
         // Apple’s linker walks the global use graph even for unused sampler declarations.
         // Keep the declared set small and have main alone write the framebuffer outputs.
         var samplers = new StringBuilder();
@@ -116,14 +113,11 @@ final class Gl41PackShader {
                 return vxReversed ? 1.0 - depth : depth;
             }
             #define shadow2D(s,c) vec4(texture(s,c))
+            vec4 vxForwardGather(vec4 value) { return vxReversed ? 1.0 - value : value; }
             vec4 vxForwardDepth(vec4 value) {
                 value.r = vxDepth(value.r);
                 return value;
             }
-            vec4 vxReadDepth(sampler2D s, vec2 p) { return vxForwardDepth(texture(s,p)); }
-            vec4 vxReadDepth(sampler2D s, vec2 p, float b) { return vxForwardDepth(texture(s,p,b)); }
-            vec4 vxReadDepthLod(sampler2D s, vec2 p, float l) { return vxForwardDepth(textureLod(s,p,l)); }
-            vec4 vxFetchDepth(sampler2D s, ivec2 p, int l) { return vxForwardDepth(texelFetch(s,p,l)); }
             """;
 
     private static final String SHADOWS = """

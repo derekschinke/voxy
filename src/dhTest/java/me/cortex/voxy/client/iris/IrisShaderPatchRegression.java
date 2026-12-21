@@ -128,7 +128,49 @@ public final class IrisShaderPatchRegression {
                 + " uniform sampler2D a;uniform sampler2D b;"), "grouped uniforms and samplers");
     }
 
+    // A water patch shares a helper with a color input and has two depth exits.
+    public static String depthProbe(boolean gl41) {
+        return IrisShaderPatch.adaptDepthWrites("""
+                #define Z_SCENE gdepthtex
+                #define Z_REFLECTION Z_SCENE
+                vec4 sampleTap(sampler2D data, vec2 uv) { return textureOffset(data, uv, ivec2(0, 0)); }
+                vec4 sampleAlias(sampler2D image, vec2 uv) { return sampleTap(image, uv); }
+                void setZ(float z) { gl_FragDepth = z; }
+                void voxy_emitFragment(VoxyFragmentParameters p) {
+                    vec2 uv = vec2(0.5);
+                    float d = sampleAlias(Z_REFLECTION, uv).r;
+                    float c = sampleAlias(colortex0, uv).r;
+                    vec4 taps = textureGather(vxDepthTexOpaque, uv);
+                    float z = texelFetchOffset(vxDepthTexTrans, ivec2(0), 0, ivec2(1, 0)).r;
+                    float t = textureGrad(depthtex2, uv, vec2(0), vec2(0)).r;
+                    if (d != t || d != z || any(notEqual(taps, vec4(d))) || c != 0.25) discard;
+                    if (gl_FragCoord.x < 1.0) return;
+                    setZ(d * 0.5);
+                    if (gl_FragCoord.x < 2.0) return;
+                    gl_FragDepth += 0.125;
+                }
+                """, gl41);
+    }
+
     private static void testDepth() {
+        for (var gl41 : new boolean[]{false, true}) {
+            var source = PackDepthReads.adapt(depthProbe(gl41));
+            check(source.contains("vxForwardDepth(textureOffset(data,") && source.contains("return textureOffset(data,")
+                    && source.contains("sampleAlias(colortex0,") && source.contains("vxDepthAlias_"),
+                    "separate depth and color helper calls");
+            check(source.contains("vxForwardDepth(textureGrad(depthtex2,")
+                    && source.contains("vxForwardDepth(texelFetchOffset(vxDepthTexTrans,")
+                    && source.contains("vxForwardGather(textureGather(vxDepthTexOpaque,"), "depth sampling variants");
+            check(source.contains("vxPackOutputDepth += 0.125") && source.contains("vxPackOutputFragment(p);"),
+                    "depth exits");
+        }
+        String condition = "#ifdef SPECIAL\nfloat z = texture(depthtex1, p).r;\n#endif";
+        check(PackDepthReads.adapt(condition).equals(condition.replace("texture(depthtex1, p)",
+                "vxForwardDepth(texture(depthtex1, p))")), "unexpanded compiler directives");
+        String nested = "#ifdef Z\ntextureOffset(depthtex1, vec2(texture(depthtex2, p).r), ivec2(0)).r\n#endif";
+        check(PackDepthReads.adapt(nested).equals("#ifdef Z\nvxForwardDepth(textureOffset(depthtex1, "
+                + "vec2(vxForwardDepth(texture(depthtex2, p)).r), ivec2(0))).r\n#endif"), "nested compiler directives");
+
         String forward = "void assignZ() { gl_FragDepth = 0.2; } void voxy_emitFragment(VoxyFragmentParameters p) { assignZ(); }";
         String wrapped = IrisShaderPatch.adaptDepthWrites(forward, false);
         check(wrapped.contains("vxPackOutputDepth = 0.2;") && wrapped.contains("gl_FragDepth = 1.0 - vxPackOutputDepth;"),
@@ -150,6 +192,13 @@ public final class IrisShaderPatchRegression {
         check(packed.contains("vec3 relative = texture(vxDepthTexOpaque, uv).rgb * texture(extra, uv).r;")
                 && packed.contains("texelFetch(vxPackedTerrainDepth, ivec2(uv * vec2(size)), 0).g")
                 && packed.contains("textureLod(vxPackedTerrainDepth, vec2(uv), 0.0).r"), "balanced packed depth reads");
+        String offsets = Gl41PackedDepth.adapt(prefix
+                + "float solid = textureGrad(vxDepthTexOpaque, uv, dx, dy).r;"
+                + "float tap = textureOffset(vxDepthTexTrans, uv, ivec2(-1, 2)).r;"
+                + "float texel = texelFetchOffset(vxDepthTexOpaque, p, 0, ivec2(0)).x;");
+        check(offsets.contains("textureGrad(vxPackedTerrainDepth, uv, dx, dy).r")
+                && offsets.contains("textureOffset(vxPackedTerrainDepth, uv, ivec2(-1, 2)).g")
+                && offsets.contains("texelFetchOffset(vxPackedTerrainDepth, p, 0, ivec2(0)).r"), "packed depth offsets");
         VulkanVoxyFrame.clear();
         check(VulkanVoxyFrame.width(false, 700) == 700 && VulkanVoxyFrame.height(true, 512) == 512
                 && VulkanVoxyFrame.depthView(true) == 0, "Vulkan frame teardown");

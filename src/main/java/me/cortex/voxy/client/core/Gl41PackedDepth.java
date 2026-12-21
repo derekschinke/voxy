@@ -1,5 +1,7 @@
 package me.cortex.voxy.client.core;
 
+import me.cortex.voxy.client.iris.PackDepthReads;
+
 import java.util.regex.Pattern;
 
 import static org.lwjgl.opengl.GL41C.*;
@@ -8,7 +10,7 @@ import static org.lwjgl.opengl.GL41C.*;
 public final class Gl41PackedDepth implements AutoCloseable {
     private static final Pattern DECLARATION = Pattern.compile("\\buniform\\s+sampler2D\\s+vxDepthTexTrans\\s*;");
     private static final Pattern READ = Pattern.compile(
-            "\\b(texelFetch|texture|texture2D|textureLod|texture2DLod)\\s*\\(\\s*vxDepthTex(Opaque|Trans)\\s*,");
+            "\\b(texelFetch(?:Offset)?|texture(?:2D)?(?:Proj)?(?:Lod|Grad)?(?:Offset)?)\\s*\\(\\s*vxDepthTex(Opaque|Trans)\\s*,");
     private static final Pattern CHANNEL = Pattern.compile("\\s*\\.\\s*[rx]\\b");
     private static final Pattern COMMENTS = Pattern.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/");
     private int framebuffer, texture, program;
@@ -31,7 +33,7 @@ public final class Gl41PackedDepth implements AutoCloseable {
         var result = new StringBuilder();
         int cursor = declaration.end(), copied = 0;
         while (reads.find(cursor)) {
-            int close = endOfCall(code, reads.end());
+            int close = PackDepthReads.endOfCall(code, reads.end());
             if (close < 0 || !channel.region(close + 1, code.length()).lookingAt()) {
                 cursor = reads.end();
                 continue;
@@ -50,19 +52,6 @@ public final class Gl41PackedDepth implements AutoCloseable {
         return result.insert(declaration.end(), "\nuniform sampler2D vxPackedTerrainDepth;").toString();
     }
 
-    // A vector read such as texture(...).rgb must never consume the .r of a later call.
-    private static int endOfCall(String code, int start) {
-        int depth = 1;
-        for (int i = start; i < code.length(); i++) {
-            switch (code.charAt(i)) {
-                case '(' -> depth++;
-                case ')' -> { if (--depth == 0) return i; }
-                case ';', '{', '}' -> { return -1; }
-            }
-        }
-        return -1;
-    }
-
     void create(int w, int h) {
         program = Gl41TerrainRenderer.linkProgram(Gl41PackLighting.DEPTH_VERTEX, FRAGMENT);
         framebuffer = glGenFramebuffers();
@@ -71,6 +60,9 @@ public final class Gl41PackedDepth implements AutoCloseable {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, w, h, 0, GL_RG, GL_FLOAT, 0L);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        // Reflections at the edge must clamp like the two independent depth images.
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         int previous = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         try {
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
