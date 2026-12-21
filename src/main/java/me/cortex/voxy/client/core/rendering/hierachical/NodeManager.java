@@ -300,7 +300,11 @@ public class NodeManager {
     public void processChildChange(long pos, byte childExistence) {
         int nodeId = this.activeSectionMap.get(pos);
         if (nodeId == -1) {
-            Logger.warn("Got child change for pos " + WorldEngine.pprintPos(pos) + " but it was not in active map, ignoring!");
+            // A parent can remove this section after the router queues its update.
+            // Watching it again requests a mesh that includes its current children.
+            if ((this.watcher.get(pos) & WorldEngine.UPDATE_TYPE_CHILD_EXISTENCE_BIT) != 0) {
+                Logger.warn("Watched section has no active node for a child update at " + WorldEngine.pprintPos(pos));
+            }
             return;
         }
 

@@ -245,8 +245,11 @@ public class AsyncNodeManager {
             if (job == null)
                 break;
             workDone++;
-            this.manager.processChildChange(job.key, job.getNonEmptyChildren());
-            job.release();
+            try {
+                this.manager.processChildChange(job.key, job.getNonEmptyChildren());
+            } finally {
+                job.release();
+            }
         } while (true);
 
 

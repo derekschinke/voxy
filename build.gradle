@@ -452,20 +452,24 @@ if (!isInGHA) {
     }
 }*/
 
-// Run the binary format fixtures without starting Minecraft.
+// Exercise the importer and its renderer and storage dependencies without opening a world.
 sourceSets {
     dhTest {
-        compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
 }
 
-def checkDHColumns = tasks.register('checkDHColumns', JavaExec) {
-    dependsOn dhTestClasses
-    classpath = sourceSets.dhTest.runtimeClasspath
-    mainClass = 'me.cortex.voxy.commonImpl.importers.DHColumnReaderTest'
+def regressionTest = { String name, String entryPoint ->
+    def runTest = tasks.register(name, JavaExec) {
+        dependsOn dhTestClasses
+        classpath = sourceSets.dhTest.runtimeClasspath
+        mainClass = "me.cortex.voxy.${entryPoint}"
+    }
+    tasks.named('check') {
+        dependsOn runTest
+    }
 }
 
-tasks.named('check') {
-    dependsOn checkDHColumns
-}
+regressionTest('checkDHColumns', 'commonImpl.importers.DHColumnReaderTest')
+regressionTest('checkChildUpdates', 'client.core.rendering.hierachical.ChildUpdateTest')
