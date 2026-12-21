@@ -217,10 +217,10 @@ public class VkTerrainRenderer {
         this.translucentWaterQuadCounter = new VkBuffer(ctx, 512).zero();
         this.probeTexelBuffer = new VkBuffer(ctx, 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 
-        //Shared index buffer: u16 quad pattern + u16 cube indices at CUBE_INDEX_OFFSET
+        //Shared index buffer: u32 quad pattern + u16 cube indices at CUBE_INDEX_OFFSET
         this.indexBuffer = new VkBuffer(ctx, SharedIndexBuffer.CUBE_INDEX_OFFSET + 6 * 2 * 3 * 2L);
         {
-            var quads = SharedIndexBuffer.generateQuadIndicesShort(SharedIndexBuffer.MAX_QUADS_PER_DRAW);
+            var quads = SharedIndexBuffer.generateQuadIndicesInt(SharedIndexBuffer.MAX_QUADS_PER_DRAW);
             long ptr = uploadStream.upload(this.indexBuffer, 0, this.indexBuffer.size());
             quads.cpyTo(ptr);
             VkCmd.writeCubeIndicesU16(ptr + SharedIndexBuffer.CUBE_INDEX_OFFSET);
@@ -233,7 +233,8 @@ public class VkTerrainRenderer {
 
         //================= compute pipelines =================
         this.prep = new VkShaderPipeline(ctx, "prep.comp",
-                VkShaderSource.load("voxy:lod/gl46/prep.comp", VkShaderSource.defs().build()),
+                VkShaderSource.load("voxy:lod/gl46/prep.comp", VkShaderSource.defs()
+                        .def("CUBE_FIRST_INDEX", SharedIndexBuffer.CUBE_INDEX_OFFSET / Short.BYTES).build()),
                 0, List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2)));
 
         this.cmdGen = new VkShaderPipeline(ctx, "cmdgen.comp",
@@ -1480,7 +1481,7 @@ public class VkTerrainRenderer {
                 }
                 b.push(cmd);
             }
-            vkCmdBindIndexBuffer(cmd, this.indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT16);
+            vkCmdBindIndexBuffer(cmd, this.indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
             //-Dvoxy.directDrawTest=true: the translucent pass issues one plain draw of six
             //indices, so the indirect mechanism cannot be the reason nothing appears.
             if (DEBUG_DIRECT_DRAW) {

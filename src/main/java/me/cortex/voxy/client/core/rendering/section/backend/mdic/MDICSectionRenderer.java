@@ -72,6 +72,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
             .compile();
 
     private final Shader prepShader = Shader.make()
+            .define("CUBE_FIRST_INDEX", SharedIndexBuffer.CUBE_INDEX_OFFSET)
             .add(ShaderType.COMPUTE, "voxy:lod/gl46/prep.comp")
             .compile();
 
@@ -209,7 +210,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
         if (VoxyClient.getOcclusionDebugState()==3) {
             glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         }
-        glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_SHORT, indirectOffset, drawCountOffset, maxDrawCount, 0);
+        glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, indirectOffset, drawCountOffset, maxDrawCount, 0);
         if (VoxyClient.getOcclusionDebugState()==3) {
             glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
         }
@@ -255,14 +256,14 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
             //Quads are sorted only within one direction, so a nearer face can be drawn before a farther face of
             // another direction. Without depth writes the farther face still blends in instead of failing the depth test.
             glDepthMask(false);
-            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_SHORT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
             //The same draw with colour masked leaves the nearest translucent depth, which the later passes read
             glDepthMask(true);
             glColorMask(false, false, false, false);
-            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_SHORT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
             glColorMask(true, true, true, true);
         } else {
-            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_SHORT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
+            glMultiDrawElementsIndirectCountARB(GL_TRIANGLES, GL_UNSIGNED_INT, TRANSLUCENT_OFFSET*5*4, 4*4, maxDrawCount, 0);
         }
 
         glEnable(GL_CULL_FACE);

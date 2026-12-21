@@ -10,8 +10,9 @@ public class SharedIndexBuffer {
     //The quad index pattern covers this many quads, so one indexed draw holds no more. VkTerrainRenderer uploads the same
     // pattern, and RenderDataFactory caps each quad bucket at this count. It stays a compile-time constant: the compiler
     // copies the value into the classes that read it, so reading it never loads this GL class
-    public static final int MAX_QUADS_PER_DRAW = 16380;
-    public static final int CUBE_INDEX_OFFSET = (1<<16)*6*2;
+    public static final int MAX_QUADS_PER_DRAW = 0xFFFF;
+    // Each quad has four vertices. A 16-bit index cannot address all quads in a 16-bit bucket.
+    public static final int CUBE_INDEX_OFFSET = MAX_QUADS_PER_DRAW * 6 * Integer.BYTES;
     //Lazy: creating these does GL work, and this class must never touch the GPU
     // before a context exists (nor load at all when MC is on Vulkan).
     private static SharedIndexBuffer INSTANCE, INSTANCE_BYTE, INSTANCE_BB_BYTE;
@@ -31,13 +32,13 @@ public class SharedIndexBuffer {
     private final GlBuffer indexBuffer;
 
     public SharedIndexBuffer() {
-        this.indexBuffer = new GlBuffer((1<<16)*6*2 + 6*2*3);
-        var quadIndexBuff = generateQuadIndicesShort(MAX_QUADS_PER_DRAW);
+        this.indexBuffer = new GlBuffer(CUBE_INDEX_OFFSET + 6*2*3);
+        var quadIndexBuff = generateQuadIndicesInt(MAX_QUADS_PER_DRAW);
         var cubeBuff = generateCubeIndexBuffer();
 
         long ptr = AbstractUploadStream.INSTANCE().upload(this.indexBuffer, 0, this.indexBuffer.size());
         quadIndexBuff.cpyTo(ptr);
-        cubeBuff.cpyTo((1<<16)*2*6 + ptr);
+        cubeBuff.cpyTo(CUBE_INDEX_OFFSET + ptr);
 
         quadIndexBuff.free();
         cubeBuff.free();
@@ -183,8 +184,8 @@ public class SharedIndexBuffer {
     }
 
     public static MemoryBuffer generateQuadIndicesByte(int quadCount) {
-        if ((quadCount*4) >= 1<<8) {
-            throw new IllegalArgumentException("Quad count to large");
+        if (quadCount < 0 || quadCount >= 1 << 6) {
+            throw new IllegalArgumentException("Invalid quad count");
         }
         MemoryBuffer buffer = new MemoryBuffer(quadCount * 6L);
         long ptr = buffer.address;
@@ -202,8 +203,8 @@ public class SharedIndexBuffer {
         return buffer;
     }
     public static MemoryBuffer generateQuadIndicesShort(int quadCount) {
-        if ((quadCount*4) >= 1<<16) {
-            throw new IllegalArgumentException("Quad count to large");
+        if (quadCount < 0 || quadCount >= 1 << 14) {
+            throw new IllegalArgumentException("Invalid quad count");
         }
         MemoryBuffer buffer = new MemoryBuffer(quadCount * 6L * 2);
         long ptr = buffer.address;
@@ -222,16 +223,20 @@ public class SharedIndexBuffer {
     }
 
     public static MemoryBuffer generateQuadIndicesInt(int quadCount) {
-        MemoryBuffer buffer = new MemoryBuffer(quadCount * 6L * 2);
+        if (quadCount < 0 || quadCount > MAX_QUADS_PER_DRAW) {
+            throw new IllegalArgumentException("Invalid terrain quad count " + quadCount);
+        }
+        MemoryBuffer buffer = new MemoryBuffer(quadCount * 6L * Integer.BYTES);
         long ptr = buffer.address;
-        for(int i = 0; i < quadCount*4; i += 4) {
-            MemoryUtil.memPutInt(ptr + (0*4), i);
-            MemoryUtil.memPutInt(ptr + (1*4), (i + 1));
-            MemoryUtil.memPutInt(ptr + (2*4), (i + 2));
-            MemoryUtil.memPutInt(ptr + (3*4), (i + 1));
-            MemoryUtil.memPutInt(ptr + (4*4), (i + 3));
-            MemoryUtil.memPutInt(ptr + (5*4), (i + 2));
-            ptr += 6 * 4;
+        // Match both the winding and the provoking vertex of the 16-bit pattern.
+        for (int i = 0; i < quadCount * 4; i += 4) {
+            MemoryUtil.memPutInt(ptr, i + 1);
+            MemoryUtil.memPutInt(ptr + 4, i + 2);
+            MemoryUtil.memPutInt(ptr + 8, i);
+            MemoryUtil.memPutInt(ptr + 12, i + 1);
+            MemoryUtil.memPutInt(ptr + 16, i + 3);
+            MemoryUtil.memPutInt(ptr + 20, i + 2);
+            ptr += 6 * Integer.BYTES;
         }
         return buffer;
     }

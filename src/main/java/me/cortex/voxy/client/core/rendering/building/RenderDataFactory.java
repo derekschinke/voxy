@@ -255,6 +255,12 @@ public class RenderDataFactory {
 
 
             int bufferIdx = type+(type==2?face:0);//Translucent, double side, directional
+            // The final per-draw limit is applied after meshing. Never let an oversized
+            // group write through the next group's native scratch space before that check.
+            if (quadCounters[bufferIdx] >= SharedIndexBuffer.MAX_QUADS_PER_DRAW) {
+                quadCounters[bufferIdx]++;
+                return;
+            }
             if (bufferIdx == 0 && waterBlend != null) {
                 waterBlend.recordQuad(quadCounters[0], auxData >>> 3, quad & ~NEEDS_INWARD_COPY);
             }
