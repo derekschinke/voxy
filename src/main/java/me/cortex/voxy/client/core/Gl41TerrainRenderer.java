@@ -771,7 +771,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             void main() {
                 int i = int(face.x & 0x7ffffu);
                 int side = (i >> 15) & 7;
-                bool water = (i & (1 << 18)) != 0;
+                bool liquid = (i & (1 << 18)) != 0;
                 int axis = side / 2;
                 vec3 p = vec3(i & 31, (i >> 10) & 31, (i >> 5) & 31);
                 if (vxCovered(p)) {
@@ -784,6 +784,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 uvec4 info = (face.z & 0x80000000u) != 0u
                         ? uvec4(face.z & 0x3fffffffu, 0u, (face.z >> 30u) & 1u, 0u)
                         : texelFetch(vxModelTable, int(face.z));
+                bool water = liquid && (info.z & 1u) != 0u;
                 vxModelId = info.x;
                 vxMaterial = int(info.y);
                 vxSurfaceFlags = info.z;
@@ -809,15 +810,20 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     p[(axis + 1) % 3] += u;
                     p[(axis + 2) % 3] += v;
                 }
+                int lighting = int(cornerLight >> (corner * 8)) & 255;
+                bool surfaceEdge = liquid && p.y > float((i >> 10) & 31) && (lighting >> 4) < 8;
                 localPosition = origin.w * p;
                 position = origin.xyz + localPosition;
                 // A coarse cell can end above the last block of the ocean.
                 // Match the one-block water plane on both sides of a mesh
                 // change. Keep lakes outside that cell at their own height.
-                if (water && vxAlignSea) {
+                if (surfaceEdge) {
                     float seaBlockCenter = vxSeaLevel - .5;
-                    if (position.y - origin.w < seaBlockCenter && seaBlockCenter < position.y)
-                        position.y = vxSeaLevel;
+                    bool sea = water && vxAlignSea && position.y - origin.w < seaBlockCenter && seaBlockCenter < position.y;
+                    // Preserve the existing ocean alignment. Match the shared mesher's
+                    // coarse surface drop and use the saved fluid level at block scale.
+                    if (sea) position.y = vxSeaLevel;
+                    else position.y -= origin.w == 1. ? 1. - float(lighting >> 4) / 8. : 1.125;
                 }
                 gl_Position = viewProjection * vec4(position, 1);
                 gl_Position.xy += vxShift() * gl_Position.w;
@@ -838,9 +844,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 }
                 int c = int(face.y);
                 vxTint = vec3((c >> 16) & 255, (c >> 8) & 255, c & 255) / 255.;
-                int lighting = int(cornerLight >> (corner * 8)) & 255;
                 bool leaf = (face.x & 0x80000000u) != 0u;
-                vxShade = float(lighting >> 4) / 15.;
+                vxShade = liquid ? 1. : float(lighting >> 4) / 15.;
                 float sky = float(lighting & 15);
                 if (leaf) {
                     int highBit = (c >> (24 + corner)) & 1;

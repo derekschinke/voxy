@@ -62,7 +62,7 @@ final class Gl41TerrainMesh {
     private static final Direction[] DIRECTIONS = {
             Direction.WEST, Direction.EAST, Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH
     };
-    private record Surface(int tint, int slot, int uv, int flags, int emission, boolean translucent) {
+    private record Surface(int tint, int slot, int uv, int flags, int emission, boolean translucent, int plane) {
         boolean leaves() {
             return (flags & Integer.MIN_VALUE) != 0;
         }
@@ -74,8 +74,10 @@ final class Gl41TerrainMesh {
     private final long[] blocks = new long[SIZE];
     private final int[] types = new int[SIZE];
     private final int[] typeById = new int[1 << 20];
+    private final byte[] liquidHeight = new byte[1 << 20];
     private final IntArrayList opaque = new IntArrayList();
     private final IntArrayList translucent = new IntArrayList();
+    private final Gl41Translucency order = new Gl41Translucency();
     private final Int2ObjectOpenHashMap<Model> models = new Int2ObjectOpenHashMap<>();
     private final Map<ModelKey, Integer> descriptors = new HashMap<>();
     private final Gl41ModelTable table;
@@ -104,6 +106,7 @@ final class Gl41TerrainMesh {
         }
         opaque.clear();
         translucent.clear();
+        order.clear();
         fullResolution = WorldEngine.getLevel(key) == 0;
         boolean canopy = false;
         for (int i = 0; i < VOLUME; i++) {
@@ -144,8 +147,7 @@ final class Gl41TerrainMesh {
             }
         }
         int count = opaque.size() / WORDS;
-        opaque.addAll(translucent);
-        return new Data(opaque.toIntArray(), count, children, canopy);
+        return new Data(order.combine(opaque, translucent), count, children, canopy);
     }
 
     private int copyEdges(long key) {
@@ -181,7 +183,10 @@ final class Gl41TerrainMesh {
             var state = state(i);
             type = Math.round(15 * state.getShadeBrightness(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) << SHADE_SHIFT;
             if (!state.isLightPermeable()) type |= BLOCKS_LIGHT;
-            if (!state.getFluidState().isEmpty()) type |= FLUID;
+            if (!state.getFluidState().isEmpty()) {
+                type |= FLUID;
+                liquidHeight[id] = (byte) Math.clamp(Math.round(state.getFluidState().getOwnHeight() * 8), 1, 8);
+            }
             if (!state.isSolidRender()) type |= PARTIAL;
             if (state.getRenderShape() == RenderShape.INVISIBLE) type |= INVISIBLE;
             if (crossedPlant(state)) type |= CROSS;
@@ -242,7 +247,10 @@ final class Gl41TerrainMesh {
                 | (Mapper.getLightId(blocks[neighbor]) & 15);
         boolean smooth = (fullResolution || surface.leaves()) && direction < 6 && into == opaque && !liquid;
         long corners;
-        if (smooth) {
+        if (liquid) {
+            // Preserve full sides inside a column. Only the exposed upper edge drops.
+            corners = fluidCorners(index, direction, light & 15);
+        } else if (smooth) {
             corners = cornerLight(neighbor, direction, surface.leaves());
         } else if (surface.leaves()) {
             corners = (0x40 | (light & 15) * 4) * 0x01010101L | (15L << 32);
@@ -252,11 +260,43 @@ final class Gl41TerrainMesh {
         // The face stores block light in the high nibble. Leaves use the
         // remaining four bits for one extra shade bit per corner.
         if (surface.leaves()) light = (light & 0xf0) | (int) (corners >>> 32);
-        into.add(index | (direction << 15) | (liquid && surface.translucent ? 1 << 18 : 0) | surface.flags);
+        if (surface.translucent) order.add(index, direction, surface.plane);
+        into.add(index | (direction << 15) | (liquid ? 1 << 18 : 0) | surface.flags);
         into.add((surface.tint & 0xffffff) | (light << 24));
         into.add(surface.slot);
         into.add(surface.uv);
         into.add((int) corners);
+    }
+
+    private int fluidCorners(int index, int face, int sky) {
+        int height = fluidHeight(index);
+        if (!fullResolution || height == 8 || face == 2) return ((height << 4) | sky) * 0x01010101;
+        int result = 0;
+        for (int corner = 0; corner < 4; corner++) {
+            boolean x = face < 2 ? face == 1 : (corner & (face == 3 ? 2 : 1)) != 0;
+            boolean z = face >= 4 ? face == 5 : (corner & (face == 3 ? 1 : 2)) != 0;
+            int a = offset(index, 0, x), b = offset(index, 2, z), diagonal = offset(a, 2, z);
+            int level = averageHeight(height, nearbyFluid(index, a), nearbyFluid(index, b),
+                    diagonal == a ? 0 : nearbyFluid(index, diagonal));
+            result |= ((level << 4) | sky) << (corner * 8);
+        }
+        return result;
+    }
+
+    private int nearbyFluid(int index, int adjacent) {
+        return (types[adjacent] & FLUID) != 0 && sameFluid(index, adjacent) ? fluidHeight(adjacent) : 0;
+    }
+
+    private int fluidHeight(int index) {
+        int above = offset(index, 1, true);
+        if (above != index && (types[above] & FLUID) != 0 && sameFluid(index, above)) return 8;
+        return fullResolution ? liquidHeight[Mapper.getBlockId(blocks[index])] : 7;
+    }
+
+    static int averageHeight(int center, int a, int b, int diagonal) {
+        if (center == 8 || a == 8 || b == 8 || diagonal == 8) return 8;
+        int n = 1 + Math.min(a, 1) + Math.min(b, 1) + Math.min(diagonal, 1);
+        return (center + a + b + diagonal + n / 2) / n;
     }
 
     // Each corner averages the exterior cell, two edge cells and the diagonal.
@@ -375,7 +415,7 @@ final class Gl41TerrainMesh {
                 | (layer == ChunkSectionLayer.CUTOUT || leaves ? 1 << 30 : 0) | (leaves ? 1 << 31 : 0);
         int emission = Math.max(state.getLightEmission(), quad == null ? 0 : quad.materialInfo().lightEmission());
         return new Surface(tint, slot, Gl41ModelTable.uv(sprite.getU(.5f), sprite.getV(.5f)), flags,
-                Math.clamp(emission, 0, 15), blend);
+                Math.clamp(emission, 0, 15), blend, Gl41Translucency.plane(quad));
     }
 
     // Apply Minecraft's own tint providers to the saved biome. A distant chunk

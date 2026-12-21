@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import me.cortex.voxy.common.world.WorldEngine;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -24,6 +25,10 @@ public final class Gl41TerrainTest {
         checkEdges();
         checkModels();
         checkCoverage();
+        checkSorting();
+        check(Gl41TerrainMesh.averageHeight(7, 0, 0, 0) == 7, "isolated surface");
+        check(Gl41TerrainMesh.averageHeight(7, 3, 2, 4) == 4, "flowing edge");
+        check(Gl41TerrainMesh.averageHeight(7, 3, 2, 8) == 8, "waterfall corner");
         check(DimensionFog.airScale(1024, 128, 8192) == 64, "clear air");
         check(DimensionFog.airScale(96, 128, 8192) == 1, "dense fog");
         check(DimensionFog.airScale(1024, 512, 320) == 1, "short LOD distance");
@@ -39,6 +44,29 @@ public final class Gl41TerrainTest {
             Files.writeString(out.resolve("translucent.frag"), translucent);
         }
         System.out.println("GL 4.1: verified 196608 face neighbors, 6144 border cells, model packing, shader inputs and fog scaling");
+    }
+
+    private static void checkSorting() {
+        var sort = new Gl41Translucency();
+        var opaque = new IntArrayList(new int[]{1, 2, 3, 4, 5});
+        var blend = new IntArrayList();
+        for (int i = 0; i < 7; i++) {
+            for (int word = 0; word < 5; word++) blend.add(10 * i + word);
+        }
+        sort.add(2, 1, 4);
+        sort.add(2, 1, 3);
+        sort.add(2, 1, 3);
+        sort.add(5, 1, 0);
+        sort.add(1, 0, 0);
+        sort.add(6, 0, 0);
+        sort.add(1, 3, 4);
+        var result = sort.combine(opaque, blend);
+        int[] order = {5, 4, 1, 2, 0, 3, 6};
+        for (int i = 0; i < order.length; i++) {
+            for (int j = 0; j < 5; j++) check(result[(i + 1) * 5 + j] == order[i] * 10 + j, "stable plane order");
+        }
+        sort.clear();
+        check(java.util.Arrays.equals(sort.combine(opaque, new IntArrayList()), opaque.toIntArray()), "opaque-only batch");
     }
 
     private static void checkCoverage() {
