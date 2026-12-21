@@ -47,8 +47,7 @@ public final class Gl41VoxyFrame {
 
     public static void beginFrame(int w, int h, IrisShaderPatch patch) {
         resetDepth();
-        farPlane = patch != null && patch.useDynamicFarPlane()
-                ? (VoxyConfig.CONFIG.renderSections() * 32 + 2) * (float) Math.sqrt(3) * 16 : 48000;
+        farPlane = VoxyRenderSystem.getFarPlane(patch != null && patch.useDynamicFarPlane());
         if (patch == null || w <= 0 || h <= 0) {
             clear();
             return;

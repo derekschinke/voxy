@@ -201,7 +201,7 @@ public class VoxyRenderSystem {
                         this.nodeManager::addTopLevel,
                         this.nodeManager::removeTopLevel);
 
-                this.setRenderDistance(VoxyConfig.CONFIG.sectionRenderDistance);
+                this.setRenderDistance(VoxyConfig.CONFIG.renderSections());
             }
 
             this.boundOutlineRenderer = new BoundRenderer(this.pipeline);
@@ -239,12 +239,8 @@ public class VoxyRenderSystem {
         }
 
         //cameraY += 100;
-        float far = 3000 * 16;
-        if (this.pipeline instanceof IrisVoxyRenderPipeline iris && iris._getData().useDynamicFarPlane) {
-            far = (VoxyConfig.CONFIG.sectionRenderDistance * 32 + 2) * (float) Math.sqrt(3) * 16;
-        }
-        float near = getVanillaRenderDistance()<=32.0f?8f:16f;
-        near = VoxyClient.disableSodiumChunkRender()?0.1f:near;
+        float far = getFarPlane(this.pipeline instanceof IrisVoxyRenderPipeline iris && iris._getData().useDynamicFarPlane);
+        float near = getNearPlane();
         var voxyProjection = computeProjectionMat(this.properties, vanillaProjection, near, far);
 
         /*
@@ -509,6 +505,11 @@ public class VoxyRenderSystem {
                 new Matrix4f()
         ).mulLocal(makeProjectionMatrix(nearVoxy, 16*3000));
     }*/
+
+    /** Keep early Iris uniforms and the final terrain projection on the same effective draw distance. */
+    public static float getFarPlane(boolean dynamic) {
+        return dynamic ? (VoxyConfig.CONFIG.renderSections() * 32 + 2) * (float) Math.sqrt(3) * 16 : 48000;
+    }
 
     /** Near plane Voxy uses for its own projection; the Vulkan core asks for the same value. */
     public static float getNearPlane() {

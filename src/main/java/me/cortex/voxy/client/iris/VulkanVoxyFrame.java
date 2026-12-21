@@ -70,8 +70,7 @@ public final class VulkanVoxyFrame {
     }
 
     public static void beginFrame(int width, int height, IrisShaderPatch patch) {
-        farPlane = patch != null && patch.useDynamicFarPlane()
-                ? (VoxyConfig.CONFIG.sectionRenderDistance * 32 + 2) * (float) Math.sqrt(3) * 16 : 48000;
+        farPlane = VoxyRenderSystem.getFarPlane(patch != null && patch.useDynamicFarPlane());
         setDepth(null, null);
         if (width <= 0 || height <= 0) {
             closeBlankDepth();

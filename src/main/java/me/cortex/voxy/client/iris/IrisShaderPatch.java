@@ -13,6 +13,8 @@ import me.cortex.voxy.common.Logger;
 import net.irisshaders.iris.shaderpack.ShaderPack;
 import net.irisshaders.iris.shaderpack.include.AbsolutePackPath;
 import org.lwjgl.opengl.ARBDrawBuffersBlend;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL40C;
 
 import java.io.IOException;
 import java.lang.reflect.Modifier;
@@ -331,8 +333,12 @@ public class IrisShaderPatch {
                     glDisablei(GL_BLEND, s.buffer);
                 } else {
                     glEnablei(GL_BLEND, s.buffer);
-                    //_sigh_ thanks nvidia
-                    ARBDrawBuffersBlend.glBlendFuncSeparateiARB(s.buffer, s.sRGB, s.dRGB, s.sA, s.dA);
+                    // Preserve the extension path on NVIDIA. Core contexts may omit the ARB alias.
+                    if (GL.getCapabilities().GL_ARB_draw_buffers_blend) {
+                        ARBDrawBuffersBlend.glBlendFuncSeparateiARB(s.buffer, s.sRGB, s.dRGB, s.sA, s.dA);
+                    } else {
+                        GL40C.glBlendFuncSeparatei(s.buffer, s.sRGB, s.dRGB, s.sA, s.dA);
+                    }
                 }
             }
         };

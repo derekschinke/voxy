@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core;
 
+import me.cortex.voxy.client.iris.IrisShaderPatch;
 import net.minecraft.core.SectionPos;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL;
@@ -51,6 +52,7 @@ public final class Gl41OffscreenTest {
                 });
                 GL.createCapabilities();
                 me.cortex.voxy.client.core.model.ModelIdentityTest.checkTextureUnpack();
+                checkBlendRules();
                 System.out.println(glGetString(GL_VERSION) + ", " + glGetString(GL_RENDERER));
                 for (int i = 0; i < 3; i++) checkFrame();
                 GL.setCapabilities(null);
@@ -59,6 +61,24 @@ public final class Gl41OffscreenTest {
                 destroy.invokeExact(ctx);
             }
         }
+    }
+
+    private static void checkBlendRules() {
+        glDisable(GL_BLEND);
+        Gl41PackTargets.applyWaterBlend(1, null, false);
+        check(!glIsEnabledi(GL_BLEND, 0) && glIsEnabledi(GL_BLEND, 1), "default on secondary attachment");
+        check(glGetIntegeri(GL_BLEND_SRC_RGB, 1) == GL_SRC_ALPHA
+                && glGetIntegeri(GL_BLEND_DST_RGB, 1) == GL_ONE_MINUS_SRC_ALPHA
+                && glGetIntegeri(GL_BLEND_SRC_ALPHA, 1) == GL_ONE, "default alpha factors");
+        var rule = new IrisShaderPatch.BlendState(0, false, GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
+        Gl41PackTargets.applyWaterBlend(0, rule, false);
+        Gl41PackTargets.applyWaterBlend(1, IrisShaderPatch.BlendState.ALL_OFF, false);
+        check(glIsEnabledi(GL_BLEND, 0) && !glIsEnabledi(GL_BLEND, 1)
+                && glGetIntegeri(GL_BLEND_DST_RGB, 0) == GL_ZERO, "per-location override");
+        Gl41PackTargets.applyWaterBlend(0, rule, true);
+        check(!glIsEnabledi(GL_BLEND, 0) && glGetError() == GL_NO_ERROR, "opaque override");
+        glBlendFunc(GL_ONE, GL_ZERO);
+        System.out.println("PASS secondary attachment alpha, per-output overrides and opaque blend state");
     }
 
     private static int texture(int unit, int value) {

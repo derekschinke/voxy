@@ -112,16 +112,24 @@ final class Gl41PackTargets implements AutoCloseable {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
         }
         Gl41VoxyFrame.setDepth(solidDepth, waterDepth, width, height);
+        boolean forceOpaque = Boolean.getBoolean("voxy.opaqueWater");
         for (int i = 0; i < patch.getTranslucentTargets().length; i++) {
-            var rule = patch.getBlendState(i);
-            if (rule == null) continue;
-            if (rule.off() || Boolean.getBoolean("voxy.opaqueWater")) {
-                glDisablei(GL_BLEND, i);
-            } else {
-                glEnablei(GL_BLEND, i);
-                glBlendEquationSeparatei(i, GL_FUNC_ADD, GL_FUNC_ADD);
-                glBlendFuncSeparatei(i, rule.sRGB(), rule.dRGB(), rule.sA(), rule.dA());
-            }
+            applyWaterBlend(i, patch.getBlendState(i), forceOpaque);
+        }
+    }
+
+    static void applyWaterBlend(int i, IrisShaderPatch.BlendState rule, boolean forceOpaque) {
+        if (forceOpaque || (rule != null && rule.off())) {
+            glDisablei(GL_BLEND, i);
+            return;
+        }
+        glEnablei(GL_BLEND, i);
+        glBlendEquationSeparatei(i, GL_FUNC_ADD, GL_FUNC_ADD);
+        if (rule == null) {
+            // Desktop GL and Vulkan enable standard alpha on every unspecified output.
+            glBlendFuncSeparatei(i, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        } else {
+            glBlendFuncSeparatei(i, rule.sRGB(), rule.dRGB(), rule.sA(), rule.dA());
         }
     }
 
