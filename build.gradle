@@ -498,6 +498,14 @@ regressionTest('checkFlatWater', 'client.core.rendering.building.FlatWaterRegres
 regressionTest('checkIrisPatch', 'client.iris.IrisShaderPatchRegression')
 regressionTest('checkVulkanParity', 'client.core.vk.render.VulkanParityTest')
 
+regressionTest('checkGl41Terrain', 'client.core.Gl41TerrainTest')
+regressionTest('checkLegacyInterface', 'client.core.LegacyInterfaceTest')
+regressionTest('checkModelIdentity', 'client.core.model.ModelIdentityTest')
+regressionTest('checkTransferRange', 'client.core.rendering.TransferRangeTest')
+regressionTest('checkMeshCapacity', 'client.core.rendering.building.MeshCapacityTest')
+regressionTest('checkBiomeSampling', 'common.voxelization.BiomeSamplingTest')
+regressionTest('checkImportLifecycle', 'commonImpl.importers.ImportLifecycleTest')
+
 // Build this separate Fabric mod only for an opt-in test in a disposable world.
 tasks.register('importRegressionJar', Jar) {
     dependsOn dhTestClasses

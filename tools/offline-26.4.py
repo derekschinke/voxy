@@ -54,6 +54,7 @@ def compile_and_test(root, cp):
     print('Passed', len(entries), 'standalone regression programs', flush=True)
     for script in ['check-sodium-coverage.sh', 'check-iris-vulkan.sh']:
         run('bash', 'tools/' + script, cwd=root)
+    run(sys.executable, 'tools/check-lod-compute.py', cwd=root)
     return contents(classes)
 
 
