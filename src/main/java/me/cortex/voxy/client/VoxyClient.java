@@ -97,7 +97,14 @@ public class VoxyClient implements ClientModInitializer {
         }
         // The compute probe itself uses OpenGL 4.3 entry points. Select the CPU renderer first.
         var gl = org.lwjgl.opengl.GL.getCapabilities();
-        if (gl.OpenGL41 && (!gl.OpenGL43 || Boolean.getBoolean("voxy.gl41"))) {
+        if (!gl.OpenGL41) {
+            Logger.warn("Voxy requires OpenGL 4.1 or newer");
+            return;
+        }
+        // The compute path uses 4.5 direct state access and the counted indirect draw entry point.
+        // On GLSL 4.50 it also requires the ARB form of gl_BaseInstance.
+        if (!gl.OpenGL45 || (!gl.OpenGL46 && !gl.GL_ARB_shader_draw_parameters)
+                || gl.glMultiDrawElementsIndirectCountARB == 0 || Boolean.getBoolean("voxy.gl41")) {
             if (Boolean.getBoolean("voxy.exclusiveLock") && !acquireExclusiveLock()) return;
             useGl41 = true;
             VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, true);

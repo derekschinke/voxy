@@ -6,8 +6,6 @@ import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.ThreadUtils;
 import me.cortex.voxy.common.util.TrackedObject;
 import org.lwjgl.opengl.GL20C;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -144,9 +142,10 @@ public class Shader extends TrackedObject {
 
 
         private int compileToProgram() {
-            int program = GL20C.glCreateProgram();
             int[] shaders = new int[this.sources.size()];
-            {
+            int program = GL20C.glCreateProgram();
+            boolean linked = false;
+            try {
                 String defs = this.defines.entrySet().stream().map(a->"#define " + a.getKey() + " " + a.getValue() + "\n").collect(Collectors.joining());
                 int i = 0;
                 for (var entry : this.sources.entrySet()) {
@@ -161,21 +160,32 @@ public class Shader extends TrackedObject {
                         src = src.replace(replacement.getKey(), replacement.getValue());
                     }
 
+                    if (!org.lwjgl.opengl.GL.getCapabilities().OpenGL46) {
+                        src = forGl45(entry.getKey(), src);
+                    }
                     shaders[i++] = createShader(entry.getKey(), src);
                 }
+                for (int shader : shaders) GL20C.glAttachShader(program, shader);
+                GL20C.glLinkProgram(program);
+                for (int shader : shaders) GL20C.glDetachShader(program, shader);
+                printProgramLinkLog(program);
+                verifyProgramLinked(program);
+                linked = true;
+                return program;
+            } finally {
+                for (int shader : shaders) if (shader != 0) GL20C.glDeleteShader(shader);
+                if (!linked) GL20C.glDeleteProgram(program);
             }
+        }
 
-            for (int i : shaders) {
-                GL20C.glAttachShader(program, i);
+        static String forGl45(ShaderType type, String source) {
+            if (!source.startsWith("#version 460")) return source;
+            String version = "#version 450 core\n";
+            if (type == ShaderType.VERTEX && source.contains("gl_BaseInstance")) {
+                version += "#extension GL_ARB_shader_draw_parameters : require\n";
+                source = source.replaceAll("\\bgl_BaseInstance\\b", "gl_BaseInstanceARB");
             }
-            GL20C.glLinkProgram(program);
-            for (int i : shaders) {
-                GL20C.glDetachShader(program, i);
-                GL20C.glDeleteShader(i);
-            }
-            printProgramLinkLog(program);
-            verifyProgramLinked(program);
-            return program;
+            return version + source.substring(source.indexOf('\n') + 1);
         }
 
         public T compile() {
@@ -202,13 +212,7 @@ public class Shader extends TrackedObject {
 
         private static int createShader(ShaderType type, String src) {
             int shader = GL20C.glCreateShader(type.gl);
-            {//https://github.com/CaffeineMC/sodium/blob/fc42a7b19836c98a35df46e63303608de0587ab6/src/main/java/me/jellysquid/mods/sodium/client/gl/shader/ShaderWorkarounds.java
-                long ptr = MemoryUtil.memAddress(MemoryUtil.memUTF8(src, true));
-                try (var stack = MemoryStack.stackPush()) {
-                    GL20C.nglShaderSource(shader, 1, stack.pointers(ptr).address0(), 0);
-                }
-                MemoryUtil.nmemFree(ptr);
-            }
+            GL20C.glShaderSource(shader, src);
             GL20C.glCompileShader(shader);
             String log = GL20C.glGetShaderInfoLog(shader);
 

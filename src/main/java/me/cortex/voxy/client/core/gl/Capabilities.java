@@ -107,9 +107,6 @@ public class Capabilities {
 
         if (this.compute&&this.isAmd) {
             this.hasBrokenDepthSampler = testDepthSampler();
-            if (this.hasBrokenDepthSampler) {
-                throw new IllegalStateException("it bork, amd is bork");
-            }
         } else {
             this.hasBrokenDepthSampler = false;
         }
@@ -120,7 +117,7 @@ public class Capabilities {
 
     private static boolean testDepthSampler() {
         String src = """
-                #version 460 core
+                #version 450 core
                 layout(local_size_x=16,local_size_y=16) in;
                 
                 layout(binding = 0) uniform sampler2D depthSampler;
