@@ -1,6 +1,7 @@
 package me.cortex.voxy.common.world;
 
 import me.cortex.voxy.common.config.compressors.LZ4Compressor;
+import me.cortex.voxy.common.config.compressors.StorageCompressor;
 import me.cortex.voxy.common.config.compressors.ZSTDCompressor;
 import me.cortex.voxy.common.config.section.SectionSerializationStorage;
 import me.cortex.voxy.common.config.storage.StorageBackend;
@@ -32,7 +33,9 @@ public final class StorageRoundTripTest {
         testStorage(new ReadonlyCachingLayer(new MemoryStorageBackend(), new MemoryStorageBackend()), null);
         testDisk(LMDBStorageBackend::new);
         testDisk(RocksDBStorageBackend::new);
-        testReadThrough();
+        testReadThrough(new MemoryStorageBackend(), new MemoryStorageBackend());
+        testCompressionLayers(LZ4Compressor::new);
+        testCompressionLayers(() -> new ZSTDCompressor(3));
         testBadData();
         testFailedLoad();
     }
@@ -90,21 +93,29 @@ public final class StorageRoundTripTest {
         }
     }
 
-    private static void testReadThrough() {
-        var source = new MemoryStorageBackend();
-        var cache = new MemoryStorageBackend();
+    private static void testCompressionLayers(java.util.function.Supplier<StorageCompressor> factory) {
+        testReadThrough(new CompressionStorageAdaptor(factory.get(), new MemoryStorageBackend()),
+                new CompressionStorageAdaptor(factory.get(), new MemoryStorageBackend()));
+        testStorage(new CompressionStorageAdaptor(factory.get(),
+                new CompressionStorageAdaptor(factory.get(), new MemoryStorageBackend())), null);
+    }
+
+    private static void testReadThrough(StorageBackend source, StorageBackend cache) {
         var storage = new SectionSerializationStorage(new ReadonlyCachingLayer(cache, source));
         try {
             var stored = section(0);
             Arrays.fill(stored.data, Mapper.AIR);
+            stored.data[1203] = Mapper.composeMappingId((byte) 0x34, 88, 7);
+            var target = section(0);
             new SectionSerializationStorage(source).saveSection(stored);
-            check(storage.loadSection(section(0)) == 0, "Miss did not load");
+            check(storage.loadSection(target) == 0 && Arrays.equals(stored.data, target.data), "Miss corrupted data");
             storage.flush();
             var visited = new AtomicInteger();
             storage.iteratePositions(-1, key -> visited.incrementAndGet());
             check(visited.get() == 1, "Read-through returned duplicate key");
             source.deleteSectionData(stored.key);
-            check(storage.loadSection(section(0)) == 0, "Miss did not populate cache");
+            Arrays.fill(target.data, 0);
+            check(storage.loadSection(target) == 0 && Arrays.equals(stored.data, target.data), "Hit corrupted data");
         } finally {
             storage.close();
         }

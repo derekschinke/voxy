@@ -28,7 +28,11 @@ public class ZSTDCompressor implements StorageCompressor {
     private static final ThreadLocal<Ref> COMPRESSION_CTX = ThreadLocal.withInitial(ZSTDCompressor::createCleanableCompressionContext);
     private static final ThreadLocal<Ref> DECOMPRESSION_CTX = ThreadLocal.withInitial(ZSTDCompressor::createCleanableDecompressionContext);
 
-    private static final ResizingThreadLocalMemoryBuffer SCRATCH = new ResizingThreadLocalMemoryBuffer(SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE + 1024);
+    // A read-through cache may immediately compress another layer's decoded result.
+    // Keep producer and consumer buffers disjoint, even when they share this codec.
+    private final ResizingThreadLocalMemoryBuffer encoded = new ResizingThreadLocalMemoryBuffer(1024);
+    private final ResizingThreadLocalMemoryBuffer decoded = new ResizingThreadLocalMemoryBuffer(
+            SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE + 1024);
 
     private final int level;
 
@@ -38,7 +42,7 @@ public class ZSTDCompressor implements StorageCompressor {
 
     @Override
     public MemoryBuffer compress(MemoryBuffer saveData) {
-        var compressedData = SCRATCH.get(ZSTD_COMPRESSBOUND(saveData.size)).createUntrackedUnfreeableReference();
+        var compressedData = this.encoded.get(ZSTD_COMPRESSBOUND(saveData.size)).createUntrackedUnfreeableReference();
         long compressedSize = nZSTD_compressCCtx(COMPRESSION_CTX.get().ptr, compressedData.address, compressedData.size, saveData.address, saveData.size, this.level);
         if (ZSTD_isError(compressedSize)) throw new IllegalStateException(ZSTD_getErrorName(compressedSize));
         return compressedData.subSize(compressedSize);
@@ -46,7 +50,7 @@ public class ZSTDCompressor implements StorageCompressor {
 
     @Override
     public MemoryBuffer decompress(MemoryBuffer saveData) {
-        var decompressed = SCRATCH.get().createUntrackedUnfreeableReference();
+        var decompressed = this.decoded.get().createUntrackedUnfreeableReference();
         long size = nZSTD_decompressDCtx(DECOMPRESSION_CTX.get().ptr, decompressed.address, decompressed.size, saveData.address, saveData.size);
         if (ZSTD_isError(size)) throw new IllegalArgumentException(ZSTD_getErrorName(size));
         return decompressed.subSize(size);

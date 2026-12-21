@@ -8,7 +8,11 @@ import net.jpountz.lz4.LZ4Factory;
 import org.lwjgl.system.MemoryUtil;
 
 public class LZ4Compressor implements StorageCompressor {
-    private static final ResizingThreadLocalMemoryBuffer SCRATCH = new ResizingThreadLocalMemoryBuffer(SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE + 1024);
+    // A read-through cache may immediately compress another layer's decoded result.
+    // Keep producer and consumer buffers disjoint, even when they share this codec.
+    private final ResizingThreadLocalMemoryBuffer encoded = new ResizingThreadLocalMemoryBuffer(1024);
+    private final ResizingThreadLocalMemoryBuffer decoded = new ResizingThreadLocalMemoryBuffer(
+            SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE + 1024);
 
     private final net.jpountz.lz4.LZ4Compressor compressor;
     private final net.jpountz.lz4.LZ4SafeDecompressor decompressor;
@@ -19,7 +23,7 @@ public class LZ4Compressor implements StorageCompressor {
 
     @Override
     public MemoryBuffer compress(MemoryBuffer saveData) {
-        var res = SCRATCH.get(this.compressor.maxCompressedLength((int) saveData.size)+4).createUntrackedUnfreeableReference();
+        var res = this.encoded.get(this.compressor.maxCompressedLength((int) saveData.size)+4).createUntrackedUnfreeableReference();
         MemoryUtil.memPutInt(res.address, (int) saveData.size);
         int size = this.compressor.compress(saveData.asByteBuffer(), 0, (int) saveData.size, res.asByteBuffer(), 4, (int) res.size-4);
         return res.subSize(size+4);
@@ -32,7 +36,7 @@ public class LZ4Compressor implements StorageCompressor {
         if (size <= 0 || size > SectionSerializationStorage.BIGGEST_SERIALIZED_SECTION_SIZE) {
             throw new IllegalArgumentException("Invalid decoded LZ4 section size " + size);
         }
-        var res = SCRATCH.get(size).createUntrackedUnfreeableReference();
+        var res = this.decoded.get(size).createUntrackedUnfreeableReference();
         int decoded = this.decompressor.decompress(saveData.asByteBuffer(), 4, (int) saveData.size - 4,
                 res.asByteBuffer(), 0, size);
         if (decoded != size) throw new IllegalArgumentException("Truncated LZ4 section");
