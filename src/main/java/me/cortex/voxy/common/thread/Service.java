@@ -60,6 +60,11 @@ public class Service {
         return this.tasks.availablePermits();
     }
 
+    /** Includes workers that took their permit but have not finished publishing a result. */
+    public synchronized boolean hasPendingJobs() {
+        return this.reserved != 0 || this.numJobs() != 0;
+    }
+
     public void blockTillEmpty() {
         while (this.isLive() && this.numJobs() != 0) {
             Thread.yield();

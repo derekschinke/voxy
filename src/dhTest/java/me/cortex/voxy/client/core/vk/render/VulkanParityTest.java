@@ -98,7 +98,8 @@ public final class VulkanParityTest {
                 && !group.matches(color, depth, "none", false), "shutdown retained pipelines");
     }
 
-    public static void main(String[] args) throws ReflectiveOperationException {
+    public static void main(String[] args) throws Exception {
+        me.cortex.voxy.client.core.rendering.hierachical.CaptureWorkTest.verify();
         blends();
         partialPipelines();
         // There must be no borrowed views to clean up after a skipped Iris frame,

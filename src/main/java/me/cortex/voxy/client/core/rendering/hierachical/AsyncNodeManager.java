@@ -329,23 +329,30 @@ public class AsyncNodeManager {
             job.free();
         } while (true);
 
-        if (this.workCounter.addAndGet(-workDone) < 0) {
+        if (workDone != 0) {
+            finishBatch(this.workCounter, workDone, this::publishResults);
+        }
+    }
+
+    // A capture must see either outstanding work or the published result, including
+    // while the worker temporarily removes the previous result to merge updates.
+    static void finishBatch(AtomicInteger workCounter, int workDone, Runnable publish) {
+        publish.run();
+        if (workCounter.addAndGet(-workDone) < 0) {
             try {
                 Thread.sleep(1000);
             } catch (InterruptedException e) {
                 throw new RuntimeException(e);
             }
             //Due to synchronization "issues", wait a millis (give up this time slice)
-            if (this.workCounter.get() < 0) {
+            if (workCounter.get() < 0) {
                 Logger.error("Work counter less than zero, hope it fixes itself...");
                 //return;
             }
         }
+    }
 
-        if (workDone == 0) {//Nothing happened, which is odd, but just return
-            //Should probably log that nothing happened, at least once
-            return;
-        }
+    private void publishResults() {
         //=====================
         //process output events and atomically sync to results
 
@@ -766,7 +773,7 @@ public class AsyncNodeManager {
     }
 
     public boolean hasWork() {
-        return this.workCounter.get()!=0 || RESULT_HANDLE.get(this) != null;
+        return this.workCounter.get()!=0 || this.results != null;
     }
 
     public void worldEvent(WorldSection section, int flags, int neighborMask) {

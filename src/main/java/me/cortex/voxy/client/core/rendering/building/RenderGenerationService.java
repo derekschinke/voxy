@@ -362,6 +362,11 @@ public class RenderGenerationService {
 
     }
 
+    /** Capture waits for queued meshes and the workers delivering them to the node manager. */
+    public boolean hasPendingWork() {
+        return this.getTaskCount() != 0 || this.service.hasPendingJobs();
+    }
+
     public int getTaskCount() {
         return this.taskQueueCount.get();
     }

@@ -481,13 +481,13 @@ public class VkRenderCore {
         for (int batch = 0; batch < 512; batch++) {
             // Let the CPU finish the current mesh batch before issuing another GPU
             // request list. A model upload may unblock those workers, so keep ticking.
-            for (int i = 0; i < 8 && renderGen.getTaskCount() > 0 && modelService.areQueuesEmpty(); i++) {
+            for (int i = 0; i < 8 && renderGen.hasPendingWork() && modelService.areQueuesEmpty(); i++) {
                 java.util.concurrent.locks.LockSupport.parkNanos(500_000L);
             }
             modelService.tick();
             traverse(viewport);
             finishCaptureBatch();
-            if (moreColumns || nodeManager.hasWork() || renderGen.getTaskCount() != 0 || !modelService.areQueuesEmpty()) {
+            if (moreColumns || renderGen.hasPendingWork() || nodeManager.hasWork() || !modelService.areQueuesEmpty()) {
                 quiet = 0;
             } else if (++quiet == 2) {
                 break;
@@ -496,7 +496,7 @@ public class VkRenderCore {
         }
         if (quiet < 2) {
             warnIncompleteCapture("terrain work is still pending (columns=" + moreColumns
-                    + ", nodes=" + nodeManager.hasWork() + ", mesh tasks=" + renderGen.getTaskCount()
+                    + ", nodes=" + nodeManager.hasWork() + ", meshes pending=" + renderGen.hasPendingWork()
                     + ", models=" + modelService.getProcessingCount() + ")");
         }
 
