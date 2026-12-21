@@ -5,12 +5,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from zipfile import ZipFile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("runtime", type=Path, help="parity-implementation/runtime containing libraries.txt")
 parser.add_argument("jar", type=Path)
 parser.add_argument("dependencies", type=Path, help="folder containing the 26.4 Fabric API and Sodium JARs")
 parser.add_argument("output", type=Path, help="new disposable folder")
+parser.add_argument("--timeout", type=int, default=240, help="seconds to allow for Fabric startup and fixture execution")
 args = parser.parse_args()
 runtime, candidate, dependencies, output = (p.resolve() for p in (args.runtime, args.jar, args.dependencies, args.output))
 output.mkdir()
@@ -50,19 +52,23 @@ public class Launch {
 """)
 (output/"driver/fabric.mod.json").write_text('{"schemaVersion":1,"id":"voxy_session_test","version":"1.0","environment":"client"}')
 cp = os.pathsep.join(map(str, libs))
-compile_java = ["javac", "--release", "25", "-proc:none", "-encoding", "UTF-8"]
-subprocess.run(compile_java+["-cp", cp, "-d", output/"launcher", output/"Launch.java"], check=True, env=env)
+# Compile both entry points once. Keep Launch off the game's mod classpath.
+compile_java = ["javac", "-J-XX:ActiveProcessorCount=2", "--release", "25", "-proc:none", "-encoding", "UTF-8"]
 subprocess.run(compile_java+["-cp", cp+os.pathsep+str(candidate), "-d", output/"driver",
-                             Path(__file__).with_name("MultiplayerCompatibility.java")], check=True, env=env)
-subprocess.run(["jar", "--create", "--file", game/"mods/session-test.jar", "-C", output/"driver", "."], check=True, env=env)
-cmd = ["java", "-Xmx1536m", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true",
+                             output/"Launch.java", Path(__file__).with_name("MultiplayerCompatibility.java")], check=True, env=env)
+(output/"driver/Launch.class").rename(output/"launcher/Launch.class")
+with ZipFile(game/"mods/session-test.jar", "x") as driver:
+    for path in sorted((output/"driver").rglob("*")):
+        if path.is_file():
+            driver.write(path, path.relative_to(output/"driver"))
+cmd = ["java", "-XX:ActiveProcessorCount=2", "-Xmx1536m", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true",
        "-Duser.home="+env["HOME"], "-Djava.io.tmpdir="+env["TMPDIR"], "-Dfabric.development=false",
        "-Dfabric.defaultModDistributionNamespace=official", "-Dfabric.defaultMixinRemapType=static",
        "-cp", str(output/"launcher")+os.pathsep+cp, "Launch", "--gameDir", str(game)]
 log = output/"sessions.log"
 with log.open("w") as out:
     child = subprocess.run(cmd, cwd=game, env=env, stdin=subprocess.DEVNULL, stdout=out,
-                           stderr=subprocess.STDOUT, timeout=240)
+                           stderr=subprocess.STDOUT, timeout=args.timeout)
 lines = log.read_text().splitlines()
 if child.returncode or not any("PASS including world resets" in line for line in lines):
     raise SystemExit("Session test failed. See "+str(log)+"\n"+"\n".join(lines[-30:]))

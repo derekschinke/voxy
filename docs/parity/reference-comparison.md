@@ -1,5 +1,7 @@
 # Desktop OpenGL comparison with Voxy 26.3
 
+The [current comparison](current-results.md#direct-comparison-with-263) includes the packaged ambient occlusion option and a fresh control with the same JAR. The experiments below establish the earlier baseline.
+
 **The large floating leaves came from repeated geometry eviction in the 128 MiB upstream run.** At that capacity the original cleanup predicate is true even with an empty buffer. Two independent controls removed the artifact. Both show the detailed ridge that Voxy 26.4 draws. The remaining difference is mostly how cutout faces pass the alpha test. The default 26.4 behavior retains filtered coverage. For a direct desktop comparison, use `-Dvoxy.upstreamCutout=true`.
 
 These results cover one stationary viewpoint on Mesa llvmpipe with Sodium and no Iris. They address **co37, re15, re20, re21, re23** for geometry, **mo14, re42** for alpha and **da11** for coarse light. They do not establish exact image equality, native GPU behavior, shader pack compatibility, motion quality or stability under prolonged allocation pressure.

@@ -1,5 +1,7 @@
 # Configuration, commands and optional mods
 
+For the current menu reset options, file recovery and Java interface checks, see the [current results](current-results.md). The tests below describe earlier builds.
+
 These tests cover the 26.4 port with Java 25. The live profiles use disposable worlds with Mesa llvmpipe on the GL 4.1 CPU terrain path and the GL 4.5 compute path. The results below distinguish development snapshots from the packaged build. Repeat the checks on any distribution candidate.
 
 ## Changes and checks

@@ -76,8 +76,8 @@ group('bu14 da39 in32-33', game, 'chunky-checks.md',
       'Repeat recovery on other platforms and compatible Chunky versions. Normal shutdown and injected callback errors were tested.')
 group('bu15', unit, report, 'Smoke checks only. Compare throughput under controlled, matched loads.')
 group('co01 co04-09 co11-15 in06 in30 in34', game, settings, 'Compare UI, scheduling and visible effects on native targets.')
-group('co02-03', policy, settings, 'Factory reset and invalid file preservation are deliberate. Test deployment-specific file permissions.')
-group('co10', device, 'ordered-results.md', 'Check memory and distance limits under real device pressure.')
+group('co02-03', policy, report, 'Default recovery protects the original. The 26.3 reset behavior is opt-in. Check platform permissions.')
+group('co10', device, report, 'All 1,015 distance settings checked on CPU. Measure actual native residency and movement at high distances.')
 group('co17', paired, settings, 'Only en_us is packaged. Verify fallback layout at additional UI scales.')
 group('co16 in21 da18-19 x06', unit, storage, 'Check the deployment storage configuration on a copy of its cache.')
 group('co18-30', game, report, 'Exercise permissions and path handling in the target client environment.')
@@ -87,7 +87,7 @@ group('co35 in04', unit, settings, 'Repeat lock contention on the target filesys
 group('in01-03 in05 in07-10', unit, report, 'Repeat startup, failure recovery, travel and disconnect on target devices.')
 group('in12-14 in16-20', unit, network, 'Verify against an authenticated service, live proxy or Realm as applicable.')
 group('in11 da40 da29 da33', absent, 'storage.md', 'Outside the functioning reference surface. Do not count as a parity pass.')
-group('in15', policy, network, '26.4 lacks the old automatic seed signal. A same-address reset needs an independent identity.')
+group('in15', policy, network, 'World ID from a configured server report or a manual identity is required when the address is unchanged.')
 group('x13 in36-37', game, settings, 'Test remote recordings and existing external replay archives.')
 group('in22-23 in25-29', device, 'terrain-checks.md', 'Compare observed mesh arrival, visibility, fade and unload in game.')
 group('in24', game, settings, 'Repeat Bobby cache ingestion on a live server.')
@@ -97,13 +97,13 @@ group('in38-39 in44', outside, settings, 'Needs compatible target builds and app
 group('in40-42', game, settings, 'Compare first exported frames against the native capture after teleport and reload.')
 group('in43 re36', device, 'vulkan-checks.md', 'Check real submission, timing and image completeness during recording.')
 group('in45-46 da46', unit, settings, 'Test callers that consume the changed platform types.')
-group('in47', policy, settings, 'Changed renderer types and initialization remain binary compatibility boundaries.')
+group('in47', unit, report, 'Upstream and previous port member checks passed. Verify external consumers and runtime backend selection.')
 group('da01-03 da07-09 da14-17 da20-22 da25-28 da30-32 da34-38 da41-42 da45 x04-05 x10',
       unit, storage, 'Check deployment-specific stores, data versions and shutdown sequences on copied data.')
 group('da23-24', paired, storage, 'Cross-version section and mapping comparison only. Check other platforms and existing deployments.')
 group('da04-06 da10 da12 mo17', paired, model, 'Matched CPU fixture scope only. Check additional modded inputs.')
 group('da13', paired, model, 'Default block and biome choices match. Optional voxy.waterFirstMip changes 143,595 of 196,608 cases. Test modded fluids separately.')
-group('da11', policy, model, 'Upstream lighting is selectable. Existing caches retain their previous policy.')
+group('da11', policy, report, '26.3 lighting matched with voxy.upstreamRendering. Existing caches retain previously written data.')
 group('mo13-14 mo32', unit, model, 'Compare cutouts and animation on native hardware with real resource packs.')
 group('da48-65 x11', unit, storage, 'Repeat with external saves, tool versions, corrupt data and modded registries as applicable.')
 group('re01-35 re37-46 x01 x03 x08-09 x12 x14 x18-20 x24', device, 'terrain-checks.md',
@@ -154,8 +154,9 @@ def index(jar, revision, sha):
                 evidence = 'vulkan-terrain-checks.md'
         if name.startswith('ir') and iris != 'active':
             followup = 'Verify the inactive integration stays isolated. Pack behavior is assessed in active rows.'
-        if name == 'co10' and renderer == 'apple-gl41':
-            result = policy
+        if name == 'co10':
+            evidence = report
+            followup = catalog[name][2]
         if name in ('mo37', 'ir31') and iris == 'active':
             evidence = 'shader-checks.md'
             followup = 'Compare distant water, depth and reflections against the matched native pack route.'

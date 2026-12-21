@@ -1,86 +1,107 @@
-# Voxy 26.4 verification, December 21, 2026
+# Voxy 26.4 and 26.3 compatibility review, December 21, 2026
 
-**Test build only.** Three clean builds produced identical bytes. The local checks cover the data conversions, real offscreen clients, SwiftShader commands, and the regression cases below. Native graphics and a compatible upstream Iris comparison are still missing. Software rendering does not establish release performance.
+**Test build. Native visual and performance equivalence remain open.** A client compiled against the upstream 26.3 classes now links to the tested 26.4 OpenGL and Iris entry points. The GL 4.1 path supports the full distance slider. The 26.3 rendering choices and the menu reset behavior can be selected independently. Existing world caches are left alone.
 
 | Item | Identity |
 | --- | --- |
-| 26.3 reference | Voxy `1db539c05e86e9d655f4ba4af1a349ef239c938f` |
-| 26.4 source | Local branch `parity/coverage-and-capture`, commit `d5f3c34ebe6ab414982dc84d18750987303c00b5` |
-| Test package | [voxy-26.4-d5f3c34e.jar](../../../closure/combined/voxy-26.4-d5f3c34e.jar) · [SHA-256](../../../closure/combined/voxy-26.4-d5f3c34e.jar.sha256) · [package metadata](current-package.json) |
-| SHA-256 | `1149647e7df28c4f06a8b99e6a67561231d91ce92c98625c740ced62ac7316c8` |
-| Test inputs | Java 25, Minecraft 26.4, Fabric Loader 0.20.1, Sodium 0.9.4 and Iris 1.12.4 where installed. All game profiles and cache writes were disposable. |
+| Reference | Voxy 26.3 at `1db539c05e86e9d655f4ba4af1a349ef239c938f` |
+| Previous package | Voxy 26.4 at `d5f3c34e` · [earlier results](review-d5f3c34e.md) |
+| Tested code | `parity/coverage-and-capture` at `2385215f86634dd32772911847b4be0041d168e7` |
+| Package | [voxy-26.4-2385215f.jar](../../../closure/combined/voxy-26.4-2385215f.jar) · [checksum](../../../closure/combined/voxy-26.4-2385215f.jar.sha256) · [metadata](current-package.json) |
+| SHA-256 | `1f259a795b1766dd194db8b8d1a7d21edd44c5d6e0ef1c61883cb57544270616` |
+| Verification | [case index](current-cases.csv) · [archived file hashes](current-evidence.json) · [declarations](current-declarations.csv) · [system properties](current-properties.csv) |
 
-## What changed after the first combined build
+## What moved closer to upstream
 
-The earlier package `a0d0e20d` passed the pack switch route but sent a noise texture and a shadow texture to two depth inputs during a later pass. An instrumented comparison of the **actual GL bindings** exposed the problem. The renderer now updates the game’s texture cache when a pack uses high-numbered 2D units. The fix applies by sampler type. It leaves pack files and lighting choices untouched.
+| Measure | Before | Current evidence | Limit |
+| --- | --- | --- | --- |
+| Upstream Java binary interface, in47 | [16 changed declarations and one class modifier](../../../closure/config/d5f3c34e-abi.tsv) | [Zero differences](../../../closure/reconciliation/2385215f-abi.tsv) across 281 public classes and 1,855 public or protected members. The [previous port comparison](../../../closure/reconciliation/2385215f-port-abi.tsv) also reported zero across 410 types and 2,915 members. | These checks compare descriptors and selected access flags. Native backend semantics and source recompilation need separate tests. |
+| GL 4.1 render distance, co10 | 20 to 512 chunks | [All 1,015 settings](../../../closure/reconciliation/init-2385215f.log) from 20 to 2,048, plus 519,680 boundary checks. Both [GL 4.1](../../../closure/reconciliation/offscreen-2385215f---gl41.log) and [desktop GL](../../../closure/reconciliation/offscreen-2385215f---desktop.log) drew a distant tile at 32,752 blocks. | The default is 512 chunks. At higher settings, memory pressure can reduce the actual distance. Full-size native scenes have not been timed. |
+| Coarse lighting, da11 | 129,510 of 196,608 single-step light values differed with fork defaults. A separate winner-light flag matched the reference. | The [combined rendering option](../../../closure/combined/model-2385215f.log) matches all 196,608 reference reductions for block, biome and light. | The default retains the brighter seabed policy. Only newly generated data uses the chosen policy. |
+| World reset at the same address, in15 | Manual identity change or a different server entry | [40 loopback logins](../../../closure/multiplayer/2385215f-long.log) exercised server-provided reset IDs, aliases, seven respawns, 17 cache writes and 94,208 reopened voxels. | Vanilla 26.4 has no equivalent of the 26.3 login seed. An unchanged server address with no stable report still requires manual rotation. |
+| Settings, co02 and co03 | Protected invalid files and factory resets only | [Regression checks](../../../closure/reconciliation/init-2385215f.log) cover 256 save and reopen combinations, six malformed originals backed up byte for byte and protection for symbolic links. [Live reset check](../../../closure/reconciliation/2385215f-settings.log) | The port keeps its safer defaults. File replacement and display scaling still need checking on other platforms. |
 
-With the [original pack and the final JAR](shader-checks.md#final-package-with-unmodified-shader-packs), the two renderers now differ by 1.66 brightness levels on the distant pool at two chunks. The earlier gap was 28.38. At eight chunks the gap is 0.15. The near pool still follows the pack’s shadow fade. With shaders off, matching the clear-air fog range brought the eight-chunk forest difference from 48.20 to 3.67. It left a difference on the two-chunk wall. See the [fog control](shader-checks.md#clear-air-fog-with-shaders-disabled-re43-and-x02) for the six samples and the optional `-Dvoxy.debugFogUnstretched=true` comparison. The default keeps the longer view on GL 4.1 and Vulkan.
+## Compatibility choices
 
-Vulkan also had an initialization gap. Iris could build its sampler heap before the first frame and receive two zero image handles. The fallback now initializes before that lookup. A failed resize keeps the previous valid view. The [constructor and failure tests](../../../closure/combined/gradle-test/new-descriptors-d5f3c34e.log) passed. Independent SwiftShader tests recovered all 128 depth pairs through the Iris sampler suppliers, including reversed view order and both masked-depth settings.
+Use these launch options only where the matching behavior is wanted. The tests used separate disposable profiles. No installed profile or user world was changed.
 
-Only the package metadata and the class families for the desktop Iris pipeline data, the Vulkan frame and the Iris pipeline mixin differ from the preceding combined JAR. The verification script compares every entry before relying on that build’s no-Iris image comparisons.
+- `-Dvoxy.upstreamRendering=true` selects the 26.3 coarse light, the desktop GL cutout and ambient occlusion rules, and the unstretched clear-air range. Individual values of `voxy.upstreamMipLight`, `voxy.upstreamCutout`, `voxy.upstreamAO` and `voxy.debugFogUnstretched` take precedence. All 243 combinations of the five unset, true or false switches passed. Leave the separate `voxy.waterFirstMip` extension off for a reference comparison. Use a fresh cache for lighting comparisons.
+- `-Dvoxy.upstreamConfig=true` uses the menu’s opening values as its reset targets. A malformed regular configuration file is moved to a unique backup before installing defaults. Symlinks and unreadable files are excluded. Normally a malformed file stays in place and the menu uses factory defaults.
+- A server administrator can supply a stable, changing world identifier in a login report. The client has to select its field with `worldIdReportKey`. Missing or malformed configured reports fail closed. The configured key, server, local alias and value are isolated from legacy cache paths. See [world identity checks](multiplayer-checks.md) for an example. Use `worldId` for hosts with no such report.
 
-## Which results carry over
+### Java consumers and shader bindings
 
-The [case index](current-cases.csv) covers 333 features across four renderer targets and three Iris states. Each row links to a guide, records the original disposition, and carries the previous ordered outcome where applicable. A local observation about one feature is repeated in multiple rows for filtering. **The 3,996 rows are a coverage inventory.** They do not represent 3,996 successful executions. The evidence guide gives the revision, test conditions and remaining limits. The original [register](register.json), [case list](cases.csv) and [46-case review](ordered-results.md) remain historical.
+The [client checks](../../../closure/reconciliation/2385215f-callers.log) ran code separately compiled against 26.3 and the previous port. They exercised GL buffers, render lists, model getters and 500 changes of the Iris texture targets. The GL tests covered two stream lifetimes, four index layouts and 33 outer buffer allocations with retirement and fence recovery. The 16-bit index layout used by the old field is separate from the renderer’s 32-bit terrain layout.
 
-| Scope in the index | Rows | Interpretation |
-| --- | ---: | --- |
-| Paired data matched | 120 | Ten cross-version fixture results repeated in 12 combinations each. These cover specific data and resource comparisons. |
-| Scoped local test | 1,152 | Local regression or integration coverage for the feature group. Some variants still require device or deployment tests. |
-| Local client test | 468 | A client exercised the feature on one or more software paths. Read the test scope before applying the result to a different backend. |
-| Native comparison open | 2,049 | Native output, performance, or device capability still needs checking. |
-| External environment needed | 84 | Platform builds, compatible dependencies, peripherals or a hosted workflow are required. |
-| Behavior differs | 63 | Includes the GL 4.1 distance cap, remote identity, settings, lighting and binary interface differences described below. |
-| No working upstream feature | 60 | Five original cases have no working equivalent to reproduce, including the commented-out LZMA2 store and unimplemented conditional routing. |
+The older GL getters require GL resources. Multi-backend callers should use the device accessors on Vulkan. Recompiled code that expected supplier arrays in the interim port should use the restored integer texture IDs directly. Iris 1.12 no longer has native per-uniform locations of the old type. The compatibility map exposes the Voxy patch indices. Shader support at runtime still depends on the active backend. Binaries compiled against the earlier, pre-`d5f3c34e` port’s `AbstractUploadStream.alignUpAlloc(int)` need recompilation.
 
-Counted once per feature, 145 have paired, local regression or client findings. Another 170 need native comparisons across their target rows, seven need external environments, five differ across all rows and five have no working upstream feature. The remaining feature, render distance, needs native comparisons on three targets and has a known GL 4.1 limit. Those categories cover all 333 features. They do not measure the percentage of work complete.
+A separate [instrumented Iris client](../../../../runtime/iris-api-bindings-a/client.log) checked 224 live opaque and translucent target pairs. It read 180, 180, 41, 41 and 180 bound uniform names and indices through Unbound, Reimagined, BSL, BSL reactivation and Unbound restoration. This [probe](../../../closure/iris-api/overlay.sh) used the Iris changes over `d5f3c34e`. It was a diagnostic build. All 33 steps completed, including seven captures. The new binding code chooses textures by type and actual target without checking the pack name.
 
-The [index checker](../../tools/parity-current.py) verifies the package hash and embedded commit, compares the two Git trees, and reconciles all case keys and the ordered subset. Of the 249 distinct paths cited by the inventory, 38 have identical contents to upstream, 129 changed and 82 are additions. All are present. This comparison only measures file identity. The [current declarations](current-declarations.csv) and [property index](current-properties.csv) separately cover the public surface and 99 property names.
+### Distance under memory pressure
 
-## Results on the packaged revision
+The GL 4.1 path gives priority to the existing terrain inside 512 chunks. Above that distance it orders the coarsest sections by distance and trims whole layers when necessary. The extra mesh budget defaults to 256 MiB with 32 MiB of temporary retirement space. A positive `voxy.geometryBufferSizeOverrideMB` is limited to 128 through 1,024 MiB on this path. This budget covers only the additional mesh data. A pressure test reduced 24,560 outer roots to a prefix of 20,972 and verified recovery. Real movement through a densely populated world and driver allocation failures on Apple silicon still need native measurements.
 
-| Area | Evidence |
+## Direct comparison with 26.3
+
+The [paired route](../../../closure/combined/reference/paired.steps) uses one stationary camera looking over the same seed 2604 world. Each launch used a fresh copy, Sodium and no Iris. The client recorded 329, 49 and 329 loaded chunks. Each frame has 409,920 pixels. The table counts pixels where at least one RGB channel differs from the reference by more than 32 out of 255. A small count can still include highly visible differences. The metric has no approved release threshold.
+
+| 26.4 run | 26.3 control | 8 chunks | 2 chunks | 8 restored |
+| --- | --- | ---: | ---: | ---: |
+| [Earlier defaults on a0d0e20d](../../../closure/comparison/pairs.csv) | Adjusted eviction threshold at 128 MiB | 109 | 1,074 | 105 |
+| Earlier cutout option alone | Adjusted eviction threshold at 128 MiB | 17 | 53 | 13 |
+| [Current defaults](../../../closure/comparison/fork-2385215f-default.csv) | Adjusted eviction threshold at 128 MiB | 108 | 1,074 | 99 |
+| [Current defaults](../../../closure/comparison/fork-2385215f-default.csv) | Original 26.3 JAR at 512 MiB | 112 | 1,074 | 104 |
+| [Current upstream rendering option](../../../closure/comparison/fork-2385215f-policy.csv) | Adjusted eviction threshold at 128 MiB | 29 | 13 | 5 |
+| Current upstream rendering option | Original 26.3 JAR at 512 MiB | 32 | 13 | 10 |
+
+The [default view](../../../closure/comparison/fork-2385215f-default/screenshots/check-short.png) and the [view with the option enabled](../../../closure/comparison/fork-2385215f-policy/screenshots/check-short.png) were captured at two chunks. On this JAR, enabling the option reduced the count against the original 26.3 JAR from 1,074 to 13 at two chunks, a 98.8% drop. Against that control, 2,371 pixels still differ by at least one level. Against the adjusted control, 3,569 differ. The cutout option alone had a lower large-difference count for the initial ridge than the combined option. The [earlier analysis](reference-comparison.md) investigated vegetation and water edges. It did not resolve every pixel.
+
+Both reference runs needed diagnostic GL 4.6 and GLSL 460 version overrides on Mesa llvmpipe. The original 128 MiB run evicted visible geometry. One control changed only its eviction threshold. The other kept the original software and increased its buffer size. The 26.4 runs used 128 MiB with no version override. The [comparison program](../../../closure/comparison/policy-run.py) checks the camera, route, inputs, package and chunk counts. These results do not measure motion or performance.
+
+The [earlier distant pool comparison](shader-checks.md) showed a brightness gap falling from 28.38 to 1.66 levels at two chunks. That comparison used two 26.4 renderers with a shader pack. A working 26.3 shader-on reference is still missing.
+
+## Packaged checks
+
+The package was tested with Java 25, Minecraft 26.4, Fabric Loader 0.20.1, Sodium 0.9.4 and, where installed, Iris 1.12.4.
+
+| Area | What was checked |
 | --- | --- |
-| Build and client integration | The [clean build](../../../closure/combined/gradle-test/package-d5f3c34e.log) and [forced rerun](../../../closure/combined/gradle-test/repeat-d5f3c34e.log) each passed 26 regression tasks. The [third build](../../../closure/combined/gradle-test/checked-d5f3c34e.log) included the new Vulkan depth fixtures and executed all 35 tasks. The [local shader workflow](../../../closure/combined/shader-ci-d5f3c34e.log) compiled coverage and Iris variants and passed all 20 compute variants. The hosted workflow was not launched. |
-| Import, storage and Redis | [Storage checks](storage-checks.md) recovered 441 of 441 eligible chunks where the previous importer skipped every one. The other 1,408 were incomplete. Block and light values matched over 43,352,064 voxels, with biome checks over 16,117,013 occupied voxels. RocksDB and LMDB comparisons matched all 90,810,216 bytes. Both Redis modes passed on the [serial rerun](../../../closure/storage/package-d5f3c34e-serial.log). |
-| Registries and coarse terrain | The [packaged comparison](../../../closure/combined/model-d5f3c34e.log) preserved all 35,723 states including the two jukebox migrations, all 1,048,576 packed block IDs and 14,641 all-air light combinations. See [equivalence checks](equivalence-checks.md) for input coverage and optional policies. |
-| Client commands | The [40-step run](../../../../runtime/integration-commands-d5f3c34e/client.log) used the Fabric client dispatcher. It checked names with spaces, overlap refusal, cancellation, world, Bobby, raw, ZIP and Distant Horizons imports, in-progress mask verification, reload, two resizes and leave. The [earlier shutdown failure](../../../../runtime/closure-live-b/client.log) is covered by a thread synchronization regression. The rerun stopped the verifier, drained its world reference and released the instance cleanly. |
-| Configuration, Bobby and Flashback | [Configuration checks](config-checks.md) include all 11 settings, file preservation and an actual 42-step replay and cache test. The [integration run](../../../closure/config/menu-d5f3c34e.log) checked Bobby arrivals and unloads and rejected duplicate Sodium captures. All 29 original language values matched. In French Canadian, a translated game control and all 40 English Voxy fallbacks resolved correctly. |
-| Server and multiplayer | Both stock server [initialization paths](../../../closure/combined/boot-d5f3c34e.log) loaded the provider and stopped before world creation. No terms were accepted. The [loopback fixture](multiplayer-checks.md) on the [current build](../../../closure/multiplayer/d5f3c34e-long.log) exercised 23 logins, five respawns, 11 independent caches and 61,440 reopened voxels with the actual packet codecs and transformed callbacks. Local Realm metadata is a fixture. |
-| Chunky | [Interrupt and resume](chunky-checks.md) stopped an 81-chunk task at 33, then completed all 81 on restart. The [cache comparison](../../../closure/chunky/verify-a.log) found zero changes in the 3,244,032 packed cells from the first session. A separate [failure test](../../../closure/chunky/check-fault-a.log) injected two exceptions into the ingestion calls. Generation finished, Voxy warned once and the cache held exactly the 79 successful chunks. The two failed chunks were absent. |
-| Capacity and terrain | The [worker tests](pressure-checks.md) recovered 336 of 336 roots, a released slot, and parent coverage on a full heap. All 5,330 sibling allocation probes agreed with a bitmap oracle. The [GL fixtures](terrain-checks.md) found zero false culls in 50,000 cases after correcting shifted projections. |
-| Vulkan | The [combined SwiftShader log](../../../closure/combined/gpu-d5f3c34e.log) includes 512 queue dispatches, 16 allocation failure rollbacks, 32 cross-eye geometry replacements, 4,096 uploads in one batch, 8,192 queued models and 261,120 atlas bytes. Synchronization validation reported zero errors and resource tracking returned to zero. See [Vulkan checks](vulkan-checks.md) and [terrain and upload checks](vulkan-terrain-checks.md) for the separate opt-in paths. |
-| Shoreline | The [five-view route](../../../closure/combined/coast-d5f3c34e.csv) switched from eight chunks to two and back. All sampled windows passed with zero unintended sky, near-black pixels and green windows. This is a fixed-camera check. |
-| Shader packs | Seven captured states on [CPU terrain](../../../../runtime/ordered-pin-d5f3c34e/client.log) and [desktop compute](../../../../runtime/integration-compute-d5f3c34e/client.log) covered Unbound, Reimagined, BSL, off, reactivation and restoration. All six actual opaque and water program pairs [passed GLSL linking](../../../candidate-d5f3c34e/pairs.log). The [shader analysis](shader-checks.md) also covers Photon and controlled changes in disposable pack copies. The desktop binding fix was tested with the original packs. See the [water controls](shader-checks.md) for the separate instrumented tests. |
+| Build | [Clean offline build](../../../closure/reconciliation/init-2385215f.log) and [forced repeat](../../../closure/reconciliation/repeat-2385215f.log). Each executed 29 regression tasks. The JARs were byte-identical. The [public surface scan](../../../closure/combined/surface-2385215f.log) found 56 restored declarations, two inherited static members, 102 system property names and 50 registered mixins. |
+| Saves | [Storage and Redis](../../../closure/storage/package-2385215f-serial.log) matched 90,810,216 bytes from 26.3 over two reopens of RocksDB and LMDB. The Anvil test imported all 441 eligible chunks, 10,584 sections and 43,352,064 voxels. It skipped 1,408 ineligible chunks. Both authenticated and unauthenticated Redis tests passed with 768 sections and 1,536 reads each. |
+| Registry and startup | [State migration](../../../closure/combined/model-2385215f.log) reopened 35,723 vanilla states. [Server bootstrap](../../../closure/combined/boot-2385215f.log) was checked for both game versions without loading a world. |
+| Settings and optional mods | The [alternate reset route](../../../closure/reconciliation/settings-2385215f/game-test/client.log) verified all eleven opening values. The [42-step default route](../../../closure/config/menu-2385215f.log) exercised 1,495 Bobby chunk arrivals and 546 unloads, Flashback recording, cache lookup and missing cache handling. |
+| Vulkan | [Software validation](../../../closure/combined/gpu-2385215f.log) covered 128 Iris depth pairs, four contexts and 512 queue dispatches with zero synchronization errors and no remaining buffers. [Shader checks](../../../closure/combined/shader-ci-2385215f.log) compiled the local variants. This does not cover a working game swapchain. |
+| OpenGL and Iris | The [GL 4.1 software client](../../../../runtime/ordered-pin-2385215f/client.log) captured seven views across off, Unbound, Reimagined, BSL, reactivation and restoration. [Six program pairs](../../../candidate-2385215f/pairs.log) captured from the packaged client passed GLSL linking. These samples test the generic path. They cannot certify every pack. |
 
-Several parallel software clients temporarily overloaded the host. Local TCP connections timed out. Repeating the storage checks serially passed using unchanged Redis client defaults. The loopback fixture now allows 30 seconds for its own connections. No production timeout was raised.
+The software GL run logged 199 high-severity compiler warnings, including possibly uninitialized shader variables. The messages and their frequencies matched the [previous run](../../../../runtime/ordered-pin-d5f3c34e/client.log). Both runs also logged three Iris block map warnings about the missing `variant` property on `stone_slab`. Offline service discovery failed. The clients still completed all seven captures. The native driver must be checked separately.
 
-## Interpreting differences
+## How much remains
 
-- **Images.** The [reference comparison](reference-comparison.md) uses the preceding `a0d0e20d` build without Iris. It separates the original 26.3 runs from a diagnostic that changes its geometry eviction threshold. At 128 MiB the original tried to clean an empty heap. The paired diagnostic uses Mesa version overrides and a matched fresh world. At two chunks 1,074 of 409,920 pixels differed by over 32 on at least one channel. With `-Dvoxy.upstreamCutout=true` this fell to 53. An additional test-only ambient occlusion change left 13. Neither the diagnostic nor these figures demonstrate native pixel equality.
-- **Light.** By default the fork selects the two light channels independently to avoid dark seabeds. This changes 129,510 of 196,608 single-step light results. For an upstream comparison on a fresh test cache, use `-Dvoxy.upstreamMipLight=true` with fluid preference off. This matched the original reductions. Neither option rewrites existing caches. The optional desktop cutout rule also leaves the default 26.4 behavior intact.
-- **API.** Of 58 original declaration differences, 40 were restored and two are inherited. The [compiled comparison](../../../closure/config/d5f3c34e-abi.tsv) still reports 16 differences plus one internal mixin modifier. Cached GL singletons and concrete GL handles cannot represent all current backends safely. Code compiled against the port's previous `AbstractUploadStream.alignUpAlloc(int)` needs recompilation. The original static GL signature works again.
-- **Remote worlds.** The old automatic seed discriminator is absent from the 26.4 login data. A reset with the same address and world identity needs a separate configured identity or an independent signal. Existing aliases, dimensions, legacy seeds and replay paths were tested.
-- **Limits.** The 512-chunk GL 4.1 safety cap remains. The depth and subgroup experiments stay opt-in. Dense native memory pressure and frame timing remain unmeasured. A temporary dark edge during refinement also reproduced with the upstream shaders. See [terrain checks](terrain-checks.md).
+The [case index](current-cases.csv) repeats each feature across four backends and three Iris states. Each feature is counted once below. A check on one backend does not clear all twelve combinations. The index includes earlier scoped checks with their original build IDs in the linked guides.
 
-## Runs on related builds
+| Scope | Features | Rows |
+| --- | ---: | ---: |
+| Paired data matched | 10 | 120 |
+| Scoped local test | 97 | 1,164 |
+| Local client test | 39 | 468 |
+| Native comparison open | 171 | 2,052 |
+| External environment needed | 7 | 84 |
+| Behavior differs | 4 | 48 |
+| No working upstream feature | 5 | 60 |
+| Total | 333 | 3,996 |
 
-The [Chunky test](../../../../runtime/closure-chunky-f5b5abcd/client.log) on `f5b5abcd` generated 81 chunks. The [cache check](../../../closure/combined/verify-chunky-f5b5abcd.log) found 300 populated sections across all 25 target columns, starting with none. A separate [dimension route](../../../../runtime/integration-dim-f5b5abcd/client.log) captured seven views across Overworld, Nether and End. The [benchmark smoke run](../../../closure/combined/bench/all-smoke.log) covered seven JMH methods with a working-tree build. Save/load now supplies the exact serialized length and checks all 100 decoded sections before timing. These runs establish functional coverage only.
+The four behavior differences are menu reset targets, malformed file handling, coarse lighting and identity after a world reset. The options above cover the first three on the tested inputs. Detecting a reset at an unchanged address needs a new identity from the server or the user. Five features have no working upstream implementation. The remaining counts describe evidence scope and cannot be converted to a completion percentage. The original [register](register.json), [case list](cases.csv) and [46-case report](ordered-results.md) are historical.
 
-## Remaining resources
+## What requires another environment
 
-1. A graphical Mac session with an accessible Metal device is needed for the current Apple GL and MoltenVK package. The [initial display probe](../../../closure/combined/display.log) and [final Cocoa probe](../../../closure/combined/display-d5f3c34e.log) both saw zero Metal devices and zero displays in the test session. The [accelerated check](../../../../mac-20261221-160542-qfxh__5c/linker/unbound-opaque.log) failed at CGL pixel format selection with code 10002. The earlier Mac pass belongs to a different JAR. The [pinned runner](../../../candidate-d5f3c34e/mac-ordered.py) checks the JAR and every captured shader before `--link-only` or `--packs`.
-2. A supported Vulkan GPU and desktop GL 4.6 target are needed for actual game frames and representative timing. [SwiftShader device selection](../../../../runtime/swift-base/client.log) failed the game's required features. Isolated Vulkan commands are useful for validation but cannot exercise the complete game presentation path.
-3. The original 26.3 Voxy package excludes Iris 1.12 and higher. [Sodium 0.9.4](../../../closure/combined/reference/ref3/client.log) and [0.9.3](../../../closure/combined/reference/ref4/client.log) reject the reference Iris 1.11.7. A compatible reference stack or recorded baseline is needed for shader-on equivalence. No mod compatibility declarations were bypassed.
-4. Live VR and Nvidium need compatible releases and devices. Realms, an actual proxy and a dedicated server session need service access or an authorized test server. Windows and Linux packaging and a hosted workflow also need their respective environments.
+1. A graphical Mac session with an accessible display and Metal device is needed to check the current JAR on native Apple GL and MoltenVK. The [device probe](../../../closure/reconciliation/mac-2385215f.log) saw no displays or Metal devices. The [accelerated link attempt](../../../candidate-2385215f/link.log) stopped at [CGL pixel format selection](../../../../mac-20261221-172416-l_fi42l9/linker/unbound-opaque.log) with error 10002. The [independent read-only probe](../../../closure/reconciliation/sandbox-native.log) gave the same counts. Automatic approval review rejected an outside-sandbox probe because escalation is disabled. These counts describe this session only. The earlier successful Apple test used another JAR.
+2. Actual Vulkan presentation and desktop GL 4.6 need capable GPUs. [SwiftShader](../../../../runtime/swift-base/client.log) lacks features required to launch the game. Measure frame times, movement, dense terrain and memory pressure on the target hardware.
+3. A compatible shader-enabled 26.3 reference or recorded baseline is needed. The original mod excludes Iris 1.12 and later. [Sodium 0.9.4](../../../closure/combined/reference/ref3/client.log) and [0.9.3](../../../closure/combined/reference/ref4/client.log) reject Iris 1.11.7. The tests left dependency checks intact.
+4. VR and Nvidium need compatible builds and devices. Authenticated Realms, a proxy and a live dedicated server require access to those services. Windows and Linux package checks and hosted CI need those environments.
 
-The [Mac test command](../../tools/parity-mac.py) checks the pinned software, device and display before launching any clients. From the source checkout, `python3 tools/parity-mac.py --run` covers OpenGL and MoltenVK with Iris absent, off and active. If those six runs pass, it checks the accelerated links and switches all three packs in a fresh OpenGL profile. It uses the archived inputs next to this checkout. The [local attempt](../../../closure/combined/matrix-d5f3c34e.log) passed package and input checks and stopped before the first game launch. The native sequence remains untested on the current build.
+From this checkout, the [Mac runner](../../tools/parity-mac.py) verifies the package, shader inputs and device access. With a display and Metal it runs two backends with Iris absent, off and active, then checks accelerated linking and pack changes. The [software review](../../../closure/reconciliation/review.py) and [inventory verifier](../../tools/parity-current.py) check the archived results. The evidence root contains `runtime` and `follow-up` outside the Git checkout. All packages and commits remain local.
 
-The [local verification script](../../../closure/combined/check-results.py) reads the output files and checks key assertions. The [file manifest](current-evidence.json) pins the selected evidence. Paths outside this repository refer to the sibling verification workspace and are excluded from Git. All commits and packages remain local.
-
-To check the inventory, JAR and archived hashes from the source checkout, run the command below. The evidence root is the directory containing `follow-up` and `runtime`.
-
-```bash
-python3 tools/parity-current.py ../closure/combined/voxy-26.4-d5f3c34e.jar --evidence-root ../..
+```sh
+python3 tools/parity-current.py ../closure/combined/voxy-26.4-2385215f.jar --evidence-root ../..
+python3 tools/parity-mac.py --run
 ```
