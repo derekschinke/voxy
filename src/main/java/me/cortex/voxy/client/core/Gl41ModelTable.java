@@ -8,24 +8,21 @@ import net.minecraft.client.resources.model.geometry.BakedQuad;
 import java.util.Arrays;
 import java.util.function.IntUnaryOperator;
 
-import static org.lwjgl.opengl.GL41C.*;
-
 /**
  * One RGBA32UI header per model surface plus two texels for a baked quad.
  * The worker appends immutable entries. The render thread uploads the new range
  * before drawing a batch, leaving the per-instance record at five words.
  */
 final class Gl41ModelTable implements AutoCloseable {
-    private static final int MAX_TEXELS = 1 << 20; // 16 MiB per side
+    private final Gl41LookupTexture lookup = new Gl41LookupTexture(1, true);
     private final IntArrayList words = new IntArrayList();
     private final int limit;
     private boolean exhausted;
-    private int buffer, texture, allocated, uploaded;
-    private int unit, previous;
+    private int uploaded;
     private IntUnaryOperator materials = id -> 0;
 
     Gl41ModelTable(int deviceLimit) {
-        limit = Math.min(MAX_TEXELS, deviceLimit);
+        limit = Math.min(Gl41LookupTexture.MAX_TEXELS, deviceLimit);
     }
 
     // Iris can replace its material map without replacing the world or its meshes.
@@ -76,62 +73,37 @@ final class Gl41ModelTable implements AutoCloseable {
         return Math.clamp(Math.round(value * 256f) + 256, 0, 1023);
     }
 
+    // Upload the dirty suffix starting with the first affected row. This
+    // copies at most 1023 extra texels and also handles a quad crossing rows.
+    private int firstDirtyWord() {
+        int stride = 4 * Gl41LookupTexture.WIDTH;
+        return words.size() > lookup.capacityWords() ? 0 : uploaded / stride * stride;
+    }
+
     synchronized int[] pendingWords() {
         if (uploaded == words.size()) return null;
-        // Reallocate geometrically. A new store needs the complete prefix.
-        return Arrays.copyOfRange(words.elements(), words.size() > allocated ? 0 : uploaded, words.size());
+        return Arrays.copyOfRange(words.elements(), firstDirtyWord(), words.size());
     }
 
     void bind() {
-        if (texture == 0) {
-            // Keep fragment sampler units available to the pack.
-            unit = glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 1;
-            texture = glGenTextures();
-            buffer = glGenBuffers();
+        int start;
+        int[] delta;
+        synchronized (this) {
+            start = firstDirtyWord();
+            delta = pendingWords();
         }
-        int active = glGetInteger(GL_ACTIVE_TEXTURE);
-        glActiveTexture(GL_TEXTURE0 + unit);
-        previous = glGetInteger(GL_TEXTURE_BINDING_BUFFER);
-        glBindTexture(GL_TEXTURE_BUFFER, texture);
-        try {
-            int[] delta = pendingWords();
-            if (delta == null) return;
-            int oldBuffer = glGetInteger(GL_TEXTURE_BUFFER);
-            try {
-                glBindBuffer(GL_TEXTURE_BUFFER, buffer);
-                if (uploaded + delta.length > allocated) {
-                    allocated = Math.min(limit * 4, Math.max(4096, Integer.highestOneBit(delta.length - 1) << 1));
-                    glBufferData(GL_TEXTURE_BUFFER, (long) allocated * Integer.BYTES, GL_DYNAMIC_DRAW);
-                    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32UI, buffer);
-                    uploaded = 0;
-                }
-                glBufferSubData(GL_TEXTURE_BUFFER, (long) uploaded * Integer.BYTES, delta);
-                uploaded += delta.length;
-            } finally {
-                glBindBuffer(GL_TEXTURE_BUFFER, oldBuffer);
-            }
-        } catch (RuntimeException failure) {
-            glBindTexture(GL_TEXTURE_BUFFER, previous);
-            throw failure;
-        } finally {
-            glActiveTexture(active);
-        }
+        // The worker can append more entries while GL consumes the snapshot.
+        lookup.bind(start, delta);
+        if (delta != null) uploaded = start + delta.length;
     }
 
-    int unit() { return unit; }
-    long gpuBytes() { return (long) allocated * Integer.BYTES; }
-
-    void unbind() {
-        int active = glGetInteger(GL_ACTIVE_TEXTURE);
-        glActiveTexture(GL_TEXTURE0 + unit);
-        glBindTexture(GL_TEXTURE_BUFFER, previous);
-        glActiveTexture(active);
-    }
+    int unit() { return lookup.unit(); }
+    long gpuBytes() { return (long) lookup.capacityWords() * Integer.BYTES; }
+    void unbind() { lookup.unbind(); }
 
     @Override
     public void close() {
-        if (texture != 0) glDeleteTextures(texture);
-        if (buffer != 0) glDeleteBuffers(buffer);
-        texture = buffer = allocated = uploaded = 0;
+        lookup.close();
+        uploaded = 0;
     }
 }

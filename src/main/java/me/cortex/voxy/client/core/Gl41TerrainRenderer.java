@@ -32,7 +32,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private final WorldEngine world;
     private final Gl41TerrainMesh mesher;
     final Gl41Coverage coverage = new Gl41Coverage();
-    private final Gl41ModelTable modelTable = new Gl41ModelTable(glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE));
+    private final Gl41ModelTable modelTable = new Gl41ModelTable(Gl41LookupTexture.MAX_TEXELS);
     private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofPlatform()
             .daemon().name("Voxy GL 4.1 terrain").factory());
     private final BlockingQueue<Result> ready = new LinkedBlockingQueue<>();
@@ -816,8 +816,11 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             uniform float vxSeaLevel;
             uniform float depthSign;
             uniform sampler2D lightmap;
-            uniform usamplerBuffer vxModelTable;
-            uniform usamplerBuffer vxCoverage;
+            uniform usampler2D vxModelTable;
+            uniform usampler2D vxCoverage;
+            ivec2 vxLookup(int slot) {
+                return ivec2(slot & 1023, slot >> 10);
+            }
             uniform vec3 vxCoverageOffset;
             uniform ivec3 vxCoverageSize;
             uniform bool vxZeroToOne;
@@ -825,7 +828,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 ivec3 section = ivec3(floor((origin.xyz + vxCoverageOffset + (cell + .5) * origin.w) / 16.));
                 if (any(lessThan(section, ivec3(0))) || any(greaterThanEqual(section, vxCoverageSize))) return false;
                 int bit = section.x + vxCoverageSize.x * (section.z + vxCoverageSize.z * section.y);
-                return (texelFetch(vxCoverage, bit >> 5).x & (1u << uint(bit & 31))) != 0u;
+                return (texelFetch(vxCoverage, vxLookup(bit >> 5), 0).x & (1u << uint(bit & 31))) != 0u;
             }
             flat out uint vxModelId;
             flat out uint vxSurfaceFlags;
@@ -862,7 +865,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 vxPlantUV = vec2(u, 1. - v);
                 uvec4 info = (face.z & 0x80000000u) != 0u
                         ? uvec4(face.z & 0x3fffffffu, 0u, (face.z >> 30u) & 1u, 0u)
-                        : texelFetch(vxModelTable, int(face.z));
+                        : texelFetch(vxModelTable, vxLookup(int(face.z)), 0);
                 bool water = liquid && (info.z & 1u) != 0u;
                 vxModelId = info.x;
                 vxMaterial = int(info.y);
@@ -872,8 +875,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 int corner = gl_VertexID;
                 bool back = false;
                 if (exact) {
-                    uvec4 offsets = texelFetch(vxModelTable, int(face.z) + 1);
-                    uint coord = texelFetch(vxModelTable, int(face.z) + 2)[gl_VertexID];
+                    uvec4 offsets = texelFetch(vxModelTable, vxLookup(int(face.z) + 1), 0);
+                    uint coord = texelFetch(vxModelTable, vxLookup(int(face.z) + 2), 0)[gl_VertexID];
                     vxExactUV = vec2(coord & 65535u, coord >> 16u) / 65535.;
                     vec3 base = vxOffset(offsets.x);
                     vec3 normal = cross(vxOffset(offsets.y) - base, vxOffset(offsets.z) - base);

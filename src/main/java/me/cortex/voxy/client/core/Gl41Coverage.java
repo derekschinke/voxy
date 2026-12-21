@@ -18,7 +18,7 @@ final class Gl41Coverage implements VisibleSectionSink, AutoCloseable {
     private final LongOpenHashSet sections = new LongOpenHashSet();
     private final LongOpenHashSet removed = new LongOpenHashSet();
     private boolean changed, warned;
-    private int unit, previous, texture, buffer;
+    private final Gl41LookupTexture lookup = new Gl41LookupTexture(2, false);
     private Grid grid = Grid.EMPTY;
     private float offsetX, offsetY, offsetZ;
 
@@ -82,62 +82,34 @@ final class Gl41Coverage implements VisibleSectionSink, AutoCloseable {
     }
 
     void bind(double x, double y, double z, boolean enabled) {
-        if (texture == 0) {
-            unit = glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 2;
-            texture = glGenTextures();
-            buffer = glGenBuffers();
+        boolean update = changed || !removed.isEmpty() || lookup.capacityWords() == 0;
+        if (update) {
+            // snapshot consumes pending column removals. Keep the update dirty on failure.
             changed = true;
+            grid = snapshot(Gl41LookupTexture.MAX_TEXELS);
         }
-        int active = glGetInteger(GL_ACTIVE_TEXTURE);
-        glActiveTexture(GL_TEXTURE0 + unit);
-        previous = glGetInteger(GL_TEXTURE_BINDING_BUFFER);
-        glBindTexture(GL_TEXTURE_BUFFER, texture);
-        try {
-            if (changed || !removed.isEmpty()) {
-                grid = snapshot(glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE));
-                int oldBuffer = glGetInteger(GL_TEXTURE_BUFFER);
-                try {
-                    glBindBuffer(GL_TEXTURE_BUFFER, buffer);
-                    glBufferData(GL_TEXTURE_BUFFER, grid.words, GL_STREAM_DRAW);
-                    glTexBuffer(GL_TEXTURE_BUFFER, GL_R32UI, buffer);
-                    changed = false;
-                } finally {
-                    glBindBuffer(GL_TEXTURE_BUFFER, oldBuffer);
-                }
-            }
-            this.enabled = enabled && grid.width > 0;
-            offsetX = (float) (x - grid.x * 16.);
-            offsetY = (float) (y - grid.y * 16.);
-            offsetZ = (float) (z - grid.z * 16.);
-        } catch (RuntimeException failure) {
-            glBindTexture(GL_TEXTURE_BUFFER, previous);
-            throw failure;
-        } finally {
-            glActiveTexture(active);
-        }
+        lookup.bind(0, update ? grid.words : null);
+        changed = false;
+        this.enabled = enabled && grid.width > 0;
+        offsetX = (float) (x - grid.x * 16.);
+        offsetY = (float) (y - grid.y * 16.);
+        offsetZ = (float) (z - grid.z * 16.);
     }
 
     private boolean enabled;
     boolean active() { return enabled; }
 
     void uniforms(int program) {
-        glUniform1i(glGetUniformLocation(program, "vxCoverage"), unit);
+        glUniform1i(glGetUniformLocation(program, "vxCoverage"), lookup.unit());
         glUniform3f(glGetUniformLocation(program, "vxCoverageOffset"), offsetX, offsetY, offsetZ);
         glUniform3i(glGetUniformLocation(program, "vxCoverageSize"), enabled ? grid.width : 0, grid.height, grid.depth);
     }
 
-    void unbind() {
-        int active = glGetInteger(GL_ACTIVE_TEXTURE);
-        glActiveTexture(GL_TEXTURE0 + unit);
-        glBindTexture(GL_TEXTURE_BUFFER, previous);
-        glActiveTexture(active);
-    }
+    void unbind() { lookup.unbind(); }
 
     @Override
     public void close() {
-        if (texture != 0) glDeleteTextures(texture);
-        if (buffer != 0) glDeleteBuffers(buffer);
-        texture = buffer = 0;
+        lookup.close();
         reset();
         grid = Grid.EMPTY;
         enabled = false;

@@ -101,7 +101,8 @@ final class Gl41PackLighting implements AutoCloseable {
             if (patch.getSamplerSet() != null) samplerTypes.putAll(patch.getSamplerSet());
             boolean maps = iris.hasShadowRenderTargets();
             uniforms = new PackUniforms(data.voxy$getCustomUniforms(), patch);
-            int units = glGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS) - FIRST_UNIT;
+            int units = Math.min(glGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS),
+                    glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS) - Gl41LookupTexture.RESERVED_UNITS) - FIRST_UNIT;
             oldTextures = new int[units];
             textureTargets = new int[units];
             oldSamplers = new int[units];
