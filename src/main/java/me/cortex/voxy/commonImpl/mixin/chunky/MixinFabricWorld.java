@@ -20,7 +20,7 @@ import java.util.concurrent.CompletableFuture;
 
 @Pseudo
 @Mixin(targets = "org.popcraft.chunky.platform.FabricWorld", remap = false)
-public abstract class MixinFabricWorld {
+public class MixinFabricWorld {
     @Shadow @Final private ServerLevel world;
     @Unique private boolean voxy$reportedIngest;
     @Unique private boolean voxy$reportedFailure;

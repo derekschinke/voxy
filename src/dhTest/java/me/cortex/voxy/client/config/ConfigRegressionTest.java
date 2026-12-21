@@ -126,6 +126,14 @@ public class ConfigRegressionTest {
                     fallback.save(file);
                     if (VoxyConfig.loadOrCreate(file).enabled) throw new AssertionError("Reset config read-only");
                 }
+                if (folder.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                    Path linked = folder.resolve("linked-config");
+                    Files.writeString(file, "{");
+                    Files.createSymbolicLink(linked, file.getFileName());
+                    VoxyConfig.loadOrCreate(linked).save(linked);
+                    if (!Files.isSymbolicLink(linked) || !Files.readString(file).equals("{"))
+                        throw new AssertionError("Link target was rewritten during recovery");
+                }
                 System.out.println("PASS 26.3 settings recovery with six byte-exact backups");
             } finally {
                 if (oldMode == null) System.clearProperty("voxy.upstreamConfig");
