@@ -24,19 +24,24 @@ public class VoxyClientInstance extends VoxyInstance {
     private final boolean noIngestOverride;
 
     public VoxyClientInstance() {
-        {
-            var path = FlashbackCompat.getReplayStoragePath();
-            boolean replay = this.noIngestOverride = path != null;
-            if (path == null) {
-                path = getBasePath();
-            }
-            var basePath = this.basePath = path.normalize();
+        var replay = FlashbackCompat.currentReplay();
+        this.noIngestOverride = replay != null;
+        if (replay != null && replay.path() == null) {
+            // The superclass checks shouldCreateInstance before creating any resources.
+            // Do not open a fresh cache under the replay's temporary server identity.
+            this.basePath = null;
+            this.selectedWorldId = null;
+            var inactive = new Config();
+            inactive.disabled = true;
+            this.config = inactive;
+        } else {
+            var basePath = this.basePath = (replay == null ? getBasePath() : replay.path()).normalize();
             Config config = this.config = StorageConfigUtil.getCreateStorageConfig(Config.class,
                     c -> StorageConfigUtil.validateStorageConfig(c.version, c.sectionStorageConfig),
                     () -> DEFAULT_STORAGE_CONFIG, basePath);
-            String recorded = replay ? FlashbackCompat.getReplayWorldId() : null;
+            String recorded = replay == null ? null : replay.worldId();
             String selected = recorded == null || recorded.isBlank() ? config.worldId : recorded;
-            if (!replay && !config.disabled && config.worldIdsByServerName != null) {
+            if (replay == null && !config.disabled && config.worldIdsByServerName != null) {
                 var minecraft = Minecraft.getInstance();
                 if (minecraft.getSingleplayerServer() == null) {
                     var listener = minecraft.gameMode == null ? minecraft.getConnection() : minecraft.gameMode.connection;

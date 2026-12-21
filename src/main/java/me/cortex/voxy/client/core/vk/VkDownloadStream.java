@@ -53,6 +53,7 @@ public class VkDownloadStream extends AbstractDownloadStream {
     @Override
     public void download(IDeviceBuffer buffer, long downloadOffset, long size, DownloadResultConsumer resultConsumer) {
         IDeviceBuffer.transferSize(buffer.sizeBytes(), downloadOffset, size);
+        if (size > this.readbackBuffer.size()) throw new IllegalArgumentException("Readback exceeds staging capacity");
 
         long addr;
         if (this.caddr == -1 || !this.allocationArena.expand(this.caddr, (int) size)) {
@@ -150,7 +151,11 @@ public class VkDownloadStream extends AbstractDownloadStream {
         try {
             //Include copies recorded since the last tick, not just older frames.
             this.tick();
-            this.ctx.waitIdleRetireAll();
+            if (!this.ctx.retireSubmitted()) {
+                // Unsubmitted host copies still need their allocation. Discard
+                // just the callbacks, whose owners have already shut down.
+                for (var frame : this.frames) frame.data.clear();
+            }
         } finally {
             this.discardingResults = wasDiscarding;
         }

@@ -33,13 +33,7 @@ final class IrisPackTextures implements SamplerHolder, ImageHolder {
         this.firstBinding = firstBinding;
         Map<String, String> requested = new LinkedHashMap<>();
         if (patch.getSamplerSet() != null) requested.putAll(patch.getSamplerSet());
-        var declarations = PackUniforms.UNIFORM.matcher(source);
-        while (declarations.find()) {
-            if (declarations.group(1).contains("sampler")) {
-                requested.putIfAbsent(declarations.group(2), declarations.group(1));
-            }
-        }
-        source = declarations.replaceAll("");
+        source = PackUniforms.UNIFORM.matcher(PackUniforms.discoverSamplers(requested, source)).replaceAll("");
         for (var entry : requested.entrySet()) {
             String name = entry.getKey();
             if (!Pattern.compile("\\b" + Pattern.quote(name) + "\\b").matcher(source).find()) continue;

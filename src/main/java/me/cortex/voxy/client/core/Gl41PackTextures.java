@@ -12,6 +12,7 @@ import net.irisshaders.iris.targets.WorldRenderTargets;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import static org.lwjgl.opengl.GL41C.*;
@@ -24,18 +25,18 @@ final class Gl41PackTextures implements SamplerHolder, ImageHolder {
         }
     }
 
-    private final Map<String, String> types;
+    private final Set<String> names;
     private final Map<String, TextureBinding> bindings = new HashMap<>();
 
-    Gl41PackTextures(IrisRenderingPipeline iris, Map<String, String> types) {
-        this.types = types;
+    Gl41PackTextures(IrisRenderingPipeline iris, Set<String> names) {
+        this.names = names;
         iris.addGbufferOrShadowSamplers(this, this, iris::getFlippedAfterPrepare,
                 false, true, true, false, WorldRenderTargets.Phase.OPAQUE);
     }
 
     @Override
     public boolean hasSampler(String name) {
-        return types.containsKey(name);
+        return names.contains(name);
     }
 
     @Override
@@ -64,7 +65,24 @@ final class Gl41PackTextures implements SamplerHolder, ImageHolder {
     @Override
     public void addImage(Supplier<IrisImage> image, InternalTextureFormat format, String name) {}
 
-    Texture resolve(String name) {
+    // A pack can read raw shadow depth while the terrain shadow code uses
+    // a comparison sampler for the same image. Select the sampler per use.
+    static GlSampler samplerFor(GlSampler sampler, String type) {
+        boolean compare = type.endsWith("Shadow");
+        if (sampler == null) return compare ? GlSampler.NEAREST_HW : null;
+        var settings = sampler.description();
+        if (settings.hardwareShadow() == compare) return sampler;
+        if (compare) {
+            return settings.linear()
+                    ? (settings.mipmapped() ? GlSampler.MIPPED_LINEAR_HW : GlSampler.LINEAR_HW)
+                    : (settings.mipmapped() ? GlSampler.MIPPED_NEAREST_HW : GlSampler.NEAREST_HW);
+        }
+        return settings.linear()
+                ? (settings.mipmapped() ? GlSampler.MIPPED_LINEAR : GlSampler.LINEAR)
+                : (settings.mipmapped() ? GlSampler.MIPPED_NEAREST : GlSampler.NEAREST);
+    }
+
+    Texture resolve(String name, String type) {
         var binding = bindings.get(name);
         if (binding == null) return null;
         int id;
@@ -76,22 +94,10 @@ final class Gl41PackTextures implements SamplerHolder, ImageHolder {
             if (!(binding.texture().get() instanceof GlTextureView view) || view.isClosed()) return null;
             id = view.glId();
         }
-        var sampler = binding.sampler().get();
-        boolean compare = types.get(name).endsWith("Shadow");
-        if (sampler != null && sampler.description().hardwareShadow() != compare) {
-            var settings = sampler.description();
-            if (compare) {
-                sampler = settings.linear()
-                        ? (settings.mipmapped() ? GlSampler.MIPPED_LINEAR_HW : GlSampler.LINEAR_HW)
-                        : (settings.mipmapped() ? GlSampler.MIPPED_NEAREST_HW : GlSampler.NEAREST_HW);
-            } else {
-                sampler = GlSampler.NEAREST;
-            }
-        }
+        var sampler = samplerFor(binding.sampler() == null ? null : binding.sampler().get(), type);
         if (id == 0) return null;
         int filter = sampler == null ? 0 : sampler.getId();
         // Unlike desktop glBindTextureUnit, GL 4.1 needs the target for both binding and restoration.
-        String type = types.get(name);
         if (type.endsWith("Shadow")) type = type.substring(0, type.length() - 6);
         return switch (type.substring(type.indexOf("sampler") + 7)) {
             case "1D" -> new Texture(id, filter, GL_TEXTURE_1D, GL_TEXTURE_BINDING_1D);

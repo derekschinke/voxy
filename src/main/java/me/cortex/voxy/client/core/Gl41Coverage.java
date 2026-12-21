@@ -31,7 +31,11 @@ final class Gl41Coverage implements VisibleSectionSink, AutoCloseable {
 
     @Override
     public void put(long section) {
-        if (StreamedBoundStore.CULL_COVERED) changed |= sections.add(IBoundStore.transformBeforeStore(section));
+        if (!StreamedBoundStore.CULL_COVERED) return;
+        long position = IBoundStore.transformBeforeStore(section);
+        // A reloaded section is newer than the pending removal of its old column.
+        if (removed.contains(position >>> 20)) removeUnloadedSections();
+        changed |= sections.add(position);
     }
 
     @Override
@@ -47,11 +51,13 @@ final class Gl41Coverage implements VisibleSectionSink, AutoCloseable {
         }
     }
 
+    private void removeUnloadedSections() {
+        changed |= sections.removeIf((long section) -> removed.contains(section >>> 20));
+        removed.clear();
+    }
+
     Grid snapshot(int texelLimit) {
-        if (!removed.isEmpty()) {
-            sections.removeIf((long section) -> removed.contains(section >>> 20));
-            removed.clear();
-        }
+        if (!removed.isEmpty()) removeUnloadedSections();
         if (sections.isEmpty()) return Grid.EMPTY;
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;

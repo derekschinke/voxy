@@ -31,13 +31,17 @@ public class LMDBStorageBackend extends StorageBackend {
     private final LMDBInterface.Database sectionDatabase;
     private final LMDBInterface.Database idMappingDatabase;
     public LMDBStorageBackend(String file) {
-        this.dbi = new LMDBInterface.Builder()
-                .setMaxDbs(2)
-                .open(file, 0)//MDB_NOLOCK (IF I DO THIS, must sync the db manually)// TODO: THIS
-                .fetch();
-        this.dbi.setMapSize(GROW_SIZE);
-        this.sectionDatabase = this.dbi.createDb("world_sections");
-        this.idMappingDatabase = this.dbi.createDb("id_mapping");
+        try (var builder = new LMDBInterface.Builder()) {
+            this.dbi = builder.setMaxDbs(2).open(file, 0).fetch();
+        }
+        try {
+            this.dbi.setMapSize(Math.max(GROW_SIZE, this.dbi.getMapSize()));
+            this.sectionDatabase = this.dbi.createDb("world_sections");
+            this.idMappingDatabase = this.dbi.createDb("id_mapping");
+        } catch (RuntimeException | Error failure) {
+            this.dbi.close();
+            throw failure;
+        }
     }
 
     private void growEnv() {
@@ -161,6 +165,7 @@ public class LMDBStorageBackend extends StorageBackend {
                     var keyPtr = MDBVal.malloc(transaction.stack);
                     var valPtr = MDBVal.malloc(transaction.stack);
                     while (cursor.get(MDB_NEXT, keyPtr, valPtr) != MDB_NOTFOUND) {
+                        if (keyPtr.mv_size() != Integer.BYTES) throw new IllegalStateException("Invalid LMDB mapping key");
                         int keyVal = keyPtr.mv_data().getInt(0);
                         byte[] data = new byte[(int) valPtr.mv_size()];
                         Objects.requireNonNull(valPtr.mv_data()).get(data);

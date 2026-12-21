@@ -51,6 +51,27 @@ public final class VkIrisTerrain {
     private long sampler;
     private boolean keepMaskedDepth;
     private WeakReference<Object> failed = new WeakReference<>(null);
+    private VkTerrainPipelines.Formats failedFormats;
+    private int failedWidth, failedHeight;
+    private WeakReference<Object> latePipeline = new WeakReference<>(null);
+    private String output = "pending";
+
+    // Match the last completed frame to the current Iris pipeline. A replacement pipeline
+    // must never inherit the previous pack's fallback or retain any borrowed target.
+    void recorded(Object pipeline, boolean packTargets) {
+        Object late = packTargets ? null : pipeline;
+        if (latePipeline.get() != late) latePipeline = new WeakReference<>(late);
+        output = packTargets ? "Iris targets" : late != null ? "late composite (fallback)" : "Voxy compositor";
+    }
+
+    boolean usesPackTargets(Object pipeline) {
+        return pipeline != null && latePipeline.get() != pipeline;
+    }
+
+    String output() {
+        return output;
+    }
+
     private WeakReference<Object> logged = new WeakReference<>(null);
     private WeakReference<Object> mismatched = new WeakReference<>(null);
     // Pipeline compilation is synchronous on Minecraft's render thread. Never retain a borrowed view.
@@ -61,14 +82,15 @@ public final class VkIrisTerrain {
     }
 
     boolean prepare(Targets targets, int width, int height, VkViewport viewport, VkTerrainRenderer terrain) {
-        if (width < 1 || height < 1 || failed.get() == targets.patch()) return false;
+        if (width < 1 || height < 1 || targets.patch() == null) return false;
+        VkTerrainPipelines.Formats formats = null;
         try {
             var patch = (IrisShaderPatch) targets.patch();
             keepMaskedDepth = patch.skipShaderDepthHackFix();
             float[] scale = patch.getRenderScale();
-            width = (int) (width * scale[0]);
-            height = (int) (height * scale[1]);
-            if (width < 1 || height < 1) return false;
+            width = scaledExtent(width, scale[0]);
+            height = scaledExtent(height, scale[1]);
+            if (targets.solid().length == 0) return false;
             for (var set : List.of(targets.solid(), targets.blended())) {
                 if (set.length > VulkanDevicePatcher.maxColorAttachments) {
                     throw new IllegalArgumentException("Too many color targets for this Vulkan device");
@@ -84,6 +106,11 @@ public final class VkIrisTerrain {
                     }
                 }
             }
+            formats = new VkTerrainPipelines.Formats(
+                    Arrays.stream(targets.solid()).map(VkFrameHost::vkFormat).toList(),
+                    Arrays.stream(targets.blended()).map(VkFrameHost::vkFormat).toList());
+            if (failed.get() == patch && failedWidth == width && failedHeight == height
+                    && formats.equals(failedFormats)) return false;
             viewport.setScreenSize(width, height);
             viewport.ensureTargets();
             if (depth == null) {
@@ -106,12 +133,19 @@ public final class VkIrisTerrain {
                 translucent = nextTranslucent;
             }
             compiling = targets;
-            if (!terrain.prepareIris(viewport, targets)) {
+            if (!terrain.prepareIris(viewport, formats)) {
                 throw new IllegalStateException("Missing a compatible terrain or translucent shader");
             }
+            failed.clear();
+            failedFormats = null;
             return true;
         } catch (RuntimeException | LinkageError failure) {
+            if (failed.get() == targets.patch() && failedWidth == width && failedHeight == height
+                    && java.util.Objects.equals(formats, failedFormats)) return false;
             failed = new WeakReference<>(targets.patch());
+            failedWidth = width;
+            failedHeight = height;
+            failedFormats = formats;
             Logger.warn("Voxy could not prepare Iris terrain. Using the late composite.", failure);
             return false;
         } finally {
@@ -215,6 +249,14 @@ public final class VkIrisTerrain {
     private static boolean matches(GpuTextureView view, int width, int height) {
         return view instanceof VulkanGpuTextureView vk && !vk.isClosed() && vk.vkImageView() != 0
                 && covers(view.getWidth(0), view.getHeight(0), width, height);
+    }
+
+    static int scaledExtent(int size, float scale) {
+        if (size < 1 || !Float.isFinite(scale) || scale <= 0) {
+            throw new IllegalArgumentException("Invalid Iris render extent");
+        }
+        // VulkanVoxyFrame.beginFrame likewise keeps a one-pixel minimum.
+        return Math.max(1, (int) (size * scale));
     }
 
     static boolean covers(int targetWidth, int targetHeight, int width, int height) {

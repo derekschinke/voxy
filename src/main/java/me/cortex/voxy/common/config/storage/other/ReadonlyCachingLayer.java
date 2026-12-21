@@ -1,5 +1,6 @@
 package me.cortex.voxy.common.config.storage.other;
 
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import me.cortex.voxy.common.config.ConfigBuildCtx;
@@ -15,23 +16,28 @@ import java.util.function.LongConsumer;
 public class ReadonlyCachingLayer extends StorageBackend {
     private final StorageBackend cache;
     private final StorageBackend onMiss;
+    private final Object[] stripes = new Object[64];
+
+    private Object stripe(long key) {
+        return this.stripes[(int) HashCommon.mix(key) & (this.stripes.length - 1)];
+    }
 
     public ReadonlyCachingLayer(StorageBackend cache, StorageBackend onMiss) {
         this.cache = cache;
         this.onMiss = onMiss;
+        java.util.Arrays.setAll(this.stripes, i -> new Object());
     }
 
     @Override
     public MemoryBuffer getSectionData(long key, MemoryBuffer scratch) {
-        var result = this.cache.getSectionData(key, scratch);
-        if (result != null) {
+        // A slow source read must not fill the cache over a newer write for this section.
+        synchronized (stripe(key)) {
+            var result = this.cache.getSectionData(key, scratch);
+            if (result != null) return result;
+            result = this.onMiss.getSectionData(key, scratch);
+            if (result != null) this.cache.setSectionData(key, result);
             return result;
         }
-        result = this.onMiss.getSectionData(key, scratch);
-        if (result != null) {
-            this.cache.setSectionData(key, result);
-        }
-        return result;
     }
 
     @Override
@@ -44,12 +50,16 @@ public class ReadonlyCachingLayer extends StorageBackend {
 
     @Override
     public void setSectionData(long key, MemoryBuffer data) {
-        this.cache.setSectionData(key, data);
+        synchronized (stripe(key)) {
+            this.cache.setSectionData(key, data);
+        }
     }
 
     @Override
     public void deleteSectionData(long key) {
-        this.cache.deleteSectionData(key);
+        synchronized (stripe(key)) {
+            this.cache.deleteSectionData(key);
+        }
     }
 
     @Override

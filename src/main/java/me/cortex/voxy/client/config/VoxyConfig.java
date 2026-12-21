@@ -12,14 +12,17 @@ import me.cortex.voxy.common.util.cpu.CpuLayout;
 import me.cortex.voxy.commonImpl.VoxyCommon;
 import net.fabricmc.loader.api.FabricLoader;
 
-import java.io.FileReader;
 import java.io.IOException;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.Locale;
 
 public class VoxyConfig {
+    static final float DEFAULT_SUBDIVISION_SIZE = 64f;
     public static final int MAX_FOG_DISTANCE = 128;
 
     private static final Gson GSON = new GsonBuilder()
@@ -35,7 +38,7 @@ public class VoxyConfig {
     public boolean ingestEnabled = true;
     public float sectionRenderDistance = 16;
     public int serviceThreads = (int) Math.max(CpuLayout.getCoreCount()/1.5, 1);
-    public float subDivisionSize = 64;
+    public float subDivisionSize = DEFAULT_SUBDIVISION_SIZE;
     public String fogMode;
     // Distances are in chunks. Zero keeps Minecraft's fog distance.
     public int netherFogDistance = 0;
@@ -80,7 +83,7 @@ public class VoxyConfig {
 
     void sanitize() {
         serviceThreads = Math.clamp(serviceThreads, 1, Math.max(1, CpuLayout.getCoreCount()));
-        subDivisionSize = Float.isFinite(subDivisionSize) ? Math.clamp(subDivisionSize, 28f, 256f) : 64f;
+        subDivisionSize = Float.isFinite(subDivisionSize) ? Math.clamp(subDivisionSize, 28f, 256f) : DEFAULT_SUBDIVISION_SIZE;
         // Persist the desktop range. Only the active renderer applies the GL 4.1 cap.
         sectionRenderDistance = Float.isFinite(sectionRenderDistance)
                 ? Math.clamp(sectionRenderDistance, 10 / 16f, 64f) : 16f;
@@ -88,49 +91,63 @@ public class VoxyConfig {
         endFogDistance = Math.clamp(endFogDistance, 0, MAX_FOG_DISTANCE);
     }
 
+    // A broken file must survive both startup and automatic Sodium storage callbacks.
+    private boolean loadFailed;
+
     private static VoxyConfig loadOrCreate() {
-        if (VoxyCommon.isAvailable()) {
-            var path = getConfigPath();
-            if (Files.exists(path)) {
-                try (FileReader reader = new FileReader(path.toFile())) {
-                    var conf = GSON.fromJson(reader, VoxyConfig.class);
-                    if (conf != null) {
-                        conf.sanitize();
-                        conf.save();
-                        return conf;
-                    } else {
-                        Logger.error("Failed to load voxy config, resetting");
-                    }
-                } catch (IOException e) {
-                    Logger.error("Could not load config", e);
-                } catch (JsonParseException e) {
-                    Logger.error("Could not parse config", e);
-                }
-                Logger.info("Error during config loading, creating new");
-            } else {
-                Logger.info("Config file doesnt exist, creating new");
+        if (VoxyCommon.isAvailable()) return loadOrCreate(getConfigPath());
+        var config = new VoxyConfig();
+        config.enabled = false;
+        config.enableRendering = false;
+        return config;
+    }
+
+    static VoxyConfig loadOrCreate(Path path) {
+        try {
+            if (Files.notExists(path)) {
+                var initial = new VoxyConfig();
+                Files.writeString(path, GSON.toJson(initial), StandardOpenOption.CREATE_NEW);
+                return initial;
             }
-            var config = new VoxyConfig();
-            config.save();
+            var config = GSON.fromJson(Files.readString(path), VoxyConfig.class);
+            if (config == null) throw new JsonParseException("Expected a Voxy configuration object");
+            config.sanitize();
             return config;
-        } else {
-            var config = new VoxyConfig();
-            config.enabled = false;
-            config.enableRendering = false;
-            return config;
+        } catch (IOException | JsonParseException e) {
+            Logger.error("Cannot load " + path + ". Using temporary defaults. Repair or move the file and restart to save settings.", e);
+            var fallback = new VoxyConfig();
+            fallback.loadFailed = true;
+            return fallback;
         }
     }
 
     public void save() {
-        if (!VoxyCommon.isAvailable()) {
-            Logger.info("Not saving config since voxy is unavalible");
+        if (!VoxyCommon.isAvailable()) return;
+        save(getConfigPath());
+    }
+
+    void save(Path path) {
+        if (this.loadFailed) {
+            Logger.warn("Keeping the unreadable Voxy configuration at " + path + " unchanged");
             return;
         }
-
         try {
-            Files.writeString(getConfigPath(), GSON.toJson(this));
+            // Preserve a user-supplied symbolic link and never truncate the previous file.
+            var target = Files.isSymbolicLink(path) ? path.toRealPath() : path.toAbsolutePath();
+            var data = GSON.toJson(this);
+            var staged = Files.createTempFile(target.getParent(), "voxy-config-", ".tmp");
+            try {
+                Files.writeString(staged, data);
+                try {
+                    Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(staged, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(staged);
+            }
         } catch (IOException e) {
-            Logger.error("Failed to write config file", e);
+            Logger.error("Failed to write config file " + path, e);
         }
     }
 

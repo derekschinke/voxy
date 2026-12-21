@@ -307,12 +307,14 @@ public class SoftwareRasterizer {
             colour = ((int) (Math.clamp(u,0,1)*MSK))|(((int) (Math.clamp(v,0,1)*MSK))<<16);
         }
 
-        //Stencil increment first
-        this.framebuffer[index] += (1L<<32);
+        // A model with many overlapping parts must not wrap the count into the tint bit.
+        if ((this.framebuffer[index] & STENCIL_MASK) != STENCIL_MASK) {
+            this.framebuffer[index] += 1L << 32;
+        }
 
-        //Funny jank depth test
+        // Reserve the clear depth. Subtract one unit in the depth field, preserving stencil and colour.
         long depthVal = ((long) (((double)z)*((1<<24)-1)))<<(64-24);
-        if (depthVal == DEPTH_MASK) depthVal--;//We wanto render _something_ at least
+        if (depthVal == DEPTH_MASK) depthVal -= 1L << 40;
         if (this.drawingTranslucentLayers) {
             //Only a nearer opaque pixel hides it. A pixel at the same depth passes, as it does in the test below.
             if (Long.compareUnsigned(this.opaqueDepth[index],depthVal)<0) {

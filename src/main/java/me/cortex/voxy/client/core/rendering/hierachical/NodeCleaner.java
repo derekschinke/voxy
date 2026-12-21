@@ -139,7 +139,7 @@ public class NodeCleaner implements INodeCleaner {
     }
 
     private boolean shouldCleanGeometry() {
-        return INodeCleaner.needsEviction(this.nodeManager.getGeometryCapacity(), this.nodeManager.getUsedGeometryCapacity());
+        return this.nodeManager.needsGeometryEviction();
     }
 
     @Override

@@ -78,6 +78,17 @@ public final class ActiveSectionTracker {
     }
 
     public WorldSection acquire(long key, boolean nullOnEmpty) {
+        // A lookup can hit the active set, wait on a loader or reuse an LRU entry.
+        // Each path owns one reference and must agree on whether the section exists.
+        var section = this.acquireResident(key);
+        if (nullOnEmpty && section.missingFromStorage) {
+            section.release();
+            return null;
+        }
+        return section;
+    }
+
+    private WorldSection acquireResident(long key) {
         //TODO: add optional verification check to ensure this (or other critical systems) arnt being called on the render or server thread
         if (this.engine != null) this.engine.lastActiveTime = System.currentTimeMillis();
         int index = this.getCacheArrayIndex(key);
@@ -177,6 +188,7 @@ public final class ActiveSectionTracker {
 
                 //TODO: REWRITE THE section tracker _again_ to not be so shit and jank, and so that Arrays.fill is not 10% of the execution time
                 if (status == 1) {
+                    section.missingFromStorage = true;
                     //We need to set the data to air as it is undefined state
                     int sky = 15;
                     int block = 0;
@@ -188,15 +200,9 @@ public final class ActiveSectionTracker {
             section.acquire(preAcquireCount);//pre acquire amount
             VolatileHolder.POST_ACQUIRE_COUNT.set(holder, preAcquireCount);
 
-            //TODO: mark if the section was loaded null
-
             VarHandle.storeStoreFence();//Do not reorder setting this object
             holder.obj = section;
             VarHandle.releaseFence();
-            if (nullOnEmpty && status == 1) {//If its air return null as stated, release the section aswell
-                section.release();
-                return null;
-            }
             return section;
         } else {
             //TODO: mark the time the loading started in nanos, then here if it has been a while, spin lock, else jump back to the executing service and do work
@@ -224,7 +230,7 @@ public final class ActiveSectionTracker {
                 //lock.unlock();
 
                 //We failed everything, try get it again
-                return this.acquire(key, nullOnEmpty);
+                return this.acquireResident(key);
             }
         }
     }

@@ -1,6 +1,7 @@
 package me.cortex.voxy.commonImpl;
 
 import me.cortex.voxy.common.Logger;
+import me.cortex.voxy.common.DebugUtils;
 import me.cortex.voxy.common.config.section.SectionStorage;
 import me.cortex.voxy.common.thread.ServiceManager;
 import me.cortex.voxy.common.thread.UnifiedServiceThreadPool;
@@ -210,6 +211,8 @@ public abstract class VoxyInstance {
         this.worldCleaner.interrupt();
         try {
             this.worldCleaner.join();
+            // An active repair can still enqueue writes, so drain it before the saving service.
+            DebugUtils.awaitVerifications(this);
         } catch (InterruptedException e) {
             throw new RuntimeException(e);
         }

@@ -4,13 +4,13 @@ import me.cortex.voxy.client.core.gl.Capabilities;
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.gl.GlTexture;
 import me.cortex.voxy.client.core.model.ModelFactory;
+import me.cortex.voxy.client.core.rendering.section.geometry.BasicSectionGeometryData;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.ThreadUtils;
 import me.cortex.voxy.common.util.TrackedObject;
 
 import java.util.ArrayList;
 
-import static org.lwjgl.opengl.ARBSparseBuffer.GL_SPARSE_STORAGE_BIT_ARB;
 import static org.lwjgl.opengl.GL11.GL_RGBA8;
 import static org.lwjgl.opengl.GL11C.*;
 
@@ -58,33 +58,7 @@ public class RenderResourceReuse {
                 driverMemory = Capabilities.INSTANCE.getFreeDedicatedGpuMemory();
             }
 
-            glGetError();//Clear any errors
-            if (!(Capabilities.INSTANCE.isNvidia&& ThreadUtils.isWindows&&Capabilities.INSTANCE.sparseBuffer)) {//This hack makes it so it doesnt crash on renderdoc
-                buffer = new GlBuffer(capacity, false);//Only do this if we are not on nvidia
-                //TODO: FIXME: TEST, see if the issue is that we are trying to zero the entire buffer, try only zeroing increments
-                // or dont zero it at all
-            } else {
-                Logger.info("Running on nvidia, using workaround sparse buffer allocation");
-            }
-            int error = glGetError();
-            if (error != GL_NO_ERROR || buffer == null) {
-                if ((buffer == null || error == GL_OUT_OF_MEMORY) && Capabilities.INSTANCE.sparseBuffer) {
-                    if (buffer != null) {
-                        Logger.error("Failed to allocate geometry buffer, attempting workaround with sparse buffers");
-                        buffer.free();
-                    }
-                    buffer = new GlBuffer(capacity, GL_SPARSE_STORAGE_BIT_ARB);
-                    //buffer.zero();
-                    error = glGetError();
-                    if (error != GL_NO_ERROR) {
-                        buffer.free();
-                        throw new IllegalStateException("Unable to allocate geometry buffer using workaround, got gl error " + error + ". Failed to allocate buffer of size "+capacity);
-                    }
-                } else {
-                    if (buffer != null) buffer.free();
-                    throw new IllegalStateException("Unable to allocate geometry buffer, got gl error " + error + ". Failed to allocate buffer of size "+capacity);
-                }
-            }
+            buffer = BasicSectionGeometryData.allocateGeometry(capacity);
             String extra = "";
             if (driverMemory != -1) {
                 extra = ", driver stated " + (driverMemory/(1024*1024)) + "Mb of free memory";

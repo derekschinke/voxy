@@ -56,6 +56,8 @@ public final class WorldSection {
     volatile byte nonEmptyChildren;
 
     final ActiveSectionTracker tracker;
+    // Placeholder air is unknown terrain until an update supplies actual data.
+    volatile boolean missingFromStorage;
     volatile boolean inSaveQueue;
     volatile boolean isDirty;
 
@@ -217,6 +219,7 @@ public final class WorldSection {
         int idx = getIndex(x,y,z);
         long old = this.data[idx];
         this.data[idx] = id;
+        this.missingFromStorage = false;
         return old;
     }
 
@@ -295,6 +298,7 @@ public final class WorldSection {
     }
 
     public void markDirty() {
+        this.missingFromStorage = false;
         IS_DIRTY_HANDLE.getAndSet(this, true);
     }
 

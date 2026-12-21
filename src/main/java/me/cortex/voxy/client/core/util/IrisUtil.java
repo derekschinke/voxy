@@ -49,11 +49,16 @@ public class IrisUtil {
     }
 
     public static boolean hasTerrainPatch() {
+        return terrainPatchPipeline() != null;
+    }
+
+    /** Opaque identity avoids an Iris type in callers that can run without the mod. */
+    public static Object terrainPatchPipeline() {
         if (!irisPipelineActive() || Boolean.getBoolean("voxy.disablePackLighting")
-                || Boolean.getBoolean("voxy.disableIrisIntegration")) return false;
+                || Boolean.getBoolean("voxy.disableIrisIntegration")) return null;
         var manager = Iris.getPipelineManager();
         return manager != null && manager.getPipelineNullable() instanceof me.cortex.voxy.client.iris.IGetVoxyPatchData data
-                && data.voxy$getPatchData() != null && data.voxy$getPatchData().getPatchOpaqueSource() != null;
+                && data.voxy$getPatchData() != null && data.voxy$getPatchData().getPatchOpaqueSource() != null ? data : null;
     }
 
     public static boolean irisShadowActive() {

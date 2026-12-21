@@ -5,6 +5,8 @@ import me.cortex.voxy.client.core.vk.VulkanContext;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.vulkan.VK10;
 
+import java.util.List;
+
 /** CPU-only coverage of the Vulkan decisions made before any draw is submitted. */
 public final class VulkanParityTest {
     private static void require(boolean condition, String message) {
@@ -50,7 +52,7 @@ public final class VulkanParityTest {
         var released = new java.util.HashSet<Integer>();
         var group = new VkTerrainPipelines<Integer>(id -> require(released.add(id), "double release " + id));
         int color = VK10.VK_FORMAT_R8G8B8A8_UNORM, depth = VK10.VK_FORMAT_D32_SFLOAT_S8_UINT;
-        var key = new VkTerrainPipelines.Key(color, depth, "none", false);
+        var key = new VkTerrainPipelines.Key(color, depth, "none", false, null);
 
         // First activation of an opaque-only pack. The built-in water shader
         // inherits a dual-source blend unsupported on the selected device.
@@ -60,7 +62,7 @@ public final class VulkanParityTest {
             VkIrisTerrain.validateBlends(new Blend[]{rule}, true, 0);
         }), "dual-source");
         require(released.equals(java.util.Set.of(1)) && group.opaque == null
-                && !group.matches(color, depth, "none", false), "incomplete Iris pipelines escaped");
+                && !group.matches(key), "incomplete Iris pipelines escaped");
 
         // The late composite reuses the format key. Every default pass is independent.
         group.rebuild(key, () -> {
@@ -77,8 +79,8 @@ public final class VulkanParityTest {
             group.otherWritingDepth = 12;
             group.flatWater = 13;
         });
-        require(group.matches(color, depth, "none", false) && !group.matches(color, depth, "water", false)
-                && !group.matches(color, depth, "none", true), "fallback cache key");
+        require(group.matches(key) && !group.matches(new VkTerrainPipelines.Key(color, depth, "water", false, null))
+                && !group.matches(new VkTerrainPipelines.Key(color, depth, "none", true, null)), "fallback cache key");
 
         rejects(() -> group.rebuild(key, () -> {
             group.opaque = 14;
@@ -86,7 +88,7 @@ public final class VulkanParityTest {
             throw new IllegalStateException("failed pipeline creation");
         }), "failed pipeline creation");
         require(released.size() == 15 && group.opaque == null && group.flatWater == null && group.fluid == null
-                && !group.matches(color, depth, "none", false), "partial reload retained state");
+                && !group.matches(key), "partial reload retained state");
         group.clear();
         group.rebuild(key, () -> {
             group.opaque = 16;
@@ -95,13 +97,88 @@ public final class VulkanParityTest {
         group.clear();
         group.clear();
         require(released.size() == 17 && group.irisTranslucent == null
-                && !group.matches(color, depth, "none", false), "shutdown retained pipelines");
+                && !group.matches(key), "shutdown retained pipelines");
+    }
+
+    private static void fixedDrawCoverage() {
+        var left = new VkFixedDrawCounts();
+        var right = new VkFixedDrawCounts();
+        require(left.opaque() == 0, "no previous opaque buffer");
+        long first = left.begin(1, true);
+        require(left.opaque() == 8 && left.translucent() == 1 && left.temporal() == 7,
+                "missing first-frame commands");
+        long second = left.begin(50_000, false);
+        right.begin(3, false);
+        left.accept(first, 1, 1, 1);
+        require(left.opaque() == 350_000 && left.temporal() == VkViewport.TEMPORAL_DRAW_COUNT
+                && left.translucent() == 50_000, "delayed callback truncated camera turn");
+        left.accept(second, 120_000, 17, 9);
+        require(left.opaque() == 120_000 && left.temporal() == 9 && left.translucent() == 17,
+                "completed capture did not use exact counts");
+        require(right.opaque() == 21 && right.translucent() == 3 && right.temporal() == 21, "eye contamination");
+        var random = new java.util.Random(2604);
+        for (int i = 0; i < 100_000; i++) {
+            int sections = random.nextInt(1_048_577);
+            boolean water = random.nextBoolean();
+            long current = left.begin(sections, water);
+            left.accept(current - 1, 0, 0, 0);
+            int opaque = Math.min(VkViewport.OPAQUE_DRAW_COUNT, sections * (water ? 8 : 7));
+            int temporal = Math.min(VkViewport.TEMPORAL_DRAW_COUNT, sections * 7);
+            int translucent = Math.min(VkViewport.TRANSLUCENT_DRAW_COUNT, sections);
+            require(left.opaque() == opaque && left.translucent() == translucent && left.temporal() == temporal,
+                    "command bound");
+            int a = random.nextInt(opaque + 1), b = random.nextInt(translucent + 1), c = random.nextInt(temporal + 1);
+            left.accept(current, a, b, c);
+            require(left.opaque() == a && left.translucent() == b && left.temporal() == c, "exact callback");
+        }
+        left.accept(left.begin(Integer.MAX_VALUE, true), -1, -1, -1);
+        require(left.opaque() == VkViewport.OPAQUE_DRAW_COUNT && left.temporal() == VkViewport.TEMPORAL_DRAW_COUNT
+                && left.translucent() == VkViewport.TRANSLUCENT_DRAW_COUNT, "unsigned command limits");
+        left.begin(0, false);
+        require(left.opaque() == 0 && left.translucent() == 0 && left.temporal() == 0, "empty view");
+        System.out.println("PASS 100000 fixed draw generations, startup, stale counts, eye isolation and capture");
+    }
+
+    private static void packFallback() {
+        var iris = new VkIrisTerrain(null, null);
+        Object first = new String("same data"), second = new String("same data");
+        require(!iris.usesPackTargets(null) && iris.usesPackTargets(first), "initial mode");
+        iris.recorded(first, false);
+        require(!iris.usesPackTargets(first) && iris.output().contains("fallback"), "late fallback hidden");
+        require(iris.usesPackTargets(second), "fallback followed pipeline replacement");
+        iris.recorded(first, true);
+        require(iris.usesPackTargets(first) && iris.output().contains("Iris"), "resized targets not restored");
+        iris.recorded(null, false);
+        require(!iris.usesPackTargets(null) && !iris.output().contains("fallback"), "disabled pack");
+        require(VkIrisTerrain.scaledExtent(1, .25f) == 1 && VkIrisTerrain.scaledExtent(17, .5f) == 8,
+                "scaled blank and exported depth disagree");
+        for (float scale : new float[]{0, -1, Float.NaN, Float.POSITIVE_INFINITY})
+            rejects(() -> VkIrisTerrain.scaledExtent(1, scale), "Invalid Iris render extent");
+        var outputs = new java.util.ArrayList<>(List.of(37, 43));
+        var formats = new VkTerrainPipelines.Formats(outputs, List.of(37));
+        var group = new VkTerrainPipelines<Integer>(id -> {});
+        group.rebuild(new VkTerrainPipelines.Key(37, 130, "", false, formats), () -> group.opaque = 1);
+        outputs.clear();
+        require(group.matches(new VkTerrainPipelines.Key(37, 130, "", false,
+                new VkTerrainPipelines.Formats(List.of(37, 43), List.of(37)))), "format metadata retained views");
+        for (var changed : List.of(new VkTerrainPipelines.Formats(List.of(43, 37), List.of(37)),
+                new VkTerrainPipelines.Formats(List.of(37, 43), List.of(43)),
+                new VkTerrainPipelines.Formats(List.of(37), List.of(37)),
+                new VkTerrainPipelines.Formats(List.of(37, 43), List.of()))) {
+            require(!group.matches(new VkTerrainPipelines.Key(37, 130, "", false, changed)),
+                    "reused incompatible target formats");
+        }
+        require(!group.matches(new VkTerrainPipelines.Key(37, 130, "", false, null)), "early pipeline in late pass");
+        group.clear();
+        System.out.println("PASS Vulkan fallback menu, pipeline identity, scaled depth and attachment cache");
     }
 
     public static void main(String[] args) throws Exception {
         me.cortex.voxy.client.core.rendering.hierachical.CaptureWorkTest.verify();
         blends();
         partialPipelines();
+        packFallback();
+        fixedDrawCoverage();
         // There must be no borrowed views to clean up after a skipped Iris frame,
         // including returns before VkFrameCtx.beginFrame and failures during resize.
         for (var field : VkTerrainRenderer.class.getDeclaredFields()) {

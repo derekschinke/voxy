@@ -24,6 +24,7 @@ public class VkViewport extends Viewport<VkViewport> {
     // A capture traversal can replace geometry before its draw list is rebuilt.
     // Never reuse those old offsets if the batch exceeded its deadline.
     boolean captureDrawsInvalid;
+    final VkFixedDrawCounts fixedCounts = new VkFixedDrawCounts();
     public final VkBuffer drawCountCallBuffer;
     public final VkBuffer drawCallBuffer;
     public final VkBuffer positionScratchBuffer;
@@ -76,6 +77,10 @@ public class VkViewport extends Viewport<VkViewport> {
         return false;
     }
 
+    protected VkImage2D createTarget(int format, int usage, int aspect) {
+        return new VkImage2D(this.ctx, this.width, this.height, 1, format, usage, aspect, false);
+    }
+
     /** (Re)creates the offscreen targets on size change; true if recreated. */
     public boolean ensureTargets() {
         if (this.width <= 0 || this.height <= 0) return false;
@@ -84,20 +89,17 @@ public class VkViewport extends Viewport<VkViewport> {
         VkImage2D colour = null, colourSSAO = null, depthStencil = null, depthBound = null;
         long depthSampleView;
         try {
-            colour = new VkImage2D(this.ctx, this.width, this.height, 1,
-                    VK_FORMAT_R8G8B8A8_UNORM,
+            colour = createTarget(VK_FORMAT_R8G8B8A8_UNORM,
                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                    VK_IMAGE_ASPECT_COLOR_BIT, false);
-            colourSSAO = new VkImage2D(this.ctx, this.width, this.height, 1,
-                    VK_FORMAT_R8G8B8A8_UNORM,
+                    VK_IMAGE_ASPECT_COLOR_BIT);
+            colourSSAO = createTarget(VK_FORMAT_R8G8B8A8_UNORM,
                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT
                             //-Dvoxy.debugFluidMarker=true copies one texel of this image back.
                             | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                    VK_IMAGE_ASPECT_COLOR_BIT, false);
-            depthStencil = new VkImage2D(this.ctx, this.width, this.height, 1,
-                    VK_FORMAT_D32_SFLOAT_S8_UINT,
+                    VK_IMAGE_ASPECT_COLOR_BIT);
+            depthStencil = createTarget(VK_FORMAT_D32_SFLOAT_S8_UINT,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                    VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, false);
+                    VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
             //Mesa's Intel driver segfaults on a render pass whose depth attachment is a
             // mutable-format D32_SFLOAT_S8_UINT image, so the image keeps its single format.
             //The view the shaders sample names the depth aspect only. Vulkan does not allow a
@@ -109,15 +111,17 @@ public class VkViewport extends Viewport<VkViewport> {
             depthSampleView = SAMPLE_COMBINED_DEPTH_VIEW
                     ? depthStencil.view
                     : depthStencil.createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT);
-            depthBound = new VkImage2D(this.ctx, this.width, this.height, 1,
-                    VK_FORMAT_D32_SFLOAT,
+            depthBound = createTarget(VK_FORMAT_D32_SFLOAT,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                    VK_IMAGE_ASPECT_DEPTH_BIT, false);
+                    VK_IMAGE_ASPECT_DEPTH_BIT);
         } catch (RuntimeException | Error failure) {
             if (colour != null) colour.free();
             if (colourSSAO != null) colourSSAO.free();
             if (depthStencil != null) depthStencil.free();
             if (depthBound != null) depthBound.free();
+            // Restore the size as well as the images. A caller may ask for the
+            // lazy opaque depth copy while recovering from a failed resize.
+            if (this.colour != null) setScreenSize(this.colour.width, this.colour.height);
             throw failure;
         }
         this.releaseTargets();
@@ -136,10 +140,9 @@ public class VkViewport extends Viewport<VkViewport> {
      */
     public VkImage2D opaqueDepthCopy() {
         if (this.opaqueDepthCopy == null) {
-            this.opaqueDepthCopy = new VkImage2D(this.ctx, this.width, this.height, 1,
-                    VK_FORMAT_R32_SFLOAT,
+            this.opaqueDepthCopy = createTarget(VK_FORMAT_R32_SFLOAT,
                     VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                    VK_IMAGE_ASPECT_COLOR_BIT, false);
+                    VK_IMAGE_ASPECT_COLOR_BIT);
         }
         return this.opaqueDepthCopy;
     }

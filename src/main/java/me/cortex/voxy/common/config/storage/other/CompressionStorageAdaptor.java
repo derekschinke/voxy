@@ -34,8 +34,11 @@ public class CompressionStorageAdaptor extends DelegatingStorageAdaptor {
 
     @Override
     public void close() {
-        this.compressor.close();
-        super.close();
+        try {
+            this.compressor.close();
+        } finally {
+            super.close();
+        }
     }
 
     public static class Config extends DelegateStorageConfig {
@@ -43,7 +46,17 @@ public class CompressionStorageAdaptor extends DelegatingStorageAdaptor {
 
         @Override
         public StorageBackend build(ConfigBuildCtx ctx) {
-            return new CompressionStorageAdaptor(this.compressor.build(ctx), this.delegate.build(ctx));
+            var codec = this.compressor.build(ctx);
+            try {
+                return new CompressionStorageAdaptor(codec, this.delegate.build(ctx));
+            } catch (RuntimeException | Error failure) {
+                try {
+                    codec.close();
+                } catch (RuntimeException | Error cleanup) {
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
         }
 
         public static String getConfigTypeName() {

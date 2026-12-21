@@ -138,6 +138,16 @@ public final class IrisShaderPatchRegression {
         String declarations = "uniform highp float viewWidth, viewHeight; uniform sampler2D a,b;";
         check(PackUniforms.splitDeclarations(declarations).equals("uniform highp float viewWidth;uniform highp float viewHeight;"
                 + " uniform sampler2D a;uniform sampler2D b;"), "grouped uniforms and samplers");
+        var requested = new java.util.LinkedHashMap<>(Map.of("packOverride", "sampler2DShadow"));
+        var code = PackUniforms.discoverSamplers(requested, PackUniforms.splitDeclarations("""
+                // uniform sampler2DShadow shadowtex0;
+                /* uniform samplerCube invalid;
+                   vec3 old = texture(invalid, dir).rgb; */
+                uniform sampler2D shadowtex0, packOverride;
+                uniform highp sampler3D other;
+                """));
+        check(requested.equals(Map.of("packOverride", "sampler2DShadow", "shadowtex0", "sampler2D",
+                "other", "sampler3D")) && !code.contains("invalid"), "sampler declarations, comments and overrides");
     }
 
     // A water patch shares a helper with a color input and has two depth exits.
@@ -211,6 +221,15 @@ public final class IrisShaderPatchRegression {
         check(offsets.contains("textureGrad(vxPackedTerrainDepth, uv, dx, dy).r")
                 && offsets.contains("textureOffset(vxPackedTerrainDepth, uv, ivec2(-1, 2)).g")
                 && offsets.contains("texelFetchOffset(vxPackedTerrainDepth, p, 0, ivec2(0)).r"), "packed depth offsets");
+        String paired = """
+                uniform sampler2D vxDepthTexOpaque;
+                uniform highp sampler2D vxDepthTexTrans;
+                float z = texture(vxDepthTexOpaque, vec2(texture(vxDepthTexTrans, p).s)).r;
+                """;
+        check(Gl41PackedDepth.adapt(paired).contains("(1.0 - texture(vxPackedTerrainDepth, "
+                + "vec2((1.0 - texture(vxPackedTerrainDepth, p).g))).r)"), "nested packed water reads");
+        String indirect = paired + "float d = readBoth(vxDepthTexOpaque, vxDepthTexTrans);";
+        check(Gl41PackedDepth.adapt(indirect).equals(indirect), "avoid third active depth sampler");
         VulkanVoxyFrame.clear();
         check(VulkanVoxyFrame.width(false, 700) == 700 && VulkanVoxyFrame.height(true, 512) == 512
                 && VulkanVoxyFrame.depthView(true) == 0, "Vulkan frame teardown");

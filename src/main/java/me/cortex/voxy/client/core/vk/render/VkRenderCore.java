@@ -356,9 +356,11 @@ public class VkRenderCore {
         }
         boolean prepared = false;
         boolean viewPrepared = false;
+        // Retire prior counts before consuming the previous opaque command list.
+        // This poll never waits for a host submit that is still open.
+        downloadStream.tick();
+        if (!capture) frameCtx.pollRetired();
         if (capture) {
-            // Queue copies left by the last host frame before polling its fence.
-            downloadStream.tick();
             if (frameCtx.canPrepareCapture(budget) && budget.drainColumns(() ->
                     renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ))) {
                 // Use the same view offset in every capture traversal and draw,
@@ -407,7 +409,6 @@ public class VkRenderCore {
                 viewport.hiZ.buildMipChain(viewport.depthSampleView, viewport.width, viewport.height);
                 viewport.hiZ.pollReferenceCheck(this.downloadStream);
                 this.compositor.offscreenToAttachment(viewport);
-                this.downloadStream.tick();
                 traverse(viewport);
                 this.terrainRenderer.buildDrawCalls(viewport);
                 this.terrainRenderer.renderTemporal(viewport, drawTargets);
@@ -471,6 +472,8 @@ public class VkRenderCore {
             this.frameCtx.endFrame();
             this.frameCtx.pollRetired();
         }
+        irisTerrain.recorded(targets == null ? me.cortex.voxy.client.core.util.IrisUtil.terrainPatchPipeline() : null,
+                targets != null);
         me.cortex.voxy.client.core.VoxyTerrainRendering.onFrameRecorded();
     }
 
@@ -586,8 +589,13 @@ public class VkRenderCore {
         this.renderDistanceTracker.setRenderDistance((int) Math.ceil(renderDistance + 1));
     }
 
+    public boolean usesPackTargets(Object pipeline) {
+        return irisTerrain.usesPackTargets(pipeline);
+    }
+
     public void addDebugInfo(List<String> debug) {
         debug.add("VK host mode: " + VulkanBackend.statusLine());
+        debug.add("VK output: " + irisTerrain.output());
         debug.add("VkBuf [#/Mb]: [" + VkBuffer.getCount() + "/"
                 + (VkBuffer.getTotalSize() / 1_000_000) + "]");
         this.modelService.addDebugData(debug);

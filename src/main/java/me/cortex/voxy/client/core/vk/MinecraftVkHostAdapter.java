@@ -75,6 +75,12 @@ public final class MinecraftVkHostAdapter implements IVkHost {
     }
 
     @Override
+    public void queueAfterSubmit(Runnable destroy) {
+        var encoder = (VulkanCommandEncoder) this.device.createCommandEncoder();
+        encoder.queueForDestroy(destroy::run);
+    }
+
+    @Override
     public VkCommandBuffer frameCommandBuffer() {
         //MC's persistent per-frame encoder; the command buffer it is currently
         // recording into (null outside a render pass)

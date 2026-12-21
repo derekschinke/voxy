@@ -11,6 +11,7 @@ import java.util.List;
 
 public final class EmptyNodeTest {
     public static void main(String[] args) {
+        GeometryAdmissionTest.verify();
         long root = WorldEngine.getWorldSectionId(3, 0, 0, 0);
         long branch = WorldEngine.getWorldSectionId(2, 0, 0, 0);
         long first = WorldEngine.getWorldSectionId(1, 0, 0, 0);

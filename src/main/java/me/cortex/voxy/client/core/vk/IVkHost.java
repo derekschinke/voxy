@@ -33,4 +33,9 @@ public interface IVkHost {
      * no command. Poll it with {@code awaitCompletion(0)}; close it when done with it.
      */
     GpuFence fenceForCurrentSubmit();
+
+    /** Run on the render thread when the current submit has completed or been discarded. */
+    default void queueAfterSubmit(Runnable destroy) {
+        throw new IllegalStateException("Host does not support deferred teardown");
+    }
 }

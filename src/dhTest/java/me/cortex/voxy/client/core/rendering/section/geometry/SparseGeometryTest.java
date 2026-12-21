@@ -4,6 +4,7 @@ import static me.cortex.voxy.client.core.rendering.section.geometry.BasicSection
 
 public class SparseGeometryTest {
     public static void main(String[] args) {
+        GeometryPressureTest.verify();
         var oldErrors = new java.util.ArrayDeque<>(java.util.List.of(1280, 1282, 0, 1285));
         var logged = new java.util.ArrayList<Integer>();
         BasicSectionGeometryData.drainPriorErrors(oldErrors::removeFirst, logged::add);

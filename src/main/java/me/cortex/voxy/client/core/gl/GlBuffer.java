@@ -2,8 +2,6 @@ package me.cortex.voxy.client.core.gl;
 
 import me.cortex.voxy.common.util.MemoryBuffer;
 import me.cortex.voxy.common.util.TrackedObject;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.system.MemoryUtil;
 
 import static org.lwjgl.opengl.ARBSparseBuffer.GL_SPARSE_STORAGE_BIT_ARB;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
@@ -82,13 +80,21 @@ public class GlBuffer extends TrackedObject implements me.cortex.voxy.client.cor
     }
 
     public GlBuffer fill(int data) {
-        //Clear unpack values
-        //Fixed in mesa commit a5c3c452
-        glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
-        glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-
-        MemoryUtil.memPutInt(SCRATCH, data);
-        nglClearNamedBufferData(this.id, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, SCRATCH);
+        // Some Mesa versions apply unpack state even to a buffer clear.
+        // Keep the host offsets intact for the next texture upload.
+        int rows = glGetInteger(GL_UNPACK_SKIP_ROWS);
+        int pixels = glGetInteger(GL_UNPACK_SKIP_PIXELS);
+        int swap = glGetInteger(GL_UNPACK_SWAP_BYTES);
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+            glClearNamedBufferData(this.id, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, stack.ints(data));
+        } finally {
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, swap);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, pixels);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, rows);
+        }
         return this;
     }
 
@@ -103,6 +109,4 @@ public class GlBuffer extends TrackedObject implements me.cortex.voxy.client.cor
     public GlBuffer name(String name) {
         return GlDebug.name(name, this);
     }
-
-    private static final long SCRATCH = MemoryUtil.nmemAlloc(4);
 }

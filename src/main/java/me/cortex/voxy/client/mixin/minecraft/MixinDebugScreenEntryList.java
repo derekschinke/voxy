@@ -32,6 +32,6 @@ public abstract class MixinDebugScreenEntryList {
             }
         }
 
-        DebugEntries.onRebuild(this.allStatuses, this.currentlyEnabled);
+        DebugEntries.onRegistryRebuild(this.allStatuses);
     }
 }

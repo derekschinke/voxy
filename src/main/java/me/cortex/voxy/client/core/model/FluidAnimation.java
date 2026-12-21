@@ -50,7 +50,7 @@ public final class FluidAnimation {
     private final int columns;
     private final int[] frames;
     private final int[] times;
-    private final int loopTicks;
+    private final long loopTicks;
 
     //Atlas rectangle of the sprite content, in texels of the block atlas.
     private final int atlasX;
@@ -74,7 +74,7 @@ public final class FluidAnimation {
         this.atlasY = atlasY;
         this.atlasWidth = atlasWidth;
         this.atlasHeight = atlasHeight;
-        int loop = 0;
+        long loop = 0;
         for (int time : times) loop += time;
         this.loopTicks = Math.max(1, loop);
     }
@@ -93,8 +93,6 @@ public final class FluidAnimation {
             Optional<Resource> resource = resources.getResource(file);
             if (resource.isEmpty()) return null;
 
-            int[] frames;
-            int[] times;
             try (var in = resource.get().open();
                  NativeImage image = NativeImage.read(in)) {
                 Optional<AnimationMetadataSection> animation = readMetadata(resources, meta);
@@ -102,53 +100,59 @@ public final class FluidAnimation {
                     Logger.warn("Animated texture " + id + " has no animation metadata, the LOD copy stays on one frame");
                     return null;
                 }
-                AnimationMetadataSection section = animation.get();
-                int frameWidth = section.frameWidth().orElse(Math.min(image.getWidth(), image.getHeight()));
-                int frameHeight = section.frameHeight().orElse(frameWidth);
-                int count = (image.getWidth() / frameWidth) * (image.getHeight() / frameHeight);
-                List<AnimationFrame> list = section.frames().orElse(null);
-                if (list == null || list.isEmpty()) {
-                    //No frame list: every frame of the sheet once, in order.
-                    frames = new int[count];
-                    times = new int[count];
-                    for (int i = 0; i < count; i++) {
-                        frames[i] = i;
-                        times[i] = section.defaultFrameTime();
-                    }
-                } else {
-                    List<AnimationFrame> valid = new ArrayList<>(list.size());
-                    for (AnimationFrame frame : list) {
-                        if (frame.index() >= 0 && frame.index() < count) valid.add(frame);
-                    }
-                    if (valid.size() <= 1) return null;
-                    frames = new int[valid.size()];
-                    times = new int[valid.size()];
-                    for (int i = 0; i < valid.size(); i++) {
-                        frames[i] = valid.get(i).index();
-                        times[i] = Math.max(1, valid.get(i).timeOr(section.defaultFrameTime()));
-                    }
-                }
-                if (frames.length <= 1) return null;
-
-                //Where the sprite content sits in the atlas, from its UV mapping.
                 int x = Math.round(sprite.getU0() * atlasWidth);
                 int y = Math.round(sprite.getV0() * atlasHeight);
-                int w = sprite.contents().width();
-                int h = sprite.contents().height();
-                if (x < 0 || y < 0 || x + w > atlasWidth || y + h > atlasHeight) {
-                    Logger.warn("Animated texture " + id + " lies outside the block atlas, the LOD copy stays on one frame");
-                    return null;
-                }
-                //getPixel would give ARGB (red in bits 16-23). The atlas copy holds ABGR, and the
-                //swap drew the orange lava_still sprite blue at LOD range; water_still is grey,
-                //so the swap did not show there.
-                return new FluidAnimation(id, image.getPixelsABGR(), image.getWidth(), frameWidth, frameHeight,
-                        frames, times, x, y, atlasWidth, atlasHeight);
+                // The CPU atlas and source sheet both use little-endian RGBA bytes.
+                return fromSheet(id, animation.get(), image.getPixelsABGR(), image.getWidth(), image.getHeight(),
+                        sprite.contents().width(), sprite.contents().height(), x, y, atlasWidth, atlasHeight);
             }
         } catch (Exception e) {
             Logger.warn("Could not read the animation of " + id + ", the LOD copy stays on one frame", e);
             return null;
         }
+    }
+
+    static @Nullable FluidAnimation fromSheet(Identifier id, AnimationMetadataSection section, int[] pixels,
+                                               int sheetWidth, int sheetHeight, int spriteWidth, int spriteHeight,
+                                               int x, int y, int atlasWidth, int atlasHeight) {
+        // Width-only or height-only metadata uses the full other dimension of the sheet.
+        var size = section.calculateFrameSize(sheetWidth, sheetHeight);
+        int frameWidth = size.width(), frameHeight = size.height();
+        if (frameWidth <= 0 || frameHeight <= 0 || sheetWidth % frameWidth != 0 || sheetHeight % frameHeight != 0
+                || frameWidth != spriteWidth || frameHeight != spriteHeight || x < 0 || y < 0
+                || x > atlasWidth - frameWidth || y > atlasHeight - frameHeight) {
+            Logger.warn("Animated texture " + id + " does not match its atlas rectangle, the LOD copy stays on one frame");
+            return null;
+        }
+        int[] frames;
+        int[] times;
+        int count = (sheetWidth / frameWidth) * (sheetHeight / frameHeight);
+        List<AnimationFrame> list = section.frames().orElse(null);
+        if (list == null || list.isEmpty()) {
+            //No frame list: every frame of the sheet once, in order.
+            frames = new int[count];
+            times = new int[count];
+            for (int i = 0; i < count; i++) {
+                frames[i] = i;
+                times[i] = section.defaultFrameTime();
+            }
+        } else {
+            List<AnimationFrame> valid = new ArrayList<>(list.size());
+            for (AnimationFrame frame : list) {
+                if (frame.index() >= 0 && frame.index() < count) valid.add(frame);
+            }
+            if (valid.size() <= 1) return null;
+            frames = new int[valid.size()];
+            times = new int[valid.size()];
+            for (int i = 0; i < valid.size(); i++) {
+                frames[i] = valid.get(i).index();
+                times[i] = Math.max(1, valid.get(i).timeOr(section.defaultFrameTime()));
+            }
+        }
+        if (frames.length <= 1) return null;
+
+        return new FluidAnimation(id, pixels, sheetWidth, frameWidth, frameHeight, frames, times, x, y,
+                atlasWidth, atlasHeight);
     }
 
     private static Optional<AnimationMetadataSection> readMetadata(net.minecraft.server.packs.resources.ResourceManager resources, Identifier meta) {

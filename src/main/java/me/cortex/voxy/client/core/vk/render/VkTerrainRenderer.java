@@ -78,20 +78,7 @@ public class VkTerrainRenderer {
     private static final int STATISTICS_BINDING = 8;
     private final VkLodStatistics statistics;
 
-    //MoltenVK fixed-count fallback state: the last-known REAL per-pass draw counts,
-    // read back from drawCountCallBuffer each frame. On desktop the GPU sources
-    // these counts itself via vkCmdDrawIndexedIndirectCount. Initialised to 0 and
-    // gated by hasAnyReadback: before the first async readback lands, fixedCountBudget
-    // returns 0 — no draws at all — so renderOpaque (which runs BEFORE buildDrawCalls
-    // and uses last frame's commands) skips entirely on the first frame with geometry.
-    // Without this, the headroom floor (1024/256/256) would issue 1024+ no-op Metal
-    // draws/frame from the zeroed drawCallBuffer, causing the "2D floating blocks"
-    // loading glitch on macOS. Once the first readback lands, hasAnyReadback flips
-    // true and fixedCountBudget operates normally (lastKnown*1.5 + headroom).
-    private int fbOpaqueDraws = 0;
-    private int fbTranslucentDraws = 0;
-    private int fbTemporalDraws = 0;
-    private boolean hasAnyReadback = false;
+    private final boolean waterInOpaque = Boolean.getBoolean("voxy.waterInOpaque");
 
     private final VkBuffer uniform;
     private final VkBuffer distanceCountBuffer;
@@ -234,7 +221,7 @@ public class VkTerrainRenderer {
                         //draws the water at alpha 0.
                         //Default is now OFF, so the water is only translucent.
                         //-Dvoxy.waterInOpaque=true brings the plain command back.
-                        .defIf("VOXY_WATER_IN_OPAQUE", Boolean.parseBoolean(System.getProperty("voxy.waterInOpaque", "false")))
+                        .defIf("VOXY_WATER_IN_OPAQUE", this.waterInOpaque)
                         //-Dvoxy.waterForceVisible=true: a section with translucent quads counts
                         //as visible even when the visibility buffer does not mark it.
                         .defIf("VOXY_WATER_FORCE_VISIBLE", Boolean.getBoolean("voxy.waterForceVisible"))
@@ -288,14 +275,14 @@ public class VkTerrainRenderer {
         this.cullRaster = new VkShaderPipeline(ctx, cullDesc);
     }
 
-    private void ensureTerrainPipelines(VkViewport viewport, boolean reload) {
+    private void ensureTerrainPipelines(VkViewport viewport, boolean reload, VkTerrainPipelines.Formats formats) {
         int cf = viewport.colour.format;
         int df = viewport.depthStencil.format;
         String translucentSkipBound = translucentSkipBound();
         boolean smoothLighting = smoothLightingIsOn();
-        if (!reload && terrain.matches(cf, df, translucentSkipBound, smoothLighting)) return;
-        terrain.rebuild(new VkTerrainPipelines.Key(cf, df, translucentSkipBound, smoothLighting),
-                () -> buildTerrainPipelines(cf, df, translucentSkipBound, smoothLighting));
+        var request = new VkTerrainPipelines.Key(cf, df, translucentSkipBound, smoothLighting, formats);
+        if (!reload && terrain.matches(request)) return;
+        terrain.rebuild(request, () -> buildTerrainPipelines(cf, df, translucentSkipBound, smoothLighting));
     }
 
     private void buildTerrainPipelines(int cf, int df, String translucentSkipBound, boolean smoothLighting) {
@@ -805,7 +792,13 @@ public class VkTerrainRenderer {
 
     /** Mirrors MDIC buildDrawCalls: prep -> raster cull -> cmdgen -> translucency sort. */
     public void buildDrawCalls(VkViewport viewport) {
-        if (this.geometry.getSectionCount() == 0) return;
+        int sectionsReady = this.geometry.getSectionCount();
+        var fixedCounts = viewport.fixedCounts;
+        long generation = this.ctx.vk().hasDrawIndirectCount ? 0 : fixedCounts.begin(sectionsReady, waterInOpaque);
+        if (sectionsReady == 0) {
+            viewport.captureDrawsInvalid = true;
+            return;
+        }
         viewport.captureDrawsInvalid = false;
         var cmd = this.ctx.cmd();
         this.uploadUniform(viewport);
@@ -960,60 +953,26 @@ public class VkTerrainRenderer {
         }
 
         if (!this.ctx.vk().hasDrawIndirectCount) {
-            //Read the three real per-pass draw counts back to the CPU so next frame's
-            // fixed-count multi-draws track them instead of the worst-case section
-            // cap (see fixedCountBudget). The counts live at opaque@12 / translucent@16
-            // / temporal@20 in drawCountCallBuffer; download those 12 bytes on the same
-            // async, frame-retired path the traversal request readback already uses
-            // (commit() scopes its own COMPUTE->TRANSFER->HOST barriers). The callback
-            // runs on the render thread from pollRetired, so the plain field writes are
-            // race-free. Desktop (drawIndirectCount) neither needs nor issues this.
-            this.downloadStream.download(viewport.drawCountCallBuffer, 12, 12, (ptr, size) -> {
-                this.fbOpaqueDraws = clampCount(MemoryUtil.memGetInt(ptr), VkViewport.OPAQUE_DRAW_COUNT);
-                this.fbTranslucentDraws = clampCount(MemoryUtil.memGetInt(ptr + 4), VkViewport.TRANSLUCENT_DRAW_COUNT);
-                this.fbTemporalDraws = clampCount(MemoryUtil.memGetInt(ptr + 8), VkViewport.TEMPORAL_DRAW_COUNT);
-                this.hasAnyReadback = true;
-            });
+            // Completed captures can use the exact counts before drawing. A delayed
+            // callback must never shrink a newer list or a different eye's draws.
+            this.downloadStream.download(viewport.drawCountCallBuffer, 12, 12, (ptr, size) ->
+                    fixedCounts.accept(generation, MemoryUtil.memGetInt(ptr),
+                            MemoryUtil.memGetInt(ptr + 4), MemoryUtil.memGetInt(ptr + 8)));
         }
     }
 
-    private static int clampCount(int value, int cap) {
-        return value < 0 ? 0 : Math.min(value, cap);
-    }
-
-    /**
-     * Draw-count upper bound for one terrain pass. On desktop Vulkan the GPU sources
-     * the real count from drawCountCallBuffer (vkCmdDrawIndexedIndirectCount), so the
-     * section-derived {@code cap} is only a ceiling and is returned unchanged. On
-     * MoltenVK — which lacks drawIndirectCount — the fixed-count multi-draw instead
-     * iterates whatever count it is handed, encoding one Metal draw per slot; handing
-     * it the section-count ceiling means tens of thousands of no-op draws every frame,
-     * invariant to where the camera looks (this is why sky/occlusion culling produced
-     * no Mac speed-up). Bounding it to the last-known real count plus headroom lets the
-     * culling actually reduce Mac draw cost. The full drawCallBuffer is still zeroed per
-     * frame, so every slot within the ceiling reads either a real command or a no-op —
-     * a transient under-estimate during fast camera motion only drops a few LOD draws
-     * for a frame or two, never reads stale geometry.
-     */
     private static final boolean DEBUG_DIRECT_DRAW = Boolean.getBoolean("voxy.directDrawTest");
     private int flatWaterCalls;
     private int pathCalls;
     private VkBuffer flatWaterBuffer;
 
-    private int fixedCountBudget(int lastKnownCount, int headroom, int cap) {
-        if (this.ctx.vk().hasDrawIndirectCount) return cap;
-        if (!this.hasAnyReadback) return 0;//first frame: no draw calls generated yet
-        int budget = (int) (lastKnownCount * 1.5f) + headroom;
-        return Math.min(cap, Math.max(0, budget));
-    }
-
     public boolean hasPackLighting() {
         return this.terrain.opaque != null && this.terrain.opaque.hasBinding(13);
     }
 
-    boolean prepareIris(VkViewport viewport, VkIrisTerrain.Targets targets) {
-        this.ensureTerrainPipelines(viewport, this.packLighting.refresh(true));
-        boolean ready = terrain.opaque.packOutputs && (targets.blended().length == 0
+    boolean prepareIris(VkViewport viewport, VkTerrainPipelines.Formats formats) {
+        this.ensureTerrainPipelines(viewport, this.packLighting.refresh(true), formats);
+        boolean ready = terrain.opaque.packOutputs && (formats.blended().isEmpty()
                 || (terrain.irisTranslucent != null && terrain.irisTranslucent.packOutputs));
         if (!ready) terrain.clear();
         return ready;
@@ -1023,7 +982,7 @@ public class VkTerrainRenderer {
     // Capture and ordinary traversal can both make the first mesh visible this frame.
     // Keep this pipeline set through the temporal and translucent draws.
     void prepareView(VkViewport viewport, boolean beforeDeferred) {
-        if (!beforeDeferred) this.ensureTerrainPipelines(viewport, this.packLighting.refresh(false));
+        if (!beforeDeferred) this.ensureTerrainPipelines(viewport, this.packLighting.refresh(false), null);
         this.packLighting.upload(this.uploadStream, viewport);
     }
 
@@ -1032,7 +991,7 @@ public class VkTerrainRenderer {
         if (viewport.captureDrawsInvalid || this.geometry.getSectionCount() == 0) return;
         this.uploadUniform(viewport);
         int cap = VkViewport.OPAQUE_DRAW_COUNT;
-        int maxDraw = this.fixedCountBudget(this.fbOpaqueDraws, 1024, cap);
+        int maxDraw = this.ctx.vk().hasDrawIndirectCount ? cap : viewport.fixedCounts.opaque();
         this.renderTerrain(viewport, frameTargets, viewport.colour, 0, 4 * 3, maxDraw, this.terrain.opaque);
     }
 
@@ -1040,7 +999,7 @@ public class VkTerrainRenderer {
         if ((this.pathCalls % 120) == 60) me.cortex.voxy.common.Logger.info("Voxy path: temporal");
         if (this.geometry.getSectionCount() == 0) return;
         int cap = VkViewport.TEMPORAL_DRAW_COUNT;
-        int maxDraw = this.fixedCountBudget(this.fbTemporalDraws, 256, cap);
+        int maxDraw = this.ctx.vk().hasDrawIndirectCount ? cap : viewport.fixedCounts.temporal();
         var pipeline = this.terrain.temporal != null ? this.terrain.temporal : this.terrain.opaque;
         this.renderTerrain(viewport, frameTargets, viewport.colour, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, pipeline);
     }
@@ -1096,7 +1055,7 @@ public class VkTerrainRenderer {
         if ((this.pathCalls % 120) == 90) me.cortex.voxy.common.Logger.info("Voxy path: translucent");
         if (this.geometry.getSectionCount() == 0) return;
         int cap = Math.min(this.geometry.getSectionCount(), VkViewport.TRANSLUCENT_DRAW_COUNT);
-        int maxDraw = this.fixedCountBudget(this.fbTranslucentDraws, 256, cap);
+        int maxDraw = this.ctx.vk().hasDrawIndirectCount ? cap : viewport.fixedCounts.translucent();
         boolean countWater = FLUID_MARKER && VoxyDebugFluidStats.enabled();
         if (countWater) {
             //Zero the counter, then draw: the vertex shader adds one per marked quad,
@@ -1444,12 +1403,8 @@ public class VkTerrainRenderer {
                 // fallback path) so trailing slots past the actual command count read
                 // instanceCount=0 (no-op draws); a fixed-count multi-draw over the
                 // clamped maxDrawCount is therefore correct, just less tight.
-                int limit = this.ctx.vk().indirectBatchLimit;
-                for (int first = 0; first < maxDrawCount; ) {
-                    int count = Math.min(limit, maxDrawCount - first);
-                    vkCmdDrawIndexedIndirect(cmd, viewport.drawCallBuffer.buffer, indirectOffset + first * 20L, count, 20);
-                    first += count;
-                }
+                VkCmd.drawFixed(cmd, viewport.drawCallBuffer, indirectOffset, maxDrawCount,
+                        this.ctx.vk().indirectBatchLimit);
             }
         }
         this.ctx.passes().end(cmd);

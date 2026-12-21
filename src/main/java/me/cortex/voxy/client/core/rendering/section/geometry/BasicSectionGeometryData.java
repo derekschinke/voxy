@@ -24,11 +24,7 @@ public class BasicSectionGeometryData implements IBasicGeometryData {
 
     public BasicSectionGeometryData(int maxSectionCount, GlBuffer geometryBuffer) {
         this.maxSectionCount = maxSectionCount;
-        this.sectionMetadataBuffer = new GlBuffer((long) maxSectionCount * SECTION_METADATA_SIZE);
-        //8 Cause a quad is 8 bytes
-        if ((geometryBuffer.size()%8)!=0) {
-            throw new IllegalStateException();
-        }
+        this.sectionMetadataBuffer = allocateMetadata(maxSectionCount, geometryBuffer.size());
         this.geometryBuffer = geometryBuffer;
         this.isExternalGeometryBuffer = true;
     }
@@ -36,48 +32,50 @@ public class BasicSectionGeometryData implements IBasicGeometryData {
     public BasicSectionGeometryData(int maxSectionCount, long geometryCapacity) {
         this.isExternalGeometryBuffer = false;
         this.maxSectionCount = maxSectionCount;
-        this.sectionMetadataBuffer = new GlBuffer((long) maxSectionCount * SECTION_METADATA_SIZE);
-        //8 Cause a quad is 8 bytes
-        if ((geometryCapacity%8)!=0) {
-            throw new IllegalStateException();
+        this.sectionMetadataBuffer = allocateMetadata(maxSectionCount, geometryCapacity);
+        try {
+            this.geometryBuffer = allocateGeometry(geometryCapacity);
+        } catch (RuntimeException | Error failure) {
+            this.sectionMetadataBuffer.free();
+            throw failure;
         }
-        long start = System.currentTimeMillis();
-        String msg = "Creating and zeroing " + (geometryCapacity/(1024*1024)) + "MB geometry buffer";
-        if (Capabilities.INSTANCE.canQueryGpuMemory) {
-            msg += " driver states " + (Capabilities.INSTANCE.getFreeDedicatedGpuMemory()/(1024*1024)) + "MB of free memory";
+    }
+
+    private static GlBuffer allocateMetadata(int count, long capacity) {
+        if (count <= 0 || capacity <= 0 || capacity % 8 != 0)
+            throw new IllegalArgumentException("Invalid geometry extent " + count + " / " + capacity);
+        long bytes = (long) count * SECTION_METADATA_SIZE;
+        var metadata = new GlBuffer(bytes);
+        if (org.lwjgl.opengl.GL45C.glGetNamedBufferParameteri64(metadata.id,
+                org.lwjgl.opengl.GL15C.GL_BUFFER_SIZE) != bytes) {
+            metadata.free();
+            throw new IllegalStateException("Could not allocate " + bytes + " bytes of geometry metadata");
         }
-        Logger.info(msg);
-        Logger.info("if your game crashes/exits here without any other log message, try manually decreasing the geometry capacity");
-        glGetError();//Clear any errors
-        GlBuffer buffer = null;
-        if (!(Capabilities.INSTANCE.isNvidia&&ThreadUtils.isWindows&&Capabilities.INSTANCE.sparseBuffer)) {//This hack makes it so it doesnt crash on renderdoc
-            buffer = new GlBuffer(geometryCapacity, false);//Only do this if we are not on nvidia
-            //TODO: FIXME: TEST, see if the issue is that we are trying to zero the entire buffer, try only zeroing increments
-            // or dont zero it at all
-        } else {
-            Logger.info("Running on nvidia, using workaround sparse buffer allocation");
-        }
-        int error = glGetError();
-        if (error != GL_NO_ERROR || buffer == null) {
-            if ((buffer == null || error == GL_OUT_OF_MEMORY) && Capabilities.INSTANCE.sparseBuffer) {
-                if (buffer != null) {
-                    Logger.error("Failed to allocate geometry buffer, attempting workaround with sparse buffers");
-                    buffer.free();
-                }
-                buffer = new GlBuffer(geometryCapacity, GL_SPARSE_STORAGE_BIT_ARB);
-                //buffer.zero();
-                error = glGetError();
-                if (error != GL_NO_ERROR) {
-                    buffer.free();
-                    throw new IllegalStateException("Unable to allocate geometry buffer using workaround, got gl error " + error);
-                }
-            } else {
-                throw new IllegalStateException("Unable to allocate geometry buffer, got gl error " + error);
+        return metadata;
+    }
+
+    /** Shared by borrowed geometry stores and the direct constructor. */
+    public static GlBuffer allocateGeometry(long capacity) {
+        if (capacity <= 0 || capacity % 8 != 0)
+            throw new IllegalArgumentException("Invalid geometry size " + capacity);
+        var caps = Capabilities.INSTANCE;
+        drainPriorErrors(org.lwjgl.opengl.GL11C::glGetError,
+                error -> Logger.warn("Pre-existing GL error before geometry allocation: " + error));
+        if (!(caps.isNvidia && ThreadUtils.isWindows && caps.sparseBuffer)) {
+            var ordinary = new GlBuffer(capacity, false);
+            int error = glGetError();
+            if (error == GL_NO_ERROR) return ordinary;
+            ordinary.free();
+            if (error != GL_OUT_OF_MEMORY || !caps.sparseBuffer) {
+                throw new IllegalStateException("Failed to allocate " + capacity + " geometry bytes, GL error " + error);
             }
+            Logger.warn("Insufficient contiguous GPU memory. Trying sparse geometry storage.");
         }
-        this.geometryBuffer = buffer;
-        long delta = System.currentTimeMillis() - start;
-        Logger.info("Successfully allocated the geometry buffer in " + delta + "ms");
+        var sparse = new GlBuffer(capacity, GL_SPARSE_STORAGE_BIT_ARB);
+        int error = glGetError();
+        if (error == GL_NO_ERROR) return sparse;
+        sparse.free();
+        throw new IllegalStateException("Failed to allocate " + capacity + " sparse geometry bytes, GL error " + error);
     }
 
     private long sparseCommitment = 0;//Tracks the current range of the allocated sparse buffer
@@ -111,7 +109,7 @@ public class BasicSectionGeometryData implements IBasicGeometryData {
             if (error == GL_NO_ERROR) return;
             report.accept(error);
         }
-        throw new IllegalStateException("GL error state did not clear before sparse page operation");
+        throw new IllegalStateException("GL error state did not clear before geometry operation");
     }
 
     private void changeCommitment(long start, long bytes, boolean commit) {
@@ -171,8 +169,13 @@ public class BasicSectionGeometryData implements IBasicGeometryData {
     public void free() {
         this.sectionMetadataBuffer.free();
 
+        // Driver memory counters cannot resolve suballocation reuse reliably.
+        // Poll only when this object owns a substantial committed store.
+        long committed = this.geometryBuffer.isSparse() ? this.sparseCommitment : this.geometryBuffer.size();
+        boolean observeRelease = !this.isExternalGeometryBuffer && committed >= (1L << 20)
+                && Capabilities.INSTANCE.canQueryGpuMemory;
         long gpuMemory = 0;
-        if (Capabilities.INSTANCE.canQueryGpuMemory) {
+        if (observeRelease) {
             glFinish();
             gpuMemory = Capabilities.INSTANCE.getFreeDedicatedGpuMemory();
         }
@@ -183,18 +186,12 @@ public class BasicSectionGeometryData implements IBasicGeometryData {
         if (!this.isExternalGeometryBuffer) {
             this.geometryBuffer.free();
             glFinish();
-            if (Capabilities.INSTANCE.canQueryGpuMemory) {
-                long releaseSize = (long) (this.geometryBuffer.size() * 0.75);//if gpu memory usage drops by 75% of the expected value assume we freed it
-                if (this.geometryBuffer.isSparse()) {//If we are using sparse buffers, use the commited size instead
-                    releaseSize = (long) (this.sparseCommitment * 0.75);
-                }
+            if (observeRelease) {
+                long releaseSize = (long) (committed * 0.75);
                 if (Capabilities.INSTANCE.getFreeDedicatedGpuMemory() - gpuMemory <= releaseSize) {
                     Logger.info("Attempting to wait for gpu memory to release");
-                    long start = System.currentTimeMillis();
-
-                    long TIMEOUT = 400;
-
-                    while (System.currentTimeMillis() - start < TIMEOUT) {//Wait up to 2.5 seconds for memory to release
+                    long start = System.nanoTime();
+                    while (System.nanoTime() - start < 400_000_000L) {
                         glFinish();
                         if (Capabilities.INSTANCE.getFreeDedicatedGpuMemory() - gpuMemory > releaseSize) break;
                     }

@@ -35,6 +35,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+import net.minecraft.world.level.chunk.storage.RegionFileVersion;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.zstd.Zstd;
 import org.tukaani.xz.LZMA2Options;
@@ -59,13 +60,17 @@ public final class WorldImportTest {
         testStreamingCodec();
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        me.cortex.voxy.common.world.StorageBoundaryTest.testIdleWorlds();
+        checkVerifierShutdown();
         checkMappingRecovery();
         checkCachedMigration();
         var biomes = new MappedRegistry<>(Registries.BIOME, Lifecycle.stable());
-        var plains = VanillaRegistries.createWorldLookup().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS);
-        biomes.register(Biomes.PLAINS, plains.value(), RegistrationInfo.BUILT_IN);
+        var registry = VanillaRegistries.createWorldLookup().lookupOrThrow(Registries.BIOME);
+        biomes.register(Biomes.PLAINS, registry.getOrThrow(Biomes.PLAINS).value(), RegistrationInfo.BUILT_IN);
+        var desert = biomes.register(Biomes.DESERT, registry.getOrThrow(Biomes.DESERT).value(), RegistrationInfo.BUILT_IN);
         biomes.freeze();
         var factory = PalettedContainerFactory.create(biomes);
+        me.cortex.voxy.common.voxelization.PaletteConversionTest.run(factory);
         var pool = new UnifiedServiceThreadPool();
         var saves = new SectionSavingService(pool.serviceManager);
         pool.setNumThreads(4);
@@ -116,6 +121,7 @@ public final class WorldImportTest {
                     System.out.println("DH format " + format + " codec " + compression + " read-only and cancellation passed");
                 }
             }
+            checkRegionVariants(engine, factory, desert, pool, Files.createDirectory(dir.resolve("more-regions")));
             checkConcurrentUpdates(engine);
             saves.shutdown();
             pool.shutdown();
@@ -124,6 +130,7 @@ public final class WorldImportTest {
             engine.free();
             var reopened = open(database);
             checkBase(reopened, true);
+            checkRegionData(reopened);
             reopened.free();
             System.out.println("Terrain and mapping persisted through LMDB reopen");
         } finally {
@@ -131,6 +138,46 @@ public final class WorldImportTest {
                 for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
+    }
+
+    private static void checkVerifierShutdown() throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var unblock = new java.util.concurrent.CountDownLatch(1);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var session = new VoxyInstance() {
+            @Override protected SectionSerializationStorage createStorage(WorldIdentifier id) {
+                return new SectionSerializationStorage(new MemoryStorageBackend()) {
+                    @Override public void iteratePositions(int level, java.util.function.LongConsumer consumer) {
+                        if (level != WorldEngine.MAX_LOD_LAYER) return;
+                        calls.incrementAndGet();
+                        entered.countDown();
+                        try {
+                            if (!unblock.await(10, TimeUnit.SECONDS)) throw new AssertionError("Blocked verifier");
+                        } catch (InterruptedException failure) {
+                            throw new AssertionError(failure);
+                        }
+                    }
+                };
+            }
+        };
+        var engine = session.getOrCreate(new WorldIdentifier(Level.OVERWORLD, 786, null));
+        me.cortex.voxy.common.DebugUtils.verifyAllTopLevelNodes(engine, true);
+        var shutdown = new CompletableFuture<Void>();
+        try {
+            check(entered.await(5, TimeUnit.SECONDS), "Verifier did not run");
+            shutdown = CompletableFuture.runAsync(session::shutdown);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (session.isRunning() && System.nanoTime() < deadline) Thread.sleep(1);
+            check(!session.isRunning() && !shutdown.isDone() && engine.isLive(), "Premature world close");
+            me.cortex.voxy.common.DebugUtils.verifyAllTopLevelNodes(engine, false);
+        } finally {
+            unblock.countDown();
+            if (session.isRunning()) session.shutdown();
+        }
+        shutdown.get(10, TimeUnit.SECONDS);
+        me.cortex.voxy.common.DebugUtils.verifyAllTopLevelNodes(engine, false);
+        check(!engine.isLive() && calls.get() == 1, "Verification started after shutdown");
+        System.out.println("PASS reload drains active verifier and rejects late requests");
     }
 
     private static void checkIngestion(PalettedContainerFactory factory, Path dir) throws Exception {
@@ -247,7 +294,18 @@ public final class WorldImportTest {
             } catch (IllegalStateException expected) {
                 check(expected.getMessage().contains("Conflicting cached mapping"), "Unexpected cache failure");
             }
-            System.out.println("Read-through migration reopened with unchanged source and rejected conflicting block");
+            old.putInt("version", SharedConstants.getCurrentVersion().dataVersion().version() + 1);
+            bytes.reset();
+            NbtIo.writeCompressed(old, bytes);
+            cache.putIdMapping(key, ByteBuffer.allocateDirect(bytes.size()).put(bytes.toByteArray()).flip());
+            try {
+                new Mapper(cache);
+                throw new AssertionError("Newer block mapping downgraded");
+            } catch (IllegalStateException expected) {
+                check(expected.getMessage().contains("Newer block mapping"), "Unexpected migration failure");
+                check(Arrays.equals(cache.getIdMappingsData().get(key), bytes.toByteArray()), "Rewrote newer block mapping");
+            }
+            System.out.println("Read-through migration reopened with unchanged source, rejected conflicting block and preserved newer mapping");
         } finally {
             storage.close();
         }
@@ -282,11 +340,11 @@ public final class WorldImportTest {
         check(actual == chunks, "Imported " + actual + " chunks instead of " + chunks);
     }
 
-    private static byte[] region(PalettedContainerFactory factory) throws Exception {
+    private static CompoundTag chunk(PalettedContainerFactory factory, int xPos, ChunkStatus status) {
         var chunk = new CompoundTag();
         chunk.putInt("DataVersion", SharedConstants.getCurrentVersion().dataVersion().version());
-        chunk.store(SerializableChunkData.STATUS_TAG, ChunkStatus.CODEC, ChunkStatus.FULL);
-        chunk.putInt("xPos", 0);
+        chunk.store(SerializableChunkData.STATUS_TAG, ChunkStatus.CODEC, status);
+        chunk.putInt("xPos", xPos);
         chunk.putInt("zPos", 0);
         var section = new CompoundTag();
         section.putByte("Y", (byte) 0);
@@ -297,11 +355,114 @@ public final class WorldImportTest {
         var sections = new ListTag();
         sections.add(section);
         chunk.put("sections", sections);
+        return chunk;
+    }
+
+    private static byte[] region(PalettedContainerFactory factory) throws Exception {
+        var chunk = chunk(factory, 0, ChunkStatus.FULL);
         var bytes = new ByteArrayOutputStream();
         NbtIo.writeCompressed(chunk, bytes);
         var file = ByteBuffer.allocate(3 * 4096);
         file.putInt((2 << 8) | 1).position(8192).putInt(bytes.size() + 1).put((byte) 1).put(bytes.toByteArray());
         return file.array();
+    }
+
+    private static byte[] encode(CompoundTag chunk, int codec) throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        try (var stream = new DataOutputStream(RegionFileVersion.fromId(codec).wrap(bytes))) {
+            NbtIo.write(chunk, stream);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static void checkRegionVariants(WorldEngine engine, PalettedContainerFactory factory,
+                                            net.minecraft.core.Holder<Biome> desert, UnifiedServiceThreadPool pool, Path dir) throws Exception {
+        // Each chunk has a separate level-zero section. Detect partial writes by checking the untouched ones.
+        var region = ByteBuffer.allocate(4096 * 11);
+        for (int i = 1; i <= 9; i++) {
+            int x = i * 2;
+            var input = chunk(factory, x, i == 2 ? ChunkStatus.EMPTY : i == 5 ? ChunkStatus.LIGHT : ChunkStatus.FULL);
+            var sections = input.getList("sections").orElseThrow();
+            var base = (CompoundTag) sections.getFirst();
+            base.putByteArray("BlockLight", new DataLayer(6).getData());
+            base.putByteArray("SkyLight", new DataLayer(10).getData());
+            switch (i) {
+                case 1 -> {
+                    // Minecraft 26.3 stored an uppercase status key.
+                    input.putInt("DataVersion", 5023);
+                    input.remove(SerializableChunkData.STATUS_TAG);
+                    input.putString("Status", "minecraft:full");
+                    var noise = factory.createForNoiseBiomes();
+                    noise.set(1, 0, 0, desert);
+                    base.store("biomes", factory.noiseBiomeContainerCodec(), noise);
+                }
+                case 6 -> {
+                    var damaged = base.copy();
+                    damaged.putByte("Y", (byte)1);
+                    damaged.put("block_states", new CompoundTag());
+                    sections.add(damaged);
+                }
+                case 7 -> input.putInt("DataVersion", SharedConstants.getCurrentVersion().dataVersion().version() + 1);
+                case 8 -> sections.add(base.copy());
+                case 9 -> input.putInt("xPos", 20); // Valid region, wrong slot
+            }
+            int codec = i <= 4 ? i : 1;
+            var bytes = encode(input, codec);
+            int sector = i + 1;
+            region.putInt(x * 4, (sector << 8) | 1);
+            region.position(4096 * sector);
+            if (i == 2 || i == 3) {
+                region.putInt(1).put((byte) (codec | 128));
+                Files.write(dir.resolve("c." + x + ".0.mcc"), bytes);
+            } else {
+                check(bytes.length <= 4091, "Inline region fixture too large");
+                region.putInt(bytes.length + 1).put((byte) codec).put(bytes);
+            }
+        }
+        Files.write(dir.resolve("r.0.0.mca"), region.array());
+        var folder = new WorldImporter(engine, factory, pool.serviceManager, () -> true);
+        folder.importRegionDirectoryAsync(dir.toFile());
+        run(folder, IDataImporter.Outcome.PARTIAL, 4);
+        checkRegionData(engine);
+
+        Path zip = dir.resolve("region.zip");
+        try (var archive = new ZipOutputStream(Files.newOutputStream(zip))) {
+            for (String file : new String[]{"r.0.0.mca", "c.4.0.mcc", "c.6.0.mcc"}) {
+                archive.putNextEntry(new ZipEntry("sample/region/" + file));
+                Files.copy(dir.resolve(file), archive);
+                archive.closeEntry();
+            }
+        }
+        var zipped = new WorldImporter(engine, factory, pool.serviceManager, () -> true);
+        zipped.importZippedRegionDirectoryAsync(zip.toFile(), "sample/region/");
+        run(zipped, IDataImporter.Outcome.PARTIAL, 4);
+        checkRegionData(engine);
+        var cancelled = new WorldImporter(engine, factory, pool.serviceManager, () -> false);
+        cancelled.importRegionDirectoryAsync(dir.toFile());
+        run(cancelled, IDataImporter.Outcome.CANCELLED, 0);
+        checkRegionData(engine);
+        System.out.println("PASS Anvil old, EMPTY, FULL, skipped LIGHT, codecs 1-4, external folder and ZIP, cancellation and malformed inputs");
+    }
+
+    private static void checkRegionData(WorldEngine engine) {
+        for (int i = 1; i <= 10; i++) {
+            var base = engine.acquire(0, i, 0, 0);
+            try {
+                check(base.getNonEmptyBlockCount() == (i <= 4 ? 256 : 0), "Unexpected Anvil write at section " + i);
+                if (i > 4) continue;
+                for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+                    long data = base._unsafeGetRawDataArray()[WorldSection.getIndex(x, 0, z)];
+                    check(engine.getMapper().getBlockStateFromBlockId(Mapper.getBlockId(data)).is(Blocks.STONE),
+                            "Incorrect Anvil palette");
+                    check(Mapper.getLightId(data) == 0x6A, "Incorrect Anvil lighting");
+                    boolean desert = i == 1 && z < 4 && x >= 4 && x < 8;
+                    var biome = engine.getMapper().getBiomeEntries()[Mapper.getBiomeId(data)].biome;
+                    check(biome.equals(desert ? "minecraft:desert" : "minecraft:plains"), "Incorrect Anvil biome");
+                }
+            } finally {
+                base.release();
+            }
+        }
     }
 
     private static void checkBase(WorldEngine engine, boolean sparse) {

@@ -43,6 +43,16 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
         this.allocationHeap.setLimit(geometryCapacity/GEOMETRY_ELEMENT_SIZE);
     }
 
+    /** An admission failure leaves ownership with the caller and existing geometry intact. */
+    public static final class CapacityExceeded extends IllegalStateException {
+        public final boolean canRetry;
+
+        private CapacityExceeded(String message, boolean canRetry) {
+            super(message);
+            this.canRetry = canRetry;
+        }
+    }
+
     @Override
     public int uploadSection(BuiltSection section) {
         return this.uploadReplaceSection(-1, section);
@@ -54,10 +64,24 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
             throw new IllegalArgumentException("sectionData is empty, cannot upload nothing");
         }
 
-        //Free the old id and replace it with a new one
-        // if oldId is -1, then treat it as not previously existing
-
-        //Free the old data if oldId is supplied
+        long bytes = section.geometryBuffer.size;
+        if (bytes <= 0 || bytes % GEOMETRY_ELEMENT_SIZE != 0)
+            throw new IllegalArgumentException("Invalid geometry size " + bytes);
+        int size = Math.toIntExact(bytes / GEOMETRY_ELEMENT_SIZE);
+        int upsized = Math.addExact(size, 127) & ~127;
+        // A failed append must not consume an ID. A failed replacement must
+        // also keep the old geometry, pending upload and water column alive.
+        long previous = -1;
+        if (oldId != -1) {
+            var old = this.sectionMetadata.get(oldId);
+            if (old == null) throw new IllegalStateException("Unknown geometry ID " + oldId);
+            previous = Integer.toUnsignedLong(old.geometryPtr);
+        }
+        if (!this.allocationHeap.canAllocate(upsized, previous)) {
+            throw new CapacityExceeded("Geometry OOM. requested allocation size (in elements): " + size
+                    + ", Heap size at top remaining: " + (this.allocationHeap.getLimit() - this.allocationHeap.getSize())
+                    + ", used elements: " + this.usedCapacity, upsized <= this.allocationHeap.getLimit());
+        }
         if (oldId != -1) {
             //Its here just for future optimization potential
             this.removeSection(oldId);
@@ -65,7 +89,7 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
 
         int newId =  this.allocationSet.allocateNext();
         if (newId == HierarchicalBitSet.SET_FULL) {
-            throw new IllegalStateException("Tried adding section when section count is already at capacity");
+            throw new CapacityExceeded("Tried adding section when section count is already at capacity", true);
         }
         if (newId > this.sectionMetadata.size()) {
             throw new IllegalStateException("Size exceeds limits: " + newId + ", " + this.sectionMetadata.size() + ", " + this.allocationSet.getCount());
@@ -77,7 +101,7 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
             }
         }
 
-        var newMeta = this.createMeta(section);
+        var newMeta = this.createMeta(section, size, upsized);
 
         if (newId == this.sectionMetadata.size()) {
             this.sectionMetadata.add(newMeta);
@@ -113,16 +137,9 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
         this.invalidatedIds.add(id);
     }
 
-    private SectionMeta createMeta(BuiltSection section) {
-        if ((section.geometryBuffer.size%GEOMETRY_ELEMENT_SIZE)!=0) throw new IllegalStateException();
-        int size = (int) (section.geometryBuffer.size/GEOMETRY_ELEMENT_SIZE);
-        //clamp size upwards to ranges of 127
-        int upsized = (size+127)&~127;
-        //Address
-        int addr = (int)this.allocationHeap.alloc(upsized);
-        if (addr == -1) {
-            throw new IllegalStateException("Geometry OOM. requested allocation size (in elements): " + size + ", Heap size at top remaining: " + (this.allocationHeap.getLimit()-this.allocationHeap.getSize()) + ", used elements: " + this.usedCapacity);
-        }
+    private SectionMeta createMeta(BuiltSection section, int size, int upsized) {
+        int addr = (int) this.allocationHeap.alloc(upsized);
+        if (addr == -1) throw new IllegalStateException("Geometry arena changed during admission");
         this.usedCapacity += upsized;
         //Create upload
         if (this.heapUploads.put(addr, section.geometryBuffer) != null) {

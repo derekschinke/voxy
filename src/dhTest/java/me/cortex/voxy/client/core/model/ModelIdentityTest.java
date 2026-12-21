@@ -62,6 +62,7 @@ public final class ModelIdentityTest {
     }
 
     public static void main(String[] args) {
+        ModelSamplingTest.main(args);
         var activity = new ModelBakerySubsystem.BakeActivity();
         check(!activity.pending(() -> false));
         activity.requestAnimation();

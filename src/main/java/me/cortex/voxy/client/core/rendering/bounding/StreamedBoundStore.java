@@ -50,7 +50,7 @@ public final class StreamedBoundStore implements IBoundStore, VisibleSectionSink
         this.didChange = true;
     }
 
-    // Sodium can reuse a visibility list. Batch unloads so we scan it at most once per frame.
+    // Sodium can reuse a visibility list. Batch unloads until submission or a same-column reload.
     public void removeColumn(int x, int z) {
         if (CULL_COVERED && this.count != 0) {
             removedColumns.add(IBoundStore.transformBeforeStore(SectionPos.asLong(x, 0, z)) >>> 20);
@@ -73,6 +73,7 @@ public final class StreamedBoundStore implements IBoundStore, VisibleSectionSink
     public void put(long pos) {
         this.didChange = true;
         pos = IBoundStore.transformBeforeStore(pos);
+        if (removedColumns.contains(pos >>> 20)) removeUnloadedSections();
         this.visibleSections[this.count++] = (int)(pos&0xFFFFFFFFL);
         this.visibleSections[this.count++] = (int)((pos>>>32)&0xFFFFFFFFL);
         if (this.count >= this.visibleSections.length-2) {

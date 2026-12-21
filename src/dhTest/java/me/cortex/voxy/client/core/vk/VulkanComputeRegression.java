@@ -23,7 +23,8 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 public final class VulkanComputeRegression {
     private record Host(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device, VkQueue graphicsQueue,
-                        int graphicsQueueFamily, GpuFence submitFence) implements IVkHost {
+                        int graphicsQueueFamily, GpuFence submitFence, List<Runnable> deferred) implements IVkHost {
+        @Override public void queueAfterSubmit(Runnable destroy) { deferred.add(destroy); }
         @Override public VkCommandBuffer frameCommandBuffer() { throw new AssertionError("No Minecraft frame"); }
         @Override public GpuFence fenceForCurrentSubmit() {
             return Objects.requireNonNull(submitFence, "Unexpected host submit");
@@ -84,7 +85,7 @@ public final class VulkanComputeRegression {
                 var device = new VkDevice(address.get(0), gpu, create);
                 try {
                     vkGetDeviceQueue(device, family, 0, address);
-                    var host = new Host(instance, gpu, device, new VkQueue(address.get(0), device), family, null);
+                    var host = new Host(instance, gpu, device, new VkQueue(address.get(0), device), family, null, List.of());
                     long start = System.nanoTime();
                     for (int i = 0; i < 4; i++) exercise(host, i);
                     System.out.printf("PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, %d live buffers, %.1f ms%n",
@@ -126,12 +127,17 @@ public final class VulkanComputeRegression {
             }
         };
         var vk = VulkanContext.adopt(new Host(host.instance, host.physicalDevice, host.device,
-                host.graphicsQueue, host.graphicsQueueFamily, gate));
+                host.graphicsQueue, host.graphicsQueueFamily, gate, List.of()));
         var ctx = new VkFrameCtx(vk);
         try {
             var upload = new VkUploadStream(ctx, 65536);
             var down = new VkDownloadStream(ctx, 65536);
-            if (batch == 0) viewJitter(ctx, upload, down);
+            if (batch == 0) {
+                viewJitter(ctx, upload, down);
+                viewportRollback(ctx);
+                shutdownDuringSubmit(host);
+                stagingPressure(ctx, down);
+            }
 
             // Hold an actual command buffer open, as a second face in the same
             // Minecraft submit would. Only a zero-time fence poll is permitted.
@@ -200,6 +206,7 @@ public final class VulkanComputeRegression {
             if (batch == 0) me.cortex.voxy.client.core.vk.render.TraversalDiagnosticsTest.run(ctx, upload, down);
             if (VulkanDevicePatcher.dynamicRenderingFeatureEnabled() && VkDynamicRendering.available(vk.device)) {
                 attachmentLoads(ctx, down);
+                if (batch == 0) independentBlend(ctx, down);
             } else if (batch == 0) {
                 System.out.println("SKIP dynamic rendering unavailable");
             }
@@ -398,6 +405,251 @@ public final class VulkanComputeRegression {
         System.out.println("PASS 2048 Vulkan frustum and HiZ edges with signed jitter, reload, late, zero and reset");
     }
 
+    // Rewriting the same range before a commit needs an explicit write dependency.
+    // A second batch exceeds the old per-copy native stack allocation.
+    private static void stagingPressure(VkFrameCtx ctx, VkDownloadStream down) {
+        int copies = 4096;
+        long alignment = Math.max(16, Math.max(ctx.vk().storageBufferOffsetAlignment(),
+                ctx.vk().uniformBufferOffsetAlignment()));
+        var uploads = new VkUploadStream(ctx, copies * alignment);
+        var values = new VkBuffer(ctx, (long) copies * Integer.BYTES);
+        var limited = new VkDownloadStream(ctx, 8);
+        int[] delivered = {0};
+        MemoryUtil.memPutLong(uploads.upload(values, 0, 8), 0);
+        MemoryUtil.memPutInt(uploads.upload(values, 4, 4), 79);
+        uploads.tick();
+        limited.download(values, 0, 8, (ptr, n) -> {
+            if (MemoryUtil.memGetInt(ptr) != 0 || MemoryUtil.memGetInt(ptr + 4) != 79)
+                throw new AssertionError("Overlapping copies lost the last write");
+            delivered[0]++;
+        });
+        limited.tick();
+        try {
+            limited.download(values, 4, 4, (ptr, n) -> { throw new AssertionError("Unexpected readback"); });
+            throw new AssertionError("Reused unsubmitted readback space");
+        } catch (IllegalStateException expected) {
+            if (!expected.getMessage().contains("staging space exhausted")) throw expected;
+        }
+        if (delivered[0] != 0) throw new AssertionError("Delivered readback before submission");
+        ctx.finishCaptureBatch();
+        for (int i = 0; i < copies; i++) {
+            MemoryUtil.memPutInt(uploads.upload(values, i * 4L, 4), 713 ^ i);
+        }
+        uploads.tick();
+        try {
+            uploads.rawUploadAddress(4);
+            throw new AssertionError("Reused unsubmitted staging space");
+        } catch (IllegalStateException expected) {
+            if (!expected.getMessage().contains("staging space exhausted")) throw expected;
+        }
+        down.download(values, (ptr, n) -> {
+            for (int i = 0; i < copies; i++)
+                if (MemoryUtil.memGetInt(ptr + 4L * i) != (713 ^ i)) throw new AssertionError("Copy " + i);
+            delivered[0]++;
+        });
+        down.tick();
+        ctx.finishCaptureBatch();
+        MemoryUtil.memPutInt(uploads.upload(values, 0, 4), 991);
+        uploads.tick();
+        limited.download(values, 0, 4, (ptr, n) -> {
+            if (MemoryUtil.memGetInt(ptr) != 991) throw new AssertionError("Staging reuse failed");
+            delivered[0]++;
+        });
+        limited.tick();
+        ctx.finishCaptureBatch();
+        if (delivered[0] != 3) throw new AssertionError("Lost staging callbacks");
+        values.free();
+        uploads.free();
+        limited.free();
+        System.out.println("PASS overlapping writes, 4096 uploads in one batch, exhaustion and recovery");
+    }
+
+    // Simulate a renderer switch before the host closes its command buffer.
+    // An idle device must not retire work that has not reached the queue yet.
+    private static void shutdownDuringSubmit(Host host) {
+        var actions = new java.util.ArrayList<Runnable>();
+        var gate = new GpuFence() {
+            boolean submitted;
+            boolean closed;
+            public boolean awaitCompletion(long timeout) {
+                if (timeout != 0 || closed) throw new AssertionError("Invalid shutdown fence poll");
+                return submitted;
+            }
+            public void close() {
+                if (!submitted || closed) throw new AssertionError("Premature or duplicate shutdown");
+                closed = true;
+            }
+        };
+        var vk = VulkanContext.adopt(new Host(host.instance, host.physicalDevice, host.device,
+                host.graphicsQueue, host.graphicsQueueFamily, gate, actions));
+        try (var stack = MemoryStack.stackPush()) {
+            var ctx = new VkFrameCtx(vk);
+            var readback = new VkDownloadStream(ctx, 4096);
+            var allocation = VkCommandBufferAllocateInfo.calloc(stack).sType$Default()
+                    .commandPool(vk.commandPool).level(VK_COMMAND_BUFFER_LEVEL_PRIMARY).commandBufferCount(1);
+            var pointer = stack.mallocPointer(1);
+            check(vkAllocateCommandBuffers(vk.device, allocation, pointer), "teardown command buffer");
+            var open = new VkCommandBuffer(pointer.get(0), vk.device);
+            check(vkBeginCommandBuffer(open, VkCommandBufferBeginInfo.calloc(stack).sType$Default()), "teardown begin");
+            ctx.beginFrame(open);
+            var payload = new VkBuffer(ctx, 4).fill(123);
+            readback.download(payload, (ptr, n) -> { throw new AssertionError("Discarded callback ran"); });
+            ctx.endFrame();
+            try {
+                readback.flushWaitClear();
+                throw new AssertionError("Falsely completed readback");
+            } catch (IllegalStateException expected) {
+                if (!expected.getMessage().contains("open Vulkan submission")) throw expected;
+            }
+            readback.waitDiscard();
+            int[] freed = {0};
+            ctx.deferDestroy(() -> freed[0]++);
+            payload.free();
+            readback.free();
+            ctx.free();
+            if (gate.closed || freed[0] != 0 || actions.size() != 1)
+                throw new AssertionError("Open frame was destroyed");
+            check(vkEndCommandBuffer(open), "teardown end");
+            var submit = VkSubmitInfo.calloc(stack).sType$Default().pCommandBuffers(stack.pointers(open));
+            check(vkQueueSubmit(vk.queue, submit, VK_NULL_HANDLE), "teardown submit");
+            check(vkQueueWaitIdle(vk.queue), "teardown completion");
+            gate.submitted = true;
+            actions.getFirst().run();
+            if (!gate.closed || freed[0] != 1) throw new AssertionError("Missing deferred teardown");
+            vkFreeCommandBuffers(vk.device, vk.commandPool, open);
+            System.out.println("PASS renderer shutdown during open submission, delayed release and discarded callbacks");
+        } finally {
+            vk.destroy();
+        }
+    }
+
+    // Allocate the production viewport and fail after 0, 1, 2 or 3 new images.
+    // This avoids requesting an actual out-of-memory condition from the driver.
+    private static void viewportRollback(VkFrameCtx ctx) {
+        class TestViewport extends me.cortex.voxy.client.core.vk.render.VkViewport {
+            int failAfter = -1;
+            TestViewport(VkFrameCtx frame) {
+                super(frame, new me.cortex.voxy.client.core.RenderProperties(true, true, false), 32);
+            }
+            @Override protected VkImage2D createTarget(int format, int usage, int aspect) {
+                if (failAfter == 0) throw new IllegalStateException("injected resize failure");
+                if (failAfter > 0) failAfter--;
+                return super.createTarget(format, usage, aspect);
+            }
+        }
+        int initialBuffers = VkBuffer.getCount();
+        var view = new TestViewport(ctx);
+        view.setScreenSize(17, 11);
+        if (!view.ensureTargets() || view.ensureTargets()) throw new AssertionError("Viewport initialization");
+        for (int n = 0; n < 16; n++) {
+            var color = view.colour;
+            var ssao = view.colourSSAO;
+            var depth = view.depthStencil;
+            var bound = view.depthBound;
+            var copy = view.opaqueDepthCopy();
+            int width = 31 + n, height = 23 + n;
+            view.setScreenSize(width, height);
+            view.failAfter = n % 4;
+            try {
+                view.ensureTargets();
+                throw new AssertionError("Accepted partial target set");
+            } catch (IllegalStateException e) {
+                if (!"injected resize failure".equals(e.getMessage())) throw e;
+            }
+            if (view.width != color.width || view.height != color.height || view.colour != color
+                    || view.colourSSAO != ssao || view.depthStencil != depth || view.depthBound != bound
+                    || view.opaqueDepthCopy() != copy || view.ensureTargets())
+                throw new AssertionError("Failed resize invalidated old attachments");
+            view.failAfter = -1;
+            view.setScreenSize(width, height);
+            if (!view.ensureTargets() || view.opaqueDepthCopy() == copy || view.depthSampleView == 0
+                    || view.opaqueDepthCopy().width != width || view.opaqueDepthCopy().height != height)
+                throw new AssertionError("Resize retry lost a target");
+            ctx.finishCaptureBatch();
+        }
+        view.delete();
+        ctx.finishCaptureBatch();
+        if (VkBuffer.getCount() != initialBuffers) throw new AssertionError("Retained viewport buffers");
+        System.out.println("PASS 16 injected Vulkan target allocation failures and retries across four resize stages");
+    }
+
+    private static void independentBlend(VkFrameCtx ctx, VkDownloadStream down) {
+        if (!VulkanDevicePatcher.independentBlend || VulkanDevicePatcher.maxColorAttachments < 2) {
+            System.out.println("SKIP independent attachment blending unavailable");
+            return;
+        }
+        // The same eight-pixel viewport occupies drawable regions of differently sized targets.
+        int usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        int format = VK_FORMAT_R8G8B8A8_UNORM;
+        int stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        int write = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        var first = new VkImage2D(ctx, 8, 8, 1, format, usage, VK_IMAGE_ASPECT_COLOR_BIT, false);
+        var second = new VkImage2D(ctx, 11, 9, 1, format, usage, VK_IMAGE_ASPECT_COLOR_BIT, false);
+        var result = new VkBuffer(ctx, 2 * 8 * 8 * 4);
+        var outputs = List.of(first, second);
+        var views = new long[]{first.view, second.view};
+        var cmd = ctx.cmd();
+        var passes = ctx.passes();
+        for (var image : outputs) image.transition(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0, stage, write);
+        passes.begin(cmd, VkRenderPasses.SETUP, views, 0, VK_FORMAT_UNDEFINED, 8, 8, 1, 0, 0, 1, 0, 0);
+        passes.end(cmd);
+        for (var image : outputs) image.transition(VK_IMAGE_LAYOUT_GENERAL, stage, write, stage,
+                write | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT);
+        var desc = new VkShaderPipeline.GfxDesc();
+        desc.name = "independent attachment blend fixture";
+        desc.depthTest = desc.depthWrite = false;
+        desc.packFormats = new int[]{format, format};
+        desc.packBlends = new VkShaderPipeline.Blend[]{null, new VkShaderPipeline.Blend(
+                VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE)};
+        desc.vertGlsl = """
+                #version 450
+                void main() {
+                    vec2 p = vec2(gl_VertexIndex == 1 ? 3. : -1., gl_VertexIndex == 2 ? 3. : -1.);
+                    gl_Position = vec4(p, 0., 1.);
+                }
+                """;
+        desc.fragGlsl = """
+                #version 450
+                layout(location = 0) out vec4 replaced;
+                layout(location = 1) out vec4 added;
+                void main() { replaced = vec4(0,1,0,1); added = vec4(0,0,1,0); }
+                """;
+        var pipeline = new VkShaderPipeline(ctx, desc);
+        passes.begin(cmd, VkRenderPasses.PACK, views, 0, VK_FORMAT_UNDEFINED, 8, 8, 0, 0, 0, 0, 0, 0);
+        pipeline.bind(cmd);
+        VkCmd.setViewportScissor(cmd, 8, 8);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        passes.end(cmd);
+        try (var stack = MemoryStack.stackPush()) {
+            var region = VkBufferImageCopy.calloc(1, stack);
+            region.imageExtent().set(8, 8, 1);
+            region.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+            for (var image : outputs) {
+                image.transition(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stage, write, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                        VK_ACCESS_TRANSFER_READ_BIT);
+                region.bufferOffset(image == first ? 0 : 256);
+                vkCmdCopyImageToBuffer(cmd, image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, result.buffer, region);
+            }
+        }
+        boolean[] checked = {false};
+        down.download(result, (ptr, n) -> {
+            for (int i = 0; i < 64; i++) {
+                if (MemoryUtil.memGetInt(ptr + 4L * i) != 0xff00ff00
+                        || MemoryUtil.memGetInt(ptr + 256 + 4L * i) != 0xffff00ff)
+                    throw new AssertionError("Independent color or alpha blend failed at " + i);
+            }
+            checked[0] = true;
+        });
+        down.tick();
+        ctx.finishCaptureBatch();
+        if (!checked[0]) throw new AssertionError("Missing independent blend readback");
+        pipeline.free();
+        result.free();
+        first.free();
+        second.free();
+        System.out.println("PASS Vulkan independent color and alpha blending, 128 pixels on two attachment sizes");
+    }
+
     // Dynamic rendering does not supply an implicit dependency between separate
     // render instances. Exercise setup -> terrain -> depth-only cull -> terrain
     // and then two Iris-style passes in GENERAL layout on the same attachments.
@@ -412,6 +664,17 @@ public final class VulkanComputeRegression {
         color.transition(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0, colorStage, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
         depth.transition(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 0, 0, depthStages, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
         var cmd = ctx.cmd();
+        // Put the only valid command at the end, after four empty slots. This
+        // exercises a nonzero byte offset, zero-filled slots and multiple batches.
+        var indices = new VkBuffer(ctx, 12);
+        var indirect = new VkBuffer(ctx, 120).zero();
+        try (var stack = MemoryStack.stackPush()) {
+            vkCmdUpdateBuffer(cmd, indices.buffer, 0, stack.ints(0, 1, 2));
+            vkCmdUpdateBuffer(cmd, indirect.buffer, 100, stack.ints(3, 1, 0, 0, 0));
+        }
+        ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+                VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_INDEX_READ_BIT);
         var desc = new VkShaderPipeline.GfxDesc();
         desc.name = "attachment load fixture";
         desc.colorFormat = color.format;
@@ -449,7 +712,8 @@ public final class VulkanComputeRegression {
                 try (var stack = MemoryStack.stackPush()) {
                     pipeline.pushConstants(cmd, stack.malloc(Float.BYTES).putFloat(0, i == 1 ? .5f : .375f));
                 }
-                vkCmdDraw(cmd, 3, 1, 0, 0);
+                vkCmdBindIndexBuffer(cmd, indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+                VkCmd.drawFixed(cmd, indirect, 20, 5, Math.min(ctx.vk().indirectBatchLimit, i == 1 ? 2 : 1));
             }
             passes.end(cmd);
         }
@@ -479,7 +743,10 @@ public final class VulkanComputeRegression {
         result.free();
         color.free();
         depth.free();
+        indices.free();
+        indirect.free();
         System.out.println("PASS dynamic rendering clear, depth-only, terrain and pack attachment loads");
+        System.out.println("PASS Vulkan split indexed indirect, four empty slots then the first visible triangle");
     }
 
     // Compare all buckets, including the last lane of every subgroup. The extra

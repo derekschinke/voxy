@@ -2,42 +2,69 @@ package me.cortex.voxy.common;
 
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import me.cortex.voxy.common.world.WorldEngine;
+import me.cortex.voxy.commonImpl.VoxyInstance;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 import static me.cortex.voxy.common.world.WorldEngine.UPDATE_TYPE_CHILD_EXISTENCE_BIT;
 
 public class DebugUtils {
+    // Registration and the shutdown snapshot share one lock. Never join under it.
+    private static final Map<Thread, WorldEngine> checks = new IdentityHashMap<>();
+
     public static void verifyAllTopLevelNodes(WorldEngine engine, boolean attemptRepair) {
-        engine.markActive();
-        var worker = new Thread(()->{
-            engine.acquireRef();
+        Thread worker = Thread.ofPlatform().name("Verification thread").daemon().unstarted(() -> {
             try {
-                Logger.info("Verifying top level node masks, start");
-                Logger.showInHUD("Starting tln child verification" + (attemptRepair?" attemptting repairs on error":""));
-                LongArrayFIFOQueue positions = new LongArrayFIFOQueue();
-                engine.storage.iteratePositions(WorldEngine.MAX_LOD_LAYER, positions::enqueue);
-                int count = positions.size();
-                Logger.info("Verifying " + count + " top level nodes");
-                while (!positions.isEmpty()) {
-                    if (engine.instanceIn != null && !engine.instanceIn.isRunning()) break;
-                    long pos = positions.dequeueLong();
-                    verifyTopNodeChildren(engine, WorldEngine.getX(pos), WorldEngine.getY(pos), WorldEngine.getZ(pos), attemptRepair);
-                    //if ((count - positions.size())/count)
-                }
-                if (engine.instanceIn != null && !engine.instanceIn.isRunning()) {
-                    Logger.info("Verification aborted due to shutdown");
-                } else {
-                    Logger.info("Verification complete");
-                    Logger.showInHUD("Verification complete");
-                }
+                verifyWorld(engine, attemptRepair);
             } finally {
-                engine.releaseRef();
+                synchronized (checks) {
+                    checks.remove(Thread.currentThread());
+                    engine.releaseRef();
+                }
             }
         });
-        worker.setDaemon(true);
-        worker.setName("Verification thread");
-        worker.start();
+        synchronized (checks) {
+            if (engine.instanceIn != null && !engine.instanceIn.isRunning()) return;
+            engine.acquireRef();
+            try {
+                checks.put(worker, engine);
+                worker.start();
+            } catch (RuntimeException | Error failure) {
+                checks.remove(worker);
+                engine.releaseRef();
+                throw failure;
+            }
+        }
     }
 
+    public static void awaitVerifications(VoxyInstance instance) throws InterruptedException {
+        Thread[] active;
+        synchronized (checks) {
+            active = checks.entrySet().stream().filter(entry -> entry.getValue().instanceIn == instance)
+                    .map(Map.Entry::getKey).toArray(Thread[]::new);
+        }
+        for (var worker : active) worker.join();
+    }
+
+    private static void verifyWorld(WorldEngine engine, boolean attemptRepair) {
+        Logger.info("Verifying top level node masks, start");
+        Logger.showInHUD("Starting terrain verification" + (attemptRepair ? " with repairs" : ""));
+        LongArrayFIFOQueue positions = new LongArrayFIFOQueue();
+        engine.storage.iteratePositions(WorldEngine.MAX_LOD_LAYER, positions::enqueue);
+        Logger.info("Verifying " + positions.size() + " top level nodes");
+        while (!positions.isEmpty()) {
+            if (engine.instanceIn != null && !engine.instanceIn.isRunning()) break;
+            long pos = positions.dequeueLong();
+            verifyTopNodeChildren(engine, WorldEngine.getX(pos), WorldEngine.getY(pos), WorldEngine.getZ(pos), attemptRepair);
+        }
+        if (engine.instanceIn != null && !engine.instanceIn.isRunning()) {
+            Logger.info("Verification aborted due to shutdown");
+        } else {
+            Logger.info("Verification complete");
+            Logger.showInHUD("Verification complete");
+        }
+    }
 
     public static void verifyTopNodeChildren(WorldEngine world, int X, int Y, int Z, boolean tryRepair) {
         //TODO: can speed this up if needed by not getting the children and instead caching the previous getNonEmptyChildren result

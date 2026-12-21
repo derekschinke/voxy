@@ -471,6 +471,11 @@ sourceSets {
     }
 }
 
+// Fabric loads this from Iris in-game. Standalone JavaExec tasks do not unpack Iris's nested JARs.
+dependencies {
+    dhTestRuntimeOnly "io.github.douira:glsl-transformer:3.0.0-pre3"
+}
+
 def regressionTest = { String name, String entryPoint ->
     def runTest = tasks.register(name, JavaExec) {
         dependsOn dhTestClasses
@@ -493,6 +498,7 @@ regressionTest('checkSaveRace', 'common.world.SaveRaceTest')
 regressionTest('checkWorldIdentity', 'client.WorldIdentityTest')
 
 regressionTest('checkCommandSuggestions', 'client.CommandSuggestionsTest')
+regressionTest('checkClientIntegration', 'client.ClientIntegrationTest')
 regressionTest('checkStorageRoundTrip', 'common.world.StorageRoundTripTest')
 regressionTest('checkFlatWater', 'client.core.rendering.building.FlatWaterRegressionTest')
 regressionTest('checkIrisPatch', 'client.iris.IrisShaderPatchRegression')

@@ -330,17 +330,23 @@ public final class VkFrameCtx {
         return true;
     }
 
-    /** Hard sync: device idle, then retire EVERYTHING (shutdown / teardown). */
+    /** Synchronous readback requires an actual submission for every recorded frame. */
     public void waitIdleRetireAll() {
+        if (!retireSubmitted()) throw new IllegalStateException("Minecraft still owns an open Vulkan submission");
+    }
+
+    // Device idle says nothing about commands recorded in an unsubmitted host
+    // buffer. Poll those fences before recycling staging or destroying objects.
+    boolean retireSubmitted() {
+        if (this.frameCmd != null) throw new IllegalStateException("Voxy is still recording a host frame");
         this.flushImmediate();
-        vkDeviceWaitIdle(this.ctx.device);
-        while (!this.inFlight.isEmpty()) {
-            this.inFlight.pop().submitFence.close();
-        }
-        //Device is idle: every recorded frame — including the one currently being
-        // recorded — has completed, so even current-frame-tagged destroys are safe.
-        this.retiredCounter = this.frameCounter;
+        check(vkDeviceWaitIdle(this.ctx.device), "vkDeviceWaitIdle(retirement)");
+        this.pollRetired();
+        if (!this.inFlight.isEmpty()) return false;
+        this.anyWorkThisFrame = false;
+        this.retiredCounter = this.frameCounter++;
         this.runRetirement();
+        return true;
     }
 
     private void runRetirement() {
@@ -430,17 +436,32 @@ public final class VkFrameCtx {
     }
 
     public void free() {
-        this.waitIdleRetireAll();
+        boolean completed = this.retireSubmitted();
         if (!this.liveBuffers.isEmpty() || !this.livePipelines.isEmpty() || !this.liveImages.isEmpty()) {
             Logger.warn("Releasing " + this.liveBuffers.size() + " remaining VK buffers and "
                     + this.livePipelines.size() + " pipelines and " + this.liveImages.size() + " images at context teardown");
             for (var pipeline : new ArrayList<>(this.livePipelines)) pipeline.free();
             for (var image : new ArrayList<>(this.liveImages)) image.free();
             for (var buffer : new ArrayList<>(this.liveBuffers)) buffer.free();
-            //The device is already idle; these current-frame destroys are safe.
-            this.runRetirement();
         }
         this.retireListeners.clear();
+        if (completed) {
+            finishTeardown();
+        } else {
+            // An immediate marker can sit behind an open host frame. Device idle
+            // guarantees this submitted marker is complete. Release its private
+            // command buffer before the Voxy command pool can be destroyed.
+            while (!this.inFlight.isEmpty() && this.inFlight.getLast().submitFence instanceof ImmediateFence) {
+                this.inFlight.removeLast().submitFence.close();
+            }
+            this.ctx.host.queueAfterSubmit(this::finishTeardown);
+        }
+    }
+
+    private void finishTeardown() {
+        while (!this.inFlight.isEmpty()) this.inFlight.pop().submitFence.close();
+        this.retiredCounter = this.frameCounter;
+        this.runRetirement();
         if (!this.pendingDestroys.isEmpty()) {
             Logger.warn("VkFrameCtx freed with " + this.pendingDestroys.size() + " pending destroys remaining");
         }

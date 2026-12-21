@@ -15,6 +15,8 @@ public class Mipper {
 
     //TODO: instead of opacity only, add a level to see if the visual bounding box allows for seeing through top down etc
     private static final boolean WATER_FIRST_MIP = Boolean.getBoolean("voxy.waterFirstMip");
+    // Changes newly reduced sections only. Use a separate cache for comparisons.
+    private static final boolean UPSTREAM_LIGHT = Boolean.getBoolean("voxy.upstreamMipLight");
 
     //Sky light of the brightest of the eight cells, and the same for block light.
     private static int brightestLight(long I000, long I100, long I001, long I101,
@@ -62,7 +64,7 @@ public class Mipper {
                     case 6 -> I110;
                     default -> I111;
                 };
-                return withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+                return UPSTREAM_LIGHT ? block : withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
             }
         }
 
@@ -117,7 +119,7 @@ public class Mipper {
             //bed is exactly that case, a cell of sand under a cell of water, so the bed of
             //every LOD ocean came out black. Take the light of the brightest of the eight
             //cells instead, which is the light of the air or the water above the ground.
-            return withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
+            return UPSTREAM_LIGHT ? block : withLight(block, brightestLight(I000, I100, I001, I101, I010, I110, I011, I111));
         } else {
             int blockLight = (Mapper.getLightId(I000) & 0xF0) + (Mapper.getLightId(I001) & 0xF0) + (Mapper.getLightId(I010) & 0xF0) + (Mapper.getLightId(I011) & 0xF0) +
                     (Mapper.getLightId(I100) & 0xF0) + (Mapper.getLightId(I101) & 0xF0) + (Mapper.getLightId(I110) & 0xF0) + (Mapper.getLightId(I111) & 0xF0);

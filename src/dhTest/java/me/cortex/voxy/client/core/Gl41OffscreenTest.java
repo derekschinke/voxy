@@ -18,7 +18,7 @@ import java.util.Map;
 import static java.lang.foreign.ValueLayout.*;
 import static org.lwjgl.opengl.GL41C.*;
 
-/** Optional standalone OSMesa test. Pass the absolute library path as the only argument. */
+/** Optional standalone OSMesa test. Pass the absolute library path and optionally --desktop for GL 4.5. */
 public final class Gl41OffscreenTest {
     private static final int SIZE = 64;
 
@@ -36,10 +36,11 @@ public final class Gl41OffscreenTest {
             var get = linker.downcallHandle(library.findOrThrow("OSMesaGetProcAddress"),
                     FunctionDescriptor.of(ADDRESS, ADDRESS));
             // OSMESA_PROFILE, OSMESA_CORE_PROFILE, OSMESA_CONTEXT_MAJOR_VERSION, OSMESA_CONTEXT_MINOR_VERSION
-            var attributes = arena.allocateFrom(JAVA_INT, 0x33, 0x34, 0x36, 4, 0x37, 1, 0);
+            boolean desktop = args.length == 2 && "--desktop".equals(args[1]);
+            var attributes = arena.allocateFrom(JAVA_INT, 0x33, 0x34, 0x36, 4, 0x37, desktop ? 5 : 1, 0);
             var pixels = arena.allocate(SIZE * SIZE * 4, 16);
             var ctx = (MemorySegment) create.invokeExact(attributes, MemorySegment.NULL);
-            if (ctx.address() == 0) throw new IllegalStateException("OSMesa could not create a 4.1 context");
+            if (ctx.address() == 0) throw new IllegalStateException("OSMesa could not create the requested context");
             try {
                 if ((byte) makeCurrent.invokeExact(ctx, pixels, GL_UNSIGNED_BYTE, SIZE, SIZE) == 0) {
                     throw new IllegalStateException("OSMesaMakeCurrent failed");
@@ -52,7 +53,9 @@ public final class Gl41OffscreenTest {
                     }
                 });
                 GL.createCapabilities();
+                if (desktop) Gl45TerrainStateTest.verify();
                 me.cortex.voxy.client.core.model.ModelIdentityTest.checkTextureUnpack();
+                checkMeshUpload();
                 checkDiagnostics();
                 checkBlendRules();
                 checkPackDepth();
@@ -68,6 +71,30 @@ public final class Gl41OffscreenTest {
                 destroy.invokeExact(ctx);
             }
         }
+    }
+
+    private static void checkMeshUpload() {
+        int saved = glGetInteger(GL_ARRAY_BUFFER_BINDING);
+        int[] faces = new int[Gl41TerrainMesh.WORDS * 128];
+        int[] read = new int[faces.length];
+        try {
+            check(Gl41TerrainRenderer.uploadFaces(new int[0]) == 0, "empty buffer allocation");
+            for (int run = 0; run < 128; run++) {
+                for (int i = 0; i < faces.length; i++) faces[i] = run * 0x1037 ^ i;
+                int id = Gl41TerrainRenderer.uploadFaces(faces);
+                check(id != 0, "missing GL 4.1 mesh store");
+                try {
+                    glGetBufferSubData(GL_ARRAY_BUFFER, 0, read);
+                    check(Arrays.equals(faces, read), "GL 4.1 mesh payload mismatch");
+                } finally {
+                    glDeleteBuffers(id);
+                }
+                check(!glIsBuffer(id), "GL 4.1 mesh was not retired");
+            }
+        } finally {
+            glBindBuffer(GL_ARRAY_BUFFER, saved);
+        }
+        System.out.println("PASS 128 GL 4.1 terrain buffer uploads, readbacks and retirements");
     }
 
     // Run the real pack adapter on a fullscreen input. The shader discards if any
@@ -469,6 +496,51 @@ public final class Gl41OffscreenTest {
         return slot;
     }
 
+    // A resource-pack animation updates the atlas in place. Reuse the exact
+    // slab geometry and descriptor while changing its live sprite and filtering.
+    private static void checkAnimatedAtlas(Host host) {
+        int[] fields = {GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SWAP_BYTES};
+        int[] saved = Arrays.stream(fields).map(org.lwjgl.opengl.GL41C::glGetInteger).toArray();
+        int oldUnit = glGetInteger(GL_ACTIVE_TEXTURE);
+        glActiveTexture(GL_TEXTURE1);
+        int oldAtlas = glGetInteger(GL_TEXTURE_BINDING_2D);
+        int temporary = glGenTextures();
+        try {
+            glBindTexture(GL_TEXTURE_2D, temporary);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            for (int field : fields) glPixelStorei(field, 0);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            for (int size : new int[]{16, 64, 256}) {
+                int[] pixels = new int[size * size];
+                Arrays.fill(pixels, 0x0000ffff); // Unused half of the sprite.
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, pixels);
+                for (int filter : new int[]{GL_NEAREST, GL_NEAREST_MIPMAP_LINEAR}) {
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+                    for (int frame = 0; frame < 8; frame++) {
+                        int red = 32 + frame * 29;
+                        int alpha = frame == 4 ? 0 : (frame & 1) == 0 ? 128 : 255;
+                        Arrays.fill(pixels, 0, pixels.length / 2, (red << 24) | alpha);
+                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, size / 2, size, size / 2,
+                                GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, pixels);
+                        if (filter == GL_NEAREST_MIPMAP_LINEAR) glGenerateMipmap(GL_TEXTURE_2D);
+                        draw();
+                        int expected = Math.round(.86f * red * alpha / 255);
+                        check(Math.abs(pixel(16) - expected) <= 1 && pixel(48) == 0,
+                                "animated slab UV, tint or alpha mismatch at " + size + ", " + filter + ", " + frame);
+                    }
+                }
+            }
+        } finally {
+            glBindTexture(GL_TEXTURE_2D, oldAtlas);
+            glDeleteTextures(temporary);
+            glActiveTexture(oldUnit);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, host.pbo);
+            for (int i = 0; i < fields.length; i++) glPixelStorei(fields[i], saved[i]);
+        }
+        host.checkState();
+        System.out.println("PASS 48 animated atlas updates, 16/64/256 pixels, nearest and mip filtering, slab UV and alpha");
+    }
+
     private static void checkFrame() throws Exception {
         int vao = glGenVertexArrays();
         int buffer = glGenBuffers();
@@ -508,6 +580,7 @@ public final class Gl41OffscreenTest {
             }
             int red = pixel(16);
             check(Math.abs(red - 110) <= 1 && pixel(48) == 0, "blended slab silhouette, red=" + red);
+            checkAnimatedAtlas(host);
             glUniform1i(glGetUniformLocation(program, "vxMaskLoaded"), 1);
             draw();
             check(pixel(16) == 0, "loaded terrain mask");

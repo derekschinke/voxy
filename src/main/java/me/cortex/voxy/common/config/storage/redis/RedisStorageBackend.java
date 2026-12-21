@@ -104,8 +104,7 @@ public class RedisStorageBackend extends StorageBackend {
             }
 
             var buffer = new byte[data.remaining()];
-            data.get(buffer);
-            data.rewind();
+            data.duplicate().get(buffer);
             jedis.hset(MAPPINGS, intToBytes(id), buffer);
         }
     }
@@ -123,6 +122,7 @@ public class RedisStorageBackend extends StorageBackend {
                 return out;
             }
             for (var entry : mappings.entrySet()) {
+                if (entry.getKey().length != Integer.BYTES) throw new IllegalStateException("Invalid Redis mapping key");
                 out.put(bytesToInt(entry.getKey()), entry.getValue());
             }
             return out;

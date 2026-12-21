@@ -12,10 +12,13 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 
-import java.io.FileOutputStream;
+import java.nio.channels.FileChannel;
 import java.io.IOException;
 import java.nio.channels.FileLock;
-import java.nio.channels.NonWritableChannelException;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -84,7 +87,7 @@ public class VoxyClient implements ClientModInitializer {
                 Logger.error("Voxy is unsupported on your system. Minecraft runs on Vulkan and the Voxy Vulkan backend could not be used (" + VulkanBackend.statusLine() + ")");
                 return;
             }
-            if (System.getProperty("voxy.exclusiveLock", "false").equalsIgnoreCase("true") && !acquireExclusiveLock()) {
+            if (Boolean.getBoolean("voxy.exclusiveLock") && !acquireExclusiveLock()) {
                 VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, false);
                 return;
             }
@@ -127,21 +130,8 @@ public class VoxyClient implements ClientModInitializer {
                     + "Try Minecraft's Vulkan backend.");
         }
 
-        if (systemSupported && System.getProperty("voxy.exclusiveLock", "false").equalsIgnoreCase("true")) {
-            //Try acquire the lock file
-            var vf = Minecraft.getInstance().gameDirectory.toPath().resolve(".voxy");
-            if (!vf.toFile().isDirectory()) {
-                vf.toFile().mkdir();
-            }
-            try {
-                FileOutputStream fis = new FileOutputStream(vf.resolve("voxy.lock").toFile());
-                EXCLUSIVE_LOCK = fis.getChannel().lock(0, Long.MAX_VALUE, false);
-            } catch (NonWritableChannelException | IOException e) {
-                //If some error write to log and unsupport
-                Logger.error("Failed to acquire exclusive voxy lock file, mod will be disabled");
-                systemSupported = false;
-            }
-
+        if (systemSupported && Boolean.getBoolean("voxy.exclusiveLock")) {
+            systemSupported = acquireExclusiveLock();
         }
 
         VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, systemSupported);
@@ -221,19 +211,27 @@ public class VoxyClient implements ClientModInitializer {
         return false;// getOcclusionDebugState() != 0;
     }
 
-    //Backend-agnostic lock file helper; pure file IO, no GPU work.
     private static boolean acquireExclusiveLock() {
-        var vf = Minecraft.getInstance().gameDirectory.toPath().resolve(".voxy");
-        if (!vf.toFile().isDirectory()) {
-            vf.toFile().mkdir();
-        }
+        return acquireExclusiveLock(Minecraft.getInstance().gameDirectory.toPath());
+    }
+
+    // This process owns the lock across session changes. Never block the game startup
+    // thread while another client is running, or truncate the other client's file.
+    static synchronized boolean acquireExclusiveLock(Path gameDirectory) {
+        if (EXCLUSIVE_LOCK != null && EXCLUSIVE_LOCK.isValid()) return true;
         try {
-            var fis = new FileOutputStream(vf.resolve("voxy.lock").toFile());
-            EXCLUSIVE_LOCK = fis.getChannel().lock(0, Long.MAX_VALUE, false);
-            return true;
-        } catch (NonWritableChannelException | IOException e) {
-            Logger.error("Failed to acquire exclusive voxy lock file, mod will be disabled");
-            return false;
+            var directory = Files.createDirectories(gameDirectory.resolve(".voxy"));
+            var channel = FileChannel.open(directory.resolve("voxy.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            try {
+                EXCLUSIVE_LOCK = channel.tryLock();
+                if (EXCLUSIVE_LOCK != null) return true;
+                Logger.error("Another client holds the Voxy lock in " + directory + ". Voxy will be disabled.");
+            } finally {
+                if (EXCLUSIVE_LOCK == null || EXCLUSIVE_LOCK.channel() != channel) channel.close();
+            }
+        } catch (OverlappingFileLockException | IOException e) {
+            Logger.error("Cannot acquire Voxy lock. Voxy will be disabled.", e);
         }
+        return false;
     }
 }

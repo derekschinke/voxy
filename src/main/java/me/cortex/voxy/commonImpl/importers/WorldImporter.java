@@ -20,6 +20,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.RetroGen;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.*;
@@ -46,6 +47,7 @@ public class WorldImporter implements IDataImporter {
     private final WorldEngine world;
     private final PalettedContainerRO<Holder<Biome>> defaultBiomeProvider;
     private final Codec<PalettedContainerRO<Holder<Biome>>> biomeCodec;
+    private final Codec<PalettedContainerRO<Holder<Biome>>> noiseBiomeCodec;
     private final Codec<PalettedContainer<BlockState>> blockStateCodec;
     private final AtomicInteger estimatedTotalChunks = new AtomicInteger();//Slowly converges to the true value
     private final AtomicInteger totalChunks = new AtomicInteger();
@@ -64,6 +66,7 @@ public class WorldImporter implements IDataImporter {
         this.world = worldEngine;
         this.defaultBiomeProvider = factory.createForBiomes();
         this.biomeCodec = factory.biomeContainerCodec();
+        this.noiseBiomeCodec = factory.noiseBiomeContainerCodec();
         this.blockStateCodec = factory.blockStatesContainerCodec();
         this.service = sm.createService(() -> new Pair<>(() -> this.jobQueue.remove().run(), () -> {}),
                 3, "World importer", runChecker);
@@ -257,75 +260,64 @@ public class WorldImporter implements IDataImporter {
         var ver = chunk.getInt("DataVersion");
         if (ver.isEmpty()) throw new IOException("Missing chunk data version");
         var curVer = SharedConstants.getCurrentVersion().dataVersion().version();
-        if (ver.get() != curVer) {
+        if (ver.get() > curVer) throw new IOException("Newer chunk data version " + ver.get());
+        if (ver.get() < curVer) {
             chunk = DataFixers.getDataFixer().update(References.CHUNK, new Dynamic<>(NbtOps.INSTANCE, chunk),
                     ver.get(), curVer).getValue().asCompound().orElseThrow(() -> new IOException("Chunk upgrade failed"));
         }
         var status = chunk.read(SerializableChunkData.STATUS_TAG, ChunkStatus.CODEC).orElse(null);
-        if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY) return false;
+        // The 26.4 data fixer moves old 4³ biomes to noise_biomes and temporarily
+        // demotes finished chunks until Minecraft can regenerate final biome colors.
+        boolean legacyFull = ver.get() < curVer && status == ChunkStatus.NOISE_BIOMES
+                && chunk.read("retrogen", RetroGen.CODEC).map(RetroGen::targetStatus).orElse(null) == ChunkStatus.FULL;
+        if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY && !legacyFull) return false;
         int x = chunk.getInt("xPos").orElseThrow();
         int z = chunk.getInt("zPos").orElseThrow();
         if (x != expectedX || z != expectedZ) throw new IOException("Chunk coordinates do not match region slot");
-        for (var sectionE : chunk.getList("sections").orElseThrow()) {
-            var section = (CompoundTag) sectionE;
+        // Reject a bad section before replacing valid terrain from earlier sections in the same chunk.
+        var decoded = new ArrayList<DecodedSection>();
+        var heights = new java.util.BitSet(256);
+        for (var tag : chunk.getList("sections").orElseThrow()) {
+            if (!(tag instanceof CompoundTag section)) throw new IOException("Invalid chunk section");
             int y = section.getInt("Y").orElseThrow();
-            if ((byte) y != y) throw new IOException("Invalid section height " + y);
-            this.importSectionNBT(x, y, z, section);
+            if ((byte) y != y || heights.get(y + 128)) throw new IOException("Invalid or duplicate section height " + y);
+            heights.set(y + 128);
+            if (!section.contains("block_states")) continue; // Light-only section.
+            var states = this.blockStateCodec.parse(NbtOps.INSTANCE, section.getCompound("block_states").orElseThrow())
+                    .getOrThrow();
+            var biomes = this.defaultBiomeProvider;
+            if (section.contains("biomes")) {
+                biomes = this.biomeCodec.parse(NbtOps.INSTANCE, section.getCompound("biomes").orElseThrow()).getOrThrow();
+            } else if (section.contains("noise_biomes")) {
+                biomes = this.noiseBiomeCodec.parse(NbtOps.INSTANCE, section.getCompound("noise_biomes").orElseThrow()).getOrThrow();
+            }
+            decoded.add(new DecodedSection(y, states, biomes, light(section, "BlockLight"), light(section, "SkyLight")));
+        }
+        for (var part : decoded) {
+            var data = WorldConversionFactory.convert(SECTION_CACHE.get().setPosition(x, part.y, z),
+                    this.world.getMapper(), part.states, part.biomes, part::light);
+            WorldVoxilizedSectionMipper.mipSection(data, this.world.getMapper());
+            WorldUpdater.insertUpdate(this.world, data);
         }
         return true;
     }
 
-    private static final byte[] EMPTY = new byte[0];
     private static final ThreadLocal<VoxelizedSection> SECTION_CACHE = ThreadLocal.withInitial(VoxelizedSection::createEmpty);
-    private void importSectionNBT(int x, int y, int z, CompoundTag section) {
-        if (section.getCompound("block_states").isEmpty()) {
-            return;
+
+    private static DataLayer light(CompoundTag section, String name) throws IOException {
+        if (!section.contains(name)) return null;
+        var bytes = section.getByteArray(name).orElseThrow();
+        if (bytes.length == 0) return null;
+        if (bytes.length != DataLayer.SIZE) throw new IOException("Invalid " + name + " length " + bytes.length);
+        return new DataLayer(bytes);
+    }
+
+    private record DecodedSection(int y, PalettedContainer<BlockState> states, PalettedContainerRO<Holder<Biome>> biomes,
+                                  DataLayer block, DataLayer sky) {
+        private byte light(int x, int y, int z) {
+            int blockLight = this.block == null ? 0 : this.block.get(x, y, z);
+            int skyLight = this.sky == null ? 0 : this.sky.get(x, y, z);
+            return (byte) ((blockLight << 4) | skyLight);
         }
-
-        byte[] blockLightData = section.getByteArray("BlockLight").orElse(EMPTY);
-        byte[] skyLightData = section.getByteArray("SkyLight").orElse(EMPTY);
-
-        DataLayer blockLight;
-        if (blockLightData.length != 0) {
-            blockLight = new DataLayer(blockLightData);
-        } else {
-            blockLight = null;
-        }
-
-        DataLayer skyLight;
-        if (skyLightData.length != 0) {
-            skyLight = new DataLayer(skyLightData);
-        } else {
-            skyLight = null;
-        }
-
-        var blockStatesRes = blockStateCodec.parse(NbtOps.INSTANCE, section.getCompound("block_states").get());
-        // A partial palette can silently replace already cached terrain with air.
-        var blockStates = blockStatesRes.getOrThrow();
-        var biomes = this.defaultBiomeProvider;
-        var optBiomes = section.getCompound("biomes");
-        if (optBiomes.isPresent()) {
-            biomes = this.biomeCodec.parse(NbtOps.INSTANCE, optBiomes.get()).getOrThrow();
-        }
-        VoxelizedSection csec = WorldConversionFactory.convert(
-                SECTION_CACHE.get().setPosition(x, y, z),
-                this.world.getMapper(),
-                blockStates,
-                biomes,
-                (bx, by, bz) -> {
-                    int block = 0;
-                    int sky = 0;
-                    if (blockLight != null) {
-                        block = blockLight.get(bx, by, bz);
-                    }
-                    if (skyLight != null) {
-                        sky = skyLight.get(bx, by, bz);
-                    }
-                    return (byte) (sky|(block<<4));
-                }
-        );
-
-        WorldVoxilizedSectionMipper.mipSection(csec, this.world.getMapper());
-        WorldUpdater.insertUpdate(this.world, csec);
     }
 }

@@ -3,19 +3,23 @@ package me.cortex.voxy.common;
 import net.fabricmc.loader.api.FabricLoader;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 
-import java.util.Set;
+import java.util.function.Predicate;
 
 public class MixinConfig implements IMixinConfigPlugin {
     private String mixinPackage;
-    private final Set<String> fallThrough;
+    private final Predicate<String> isModLoaded;
 
     public MixinConfig() {
-        this.fallThrough = Set.of();
+        this(id -> FabricLoader.getInstance().isModLoaded(id));
+    }
+
+    MixinConfig(Predicate<String> isModLoaded) {
+        this.isModLoaded = isModLoaded;
     }
 
     @Override
     public void onLoad(String mixinPackage) {
-        this.mixinPackage = mixinPackage + ".";//we want to get rid of the .
+        this.mixinPackage = mixinPackage + ".";
     }
 
     @Override
@@ -24,11 +28,7 @@ public class MixinConfig implements IMixinConfigPlugin {
             var pth = mixin.substring(this.mixinPackage.length());
             if (!pth.contains(".")) return true;
             var targetMod = pth.substring(0, pth.indexOf('.'));
-            //filter out fallthrough and if the mod is actually loaded
-            if (this.fallThrough.contains(targetMod)) return true;
-            if (FabricLoader.getInstance().isModLoaded(targetMod)) return true;
-            //need to remove it cause it shouldnt be applied
-            return false;
+            return this.isModLoaded.test(targetMod);
         }
         return true;
     }

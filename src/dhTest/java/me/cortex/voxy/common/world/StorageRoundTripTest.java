@@ -44,6 +44,7 @@ public final class StorageRoundTripTest {
         testFailedBuilds();
         testBadData();
         testFailedLoad();
+        StorageBoundaryTest.main(args);
     }
 
     private static WorldSection section(int level) {

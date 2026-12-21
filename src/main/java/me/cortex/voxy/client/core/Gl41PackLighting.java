@@ -18,6 +18,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -30,8 +31,7 @@ final class Gl41PackLighting implements AutoCloseable {
     private static final int FIRST_UNIT = 2;
     private final Map<Object, Gl41PackTargets> viewTargets = new java.util.IdentityHashMap<>();
     private Gl41PackTargets targets;
-    private final Map<String, String> samplerTypes = new LinkedHashMap<>();
-    private final Map<Integer, List<String>> bindings = new LinkedHashMap<>();
+    private final Map<Integer, List<Binding>> bindings = new LinkedHashMap<>();
     private int[] oldTextures, oldSamplers, textureTargets;
     private IrisShaderPatch patch;
     private int oldBuffer, oldIndexed, oldProgram, boundUnits;
@@ -99,7 +99,6 @@ final class Gl41PackLighting implements AutoCloseable {
             }
             if (header == null) header = "";
             else header += "\n";
-            if (patch.getSamplerSet() != null) samplerTypes.putAll(patch.getSamplerSet());
             boolean maps = iris.hasShadowRenderTargets();
             uniforms = new PackUniforms(data.voxy$getCustomUniforms(), patch);
             int units = Math.min(glGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS),
@@ -111,17 +110,10 @@ final class Gl41PackLighting implements AutoCloseable {
             if (patch.getPatchTranslucentSource() != null) {
                 water = compile(header + patch.getPatchTranslucentSource(), true, maps, patch.getTAAShift());
             }
-            var requested = new LinkedHashMap<String, String>();
-            for (var names : bindings.values()) {
-                for (String name : names) {
-                    switch (name) {
-                        case "vxShadow0" -> requested.put("shadowtex0", "sampler2DShadow");
-                        case "vxShadow1" -> requested.put("shadowtex1", "sampler2DShadow");
-                        case "vxShadowColor" -> requested.put("shadowcolor0", "sampler2D");
-                        default -> {
-                            if (samplerTypes.containsKey(name)) requested.put(name, samplerTypes.get(name));
-                        }
-                    }
+            var requested = new LinkedHashSet<String>();
+            for (var program : bindings.values()) {
+                for (var binding : program) {
+                    if (binding.type != null) requested.add(binding.name);
                 }
             }
             textures = new Gl41PackTextures(iris, requested);
@@ -202,10 +194,10 @@ final class Gl41PackLighting implements AutoCloseable {
     }
 
     private int compile(String source, boolean translucent, boolean shadows, String jitter) {
-        var loose = PackUniforms.UNIFORM.matcher(source);
-        while (loose.find()) {
-            if (loose.group(1).contains("sampler")) samplerTypes.putIfAbsent(loose.group(2), loose.group(1));
-        }
+        // Two pack stages can use the same shadow image in different modes.
+        var samplerTypes = new LinkedHashMap<String, String>();
+        if (patch.getSamplerSet() != null) samplerTypes.putAll(patch.getSamplerSet());
+        PackUniforms.discoverSamplers(samplerTypes, source);
         source = PackUniforms.removeDeclarations(source, uniforms.layout());
         if (jitter != null) jitter = PackUniforms.removeDeclarations(jitter, uniforms.layout());
         String shift = jitter == null || jitter.isBlank() ? null
@@ -221,13 +213,13 @@ final class Gl41PackLighting implements AutoCloseable {
         if (index != GL_INVALID_INDEX) glUniformBlockBinding(program, index, BLOCK);
         var names = new ArrayList<>(samplerTypes.keySet());
         names.addAll(List.of("vxLoadedDepth", "vxShadow0", "vxShadow1", "vxShadowColor", "vxTerrainDepth"));
-        var active = new ArrayList<String>();
+        var active = new ArrayList<Binding>();
         for (String name : names) {
             int location = glGetUniformLocation(program, name);
             if (location < 0) continue;
-            String binding = depthBinding(name, translucent);
+            Binding binding = binding(name, samplerTypes.get(name), translucent);
             int existing = active.indexOf(binding);
-            int unit = switch (binding) {
+            int unit = switch (binding.name) {
                 case "tex" -> 1;
                 case "lightmap" -> 0;
                 default -> FIRST_UNIT + (existing < 0 ? active.size() : existing);
@@ -253,9 +245,9 @@ final class Gl41PackLighting implements AutoCloseable {
     void begin(int width, int height, int loadedDepth) {
         try {
             targets.begin((IrisRenderingPipeline) pipeline, patch, width, height, reversed);
-            for (var entry : bindings.entrySet()) {
-                for (String name : entry.getValue()) {
-                    if (resolve(name, 1) == null) throw new Gl41PackTargets.Unavailable("Missing Iris sampler " + name);
+            for (var program : bindings.values()) {
+                for (var binding : program) {
+                    if (resolve(binding, 1) == null) throw new Gl41PackTargets.Unavailable("Missing Iris sampler " + binding.name);
                 }
             }
             if (maskProgram != 0) seedMaskedDepth(loadedDepth);
@@ -389,15 +381,27 @@ final class Gl41PackLighting implements AutoCloseable {
         };
     }
 
-    private Gl41PackTextures.Texture resolve(String name, int loadedDepth) {
-        return switch (name) {
+    // Deduplicate by image and sampler type. Raw depth and shadow comparisons
+    // need distinct units, even if their underlying OpenGL texture is the same.
+    record Binding(String name, String type) {}
+
+    static Binding binding(String name, String type, boolean translucent) {
+        String target = depthBinding(name, translucent);
+        return switch (target) {
+            case "vxLoadedDepth", "vxDepthTexOpaque", "vxTerrainDepth" -> new Binding(target, null);
+            case "vxShadow0" -> new Binding("shadowtex0", "sampler2DShadow");
+            case "vxShadow1" -> new Binding("shadowtex1", "sampler2DShadow");
+            case "vxShadowColor" -> new Binding("shadowcolor0", "sampler2D");
+            default -> new Binding(target, type);
+        };
+    }
+
+    private Gl41PackTextures.Texture resolve(Binding binding, int loadedDepth) {
+        return switch (binding.name) {
             case "vxLoadedDepth" -> new Gl41PackTextures.Texture(loadedDepth, 0);
             case "vxDepthTexOpaque" -> new Gl41PackTextures.Texture(targets.solidDepth(), 0);
-            case "vxShadow0" -> textures.resolve("shadowtex0");
-            case "vxShadow1" -> textures.resolve("shadowtex1");
-            case "vxShadowColor" -> textures.resolve("shadowcolor0");
             case "vxTerrainDepth" -> new Gl41PackTextures.Texture(terrainDepth == 0 ? loadedDepth : terrainDepth, 0);
-            default -> textures.resolve(name);
+            default -> textures.resolve(binding.name, binding.type);
         };
     }
 
@@ -422,7 +426,7 @@ final class Gl41PackLighting implements AutoCloseable {
             if (Boolean.getBoolean("voxy.disableDistantShadows")) range = 0;
             glUniform1f(glGetUniformLocation(program, "vxShadowRange"), range);
             glUniformMatrix4fv(glGetUniformLocation(program, "vxTerrainTransform"), false, shadowTransform);
-            for (String name : bindings.get(program)) bindTexture(resolve(name, loadedDepth));
+            for (var binding : bindings.get(program)) bindTexture(resolve(binding, loadedDepth));
             return program;
         } catch (RuntimeException failure) {
             unbind();
@@ -468,7 +472,6 @@ final class Gl41PackLighting implements AutoCloseable {
         viewTargets.values().forEach(Gl41PackTargets::close);
         viewTargets.clear();
         targets = null;
-        samplerTypes.clear();
         bindings.clear();
         patch = null;
         targetsFailed = false;

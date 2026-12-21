@@ -122,11 +122,10 @@ public final class WorldEngine {
         if (section.tracker != this.sectionTracker) {
             throw new IllegalStateException("Section is not from here");
         }
+        // Render callbacks may immediately look up a previously missing section.
+        if ((changeState & UPDATE_TYPE_DONT_SAVE) == 0) section.markDirty();
         if (this.dirtyCallback != null) {
             this.dirtyCallback.accept(section, changeState, neighborMsk);
-        }
-        if ((changeState&UPDATE_TYPE_DONT_SAVE)==0) {
-            section.markDirty();
         }
     }
 

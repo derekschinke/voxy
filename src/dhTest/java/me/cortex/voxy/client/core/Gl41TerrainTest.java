@@ -3,6 +3,7 @@ package me.cortex.voxy.client.core;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import me.cortex.voxy.common.world.WorldEngine;
+import net.irisshaders.iris.gl.sampler.GlSampler;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
@@ -32,6 +33,7 @@ public final class Gl41TerrainTest {
         checkPriority();
         checkSelection();
         Gl41TransitionTest.verify();
+        Gl41TerrainClipTest.verify();
         check(Gl41TerrainMesh.averageHeight(7, 0, 0, 0) == 7, "isolated surface");
         check(Gl41TerrainMesh.averageHeight(7, 3, 2, 4) == 4, "flowing edge");
         check(Gl41TerrainMesh.averageHeight(7, 3, 2, 8) == 8, "waterfall corner");
@@ -47,6 +49,19 @@ public final class Gl41TerrainTest {
             check(Gl41PackLighting.depthBinding(name, true).equals("vxDepthTexOpaque"), "water depth feedback");
         }
         check(Gl41PackLighting.depthBinding("shadowtex0", true).equals("shadowtex0"), "shadow alias");
+        var shadow = Gl41PackLighting.binding("vxShadow0", null, false);
+        check(shadow.equals(Gl41PackLighting.binding("shadowtex0", "sampler2DShadow", true))
+                && !shadow.equals(Gl41PackLighting.binding("shadowtex0", "sampler2D", true)),
+                "share only compatible shadow units");
+        check(Gl41PackLighting.binding("depthtex", "sampler2D", false)
+                .equals(Gl41PackLighting.binding("vxLoadedDepth", null, false)), "depth aliases reuse one unit");
+        for (var raw : new GlSampler[]{GlSampler.NEAREST, GlSampler.LINEAR, GlSampler.MIPPED_NEAREST, GlSampler.MIPPED_LINEAR}) {
+            var comparison = Gl41PackTextures.samplerFor(raw, "sampler2DShadow");
+            check(comparison.description().hardwareShadow() && !raw.description().hardwareShadow()
+                    && Gl41PackTextures.samplerFor(comparison, "sampler2D") == raw, "mixed shadow filters");
+        }
+        check(Gl41PackTextures.samplerFor(null, "sampler2DShadow") == GlSampler.NEAREST_HW
+                && Gl41PackTextures.samplerFor(null, "sampler2D") == null, "optional sampler settings");
         String opaque = fragment(false);
         String translucent = fragment(true);
         for (String pack : new String[]{opaque, translucent}) {

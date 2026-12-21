@@ -10,6 +10,8 @@ public interface IFlashbackMeta {
     default String getVoxyWorldId() { return null; }
 
     default void voxy$writeCache(com.google.gson.JsonObject json) {
+        json.remove("voxy_storage_path");
+        json.remove("voxy_world_id");
         File path = getVoxyPath();
         if (path == null) return;
         json.addProperty("voxy_storage_path", path.getAbsolutePath());
@@ -18,6 +20,8 @@ public interface IFlashbackMeta {
     }
 
     default void voxy$readCache(com.google.gson.JsonObject json) {
+        setVoxyPath(null);
+        setVoxyWorldId(null);
         String path = string(json, "voxy_storage_path");
         if (path == null || path.indexOf(0) >= 0) return;
         setVoxyPath(new File(path));

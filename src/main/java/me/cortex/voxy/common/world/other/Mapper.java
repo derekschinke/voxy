@@ -409,7 +409,10 @@ public class Mapper {
                     throw new IllegalStateException("Expected a block state but it was null: " + compound);
                 }
                 int version = compound.getIntOr("version", MIN_DATA_VERSION);
-                if (version != DATA_VERSION) {
+                if (version > DATA_VERSION) {
+                    throw new IllegalStateException("Newer block mapping data version " + version);
+                }
+                if (version < DATA_VERSION) {
                     forceResave[0] |= true;
                     Logger.info("Migrating block from version " + version + " to " + DATA_VERSION);
                     bsc = DataFixers.getDataFixer().update(References.BLOCK_STATE, new Dynamic<>(NbtOps.INSTANCE,bsc), version, DATA_VERSION).getValue();

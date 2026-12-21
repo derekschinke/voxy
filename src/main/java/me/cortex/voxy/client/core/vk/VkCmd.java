@@ -15,6 +15,20 @@ import static org.lwjgl.vulkan.VK10.*;
 public final class VkCmd {
     private VkCmd() {}
 
+    /** Split a fixed list into legal draws, including devices without multiDrawIndirect. */
+    public static void drawFixed(VkCommandBuffer cmd, VkBuffer commands, long offset, int slots, int batchLimit) {
+        int stride = 5 * Integer.BYTES;
+        if (batchLimit < 1 || slots < 0 || offset < 0 || (offset & 3) != 0
+                || offset > commands.size() - (long) stride * slots) {
+            throw new IllegalArgumentException("Invalid fixed indirect draw range");
+        }
+        for (int first = 0; first < slots; ) {
+            int count = Math.min(batchLimit, slots - first);
+            vkCmdDrawIndexedIndirect(cmd, commands.buffer, offset + (long) first * stride, count, stride);
+            first += count;
+        }
+    }
+
     /** Full-frame dynamic viewport + scissor covering [0,0]..[width,height]. */
     public static void setViewportScissor(VkCommandBuffer cmd, int width, int height) {
         try (MemoryStack stack = stackPush()) {

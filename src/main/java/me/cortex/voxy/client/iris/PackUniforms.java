@@ -83,6 +83,18 @@ public final class PackUniforms {
         }
     }
 
+    /** Discover only live declarations. A commented example must not change a sampler's type or binding. */
+    public static String discoverSamplers(Map<String, String> requested, String source) {
+        String code = COMMENTS.matcher(source).replaceAll(" ");
+        var declarations = UNIFORM.matcher(code);
+        while (declarations.find()) {
+            if (declarations.group(1).contains("sampler")) {
+                requested.putIfAbsent(declarations.group(2), declarations.group(1));
+            }
+        }
+        return code;
+    }
+
     /** The renderer emits its own sampler declarations and one shared block for both terrain passes. */
     public static String removeDeclarations(String source, String layout) {
         return UNIFORM.matcher(source).replaceAll(match ->

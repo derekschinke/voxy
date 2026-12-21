@@ -1,0 +1,62 @@
+package me.cortex.voxy.client.compat;
+
+import com.google.gson.JsonObject;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.util.Comparator;
+
+public final class ReplayCacheTest {
+    private static final class Recording implements IFlashbackMeta {
+        File path;
+        String id;
+        public File getVoxyPath() { return path; }
+        public void setVoxyPath(File path) { this.path = path; }
+        public String getVoxyWorldId() { return id; }
+        public void setVoxyWorldId(String id) { this.id = id; }
+    }
+
+    public static void check() throws Exception {
+        var root = Files.createTempDirectory("voxy-replay");
+        var recording = new Recording();
+        try {
+            if (FlashbackCompat.currentReplay() != null) throw new AssertionError("No active replay");
+            var unavailable = new FlashbackCompat.ReplayCache(null, null);
+            if (!unavailable.equals(FlashbackCompat.ReplayCache.from(null))) throw new AssertionError("Missing metadata");
+            for (File file : new File[]{null, root.resolve("missing").toFile(), root.toFile(), new File(".")}) {
+                recording.path = file;
+                recording.id = "wrong-cache";
+                if (!unavailable.equals(FlashbackCompat.ReplayCache.from(recording)))
+                    throw new AssertionError("Invalid replay selected " + file);
+            }
+            var config = Files.writeString(root.resolve("config.json"), "{}");
+            recording.path = config.toFile();
+            if (!unavailable.equals(FlashbackCompat.ReplayCache.from(recording))) throw new AssertionError("File selected");
+            recording.path = root.toFile();
+            recording.id = "world A";
+            var data = new JsonObject();
+            recording.voxy$writeCache(data);
+            var replay = new Recording();
+            replay.voxy$readCache(data);
+            if (!new FlashbackCompat.ReplayCache(root, "world A").equals(FlashbackCompat.ReplayCache.from(replay)))
+                throw new AssertionError("Lost replay world identity");
+            recording.id = null;
+            recording.voxy$writeCache(data);
+            replay.voxy$readCache(data);
+            if (!new FlashbackCompat.ReplayCache(root, null).equals(FlashbackCompat.ReplayCache.from(replay)))
+                throw new AssertionError("Stale world ID");
+            data.addProperty("voxy_storage_path", 42);
+            replay.voxy$readCache(data);
+            if (!unavailable.equals(FlashbackCompat.ReplayCache.from(replay)))
+                throw new AssertionError("Malformed replay inherited old cache");
+            recording.path = null;
+            recording.voxy$writeCache(data);
+            if (!data.isEmpty()) throw new AssertionError("Stale metadata");
+            System.out.println("PASS absent Flashback, missing caches, named and legacy replay identities, malformed and reused metadata");
+        } finally {
+            try (var paths = Files.walk(root)) {
+                for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
+            }
+        }
+    }
+}

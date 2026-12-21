@@ -15,8 +15,8 @@ public class LMDBInterface {
         this.env = env;
     }
 
-    public static class Builder {
-        private final long env;
+    public static class Builder implements AutoCloseable {
+        private long env;
         public Builder() {
             //Create the environment
             try (var stack = stackPush()) {
@@ -27,17 +27,28 @@ public class LMDBInterface {
         }
 
         public Builder setMaxDbs(int maxDbs) {
+            if (this.env == 0) throw new IllegalStateException("LMDB builder closed");
             E(mdb_env_set_maxdbs(this.env, maxDbs));
             return this;
         }
 
         public Builder open(String directory, int flags) {
+            if (this.env == 0) throw new IllegalStateException("LMDB builder closed");
             E(mdb_env_open(this.env, directory, flags, 0664));
             return this;
         }
 
         public LMDBInterface fetch() {
-            return new LMDBInterface(this.env);
+            if (this.env == 0) throw new IllegalStateException("LMDB environment already transferred");
+            var result = new LMDBInterface(this.env);
+            this.env = 0;
+            return result;
+        }
+
+        @Override
+        public void close() {
+            if (this.env != 0) mdb_env_close(this.env);
+            this.env = 0;
         }
     }
 

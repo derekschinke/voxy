@@ -23,7 +23,8 @@ import java.util.Map;
 
 public class DebugEntries {
     public static final ResourceKey<DebugScreenEntry> VERSION = key("version");
-    public static final ResourceKey<DebugScreenEntry> GPU_DEBUG = key("gpu_debug");
+    public static final Identifier GPU_DEBUG = Identifier.fromNamespaceAndPath("voxy", "gpu_debug");
+    public static final ResourceKey<DebugScreenEntry> GPU_DEBUG_KEY = ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY, GPU_DEBUG);
     public static void init() {
         register(VERSION, new DebugScreenEntry() {
             @Override
@@ -44,7 +45,7 @@ public class DebugEntries {
 
         register(key("debug"), new VoxyDebugScreenEntry());
 
-        register(GPU_DEBUG, new DebugScreenEntry() {
+        register(GPU_DEBUG_KEY, new DebugScreenEntry() {
             @Override
             public void display(DebugScreenDisplayer debugScreenDisplayer, @Nullable Level level, @Nullable LevelChunk levelChunk, @Nullable LevelChunk levelChunk2) {
 
@@ -61,8 +62,16 @@ public class DebugEntries {
     }
 
     private static boolean previousGpuDebugEnabled = false;
-    public static void onRebuild(Map<ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus> allStatuses, List<ResourceKey<DebugScreenEntry>> enabled) {
-        var entry = allStatuses.getOrDefault(GPU_DEBUG, DebugScreenEntryStatus.NEVER);
+    /** Legacy callers still use the identifier-based 26.3 debug registry. */
+    public static void onRebuild(Map<Identifier, DebugScreenEntryStatus> allStatuses, List<Identifier> enabled) {
+        updateGpuDebug(allStatuses.getOrDefault(GPU_DEBUG, DebugScreenEntryStatus.NEVER));
+    }
+
+    public static void onRegistryRebuild(Map<ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus> allStatuses) {
+        updateGpuDebug(allStatuses.getOrDefault(GPU_DEBUG_KEY, DebugScreenEntryStatus.NEVER));
+    }
+
+    private static void updateGpuDebug(DebugScreenEntryStatus entry) {
         if ((entry!=DebugScreenEntryStatus.NEVER)!=previousGpuDebugEnabled) {
             previousGpuDebugEnabled ^= true;
 

@@ -26,6 +26,7 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
         if (!VoxyCommon.isAvailable()) return;//Dont even register the config if its not avalible
 
         var CFG = VoxyConfig.CONFIG;
+        var defaults = new VoxyConfig();
 
         var cc = B.registerModOptions("voxy", "Voxy", VoxyCommon.MOD_VERSION)
                 .setIcon(Identifier.parse("voxy:icon.png"));
@@ -52,6 +53,7 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                                 VoxyCommon.createInstance();
                                             }
                                         })
+                                        .setDefaultValue(defaults.enabled)
                                         .setPostChangeRunner(c->{
                                             if (!c) {
                                                 var vrsh = IVoxyRenderSystemHolder.getNullableHolder();
@@ -67,17 +69,20 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         Component.translatable("voxy.config.general.serviceThreads"),
                                         ()->CFG.serviceThreads, v->CFG.serviceThreads=v,
                                         new Range(1, CpuLayout.getCoreCount(), 1))
+                                        .setDefaultValue(defaults.serviceThreads)
                                         .setPostChangeFlags("voxy:update_threads"),
                                 new BoolOption(
                                         "voxy:use_sodium_threads",
                                         Component.translatable("voxy.config.general.useSodiumBuilder"),
                                         ()->!CFG.dontUseSodiumBuilderThreads, v->CFG.dontUseSodiumBuilderThreads=!v)
+                                        .setDefaultValue(!defaults.dontUseSodiumBuilderThreads)
                                         .setPostChangeFlags("voxy:update_threads", RENDER_RELOAD)
                         ), new Group(
                                 new BoolOption(
                                         "voxy:ingest_enabled",
                                         Component.translatable("voxy.config.general.ingest"),
                                         ()->CFG.ingestEnabled, v->CFG.ingestEnabled=v)
+                                        .setDefaultValue(defaults.ingestEnabled)
                         )
                 ).setEnabler("voxy:enabled"),
                 new Page(Component.translatable("voxy.config.rendering"),
@@ -86,6 +91,7 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         "voxy:rendering",
                                         Component.translatable("voxy.config.general.rendering"),
                                         ()->CFG.enableRendering, v->CFG.enableRendering=v)
+                                        .setDefaultValue(defaults.enableRendering)
                                         .setPostChangeRunner(c->{
                                             var vrsh = IVoxyRenderSystemHolder.getNullableHolder();
                                             if (vrsh != null) {
@@ -104,6 +110,7 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         Component.translatable("voxy.config.general.subDivisionSize"),
                                         ()->subDiv2ln(CFG.subDivisionSize), v->CFG.subDivisionSize=ln2subDiv(v),
                                         new Range(0, SUBDIV_IN_MAX, 1))
+                                        .setDefaultValue(subDiv2ln(defaults.subDivisionSize))
                                         .setFormatter(v->Component.literal(Integer.toString(Math.round(ln2subDiv(v)))))
                                         .setImpact(OptionImpact.HIGH),
                                 new IntOption(
@@ -113,6 +120,7 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         new Range(10, CFG.maxRenderSections()*16, 1))
                                         //The value is stored as a float with respect to the size of top level lods, it its increment is a fraction with respect to the size of the bottom level lod
                                         // the value is displayed as a chunk render distance
+                                        .setDefaultValue(Math.round(defaults.renderSections() * 16))
                                         .setFormatter(v->Component.literal(Integer.toString(v*2)))
                                         .setPostChangeRunner(c->{
                                             var vrs = IVoxyRenderSystemHolder.getNullable();
@@ -128,14 +136,14 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         Component.translatable("voxy.config.general.netherFogDistance"),
                                         () -> CFG.netherFogDistance, v -> CFG.netherFogDistance = v,
                                         new Range(0, VoxyConfig.MAX_FOG_DISTANCE, 1))
-                                        .setDefaultValue(0)
+                                        .setDefaultValue(defaults.netherFogDistance)
                                         .setFormatter(VoxyConfigMenu::formatFogDistance),
                                 new IntOption(
                                         "voxy:end_fog_distance",
                                         Component.translatable("voxy.config.general.endFogDistance"),
                                         () -> CFG.endFogDistance, v -> CFG.endFogDistance = v,
                                         new Range(0, VoxyConfig.MAX_FOG_DISTANCE, 1))
-                                        .setDefaultValue(0)
+                                        .setDefaultValue(defaults.endFogDistance)
                                         .setFormatter(VoxyConfigMenu::formatFogDistance)
                         ), new Group(
                                 new EnumOption<>(
@@ -143,24 +151,33 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         NormalRenderPipeline.FogMode.class,
                                         Component.translatable("voxy.config.general.environmental_fog"),
                                         CFG::getFogMode, CFG::setFogMode)
+                                        .setDefaultValue(defaults.getFogMode())
                                         .setNameProvider(c->Component.translatable("voxy.config.general.environmental_fog."+c.name().toLowerCase(Locale.ROOT)))
                                         .setPostChangeFlags(RENDER_RELOAD),
                                 new EnumOption<>("voxy:ssao_mode",
                                         SSAO.SSAOMode.class,
                                         Component.translatable("voxy.config.general.ssao_mode"),
                                         CFG::getSSAOMode, CFG::setSSAOMode)
+                                        .setDefaultValue(defaults.getSSAOMode())
                                         .setNameProvider(c->Component.translatable("voxy.config.general.ssao_mode."+c.name().toLowerCase(Locale.ROOT)))
                                         .setImpact(OptionImpact.MEDIUM)//TODO make it on igpus this is high
                                         .setPostChangeFlags(RENDER_RELOAD)
                         ).setEnablerInherit(s -> compositorOptionsEnabled(IrisUtil.irisShadersEnabledInConfig(),
-                                VoxyGraphicsBackend.usesNativeVulkanRenderer(), IrisUtil.hasTerrainPatch()), ConfigState.UPDATE_ON_REBUILD)
+                                VoxyGraphicsBackend.usesNativeVulkanRenderer(), terrainUsesPackTargets()), ConfigState.UPDATE_ON_REBUILD)
                 ).setEnablerAND("voxy:enabled", "voxy:rendering"));
 
     }
 
 
+    private static boolean terrainUsesPackTargets() {
+        var pipeline = IrisUtil.terrainPatchPipeline();
+        if (pipeline == null) return false;
+        var renderer = IVoxyRenderSystemHolder.getNullable();
+        return renderer == null || renderer.vkCore == null || renderer.vkCore.usesPackTargets(pipeline);
+    }
+
     static boolean compositorOptionsEnabled(boolean shaders, boolean nativeVulkan, boolean terrainPatch) {
-        // A Vulkan pack without a terrain patch still uses the normal Voxy compositor.
+        // Late Vulkan composition still applies Voxy fog and SSAO, including after pack rejection.
         return !shaders || (nativeVulkan && !terrainPatch);
     }
 
@@ -180,6 +197,8 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
     //Input range is 0 to 100
     //Out range is 28->256
     static float ln2subDiv(int in) {
+        // The logarithmic slider's nearest step would otherwise apply 63.49775 on reset.
+        if (in == subDiv2ln(VoxyConfig.DEFAULT_SUBDIVISION_SIZE)) return VoxyConfig.DEFAULT_SUBDIVISION_SIZE;
         return (float) (SUBDIV_MIN*Math.pow(2, SUBDIV_CONST*((double)in/SUBDIV_IN_MAX)));
     }
 

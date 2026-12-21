@@ -1,10 +1,20 @@
 package me.cortex.voxy.client.core.vk.render;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 /** All graphics pipelines invalidated together by a pack, format or lighting change. */
 final class VkTerrainPipelines<P> {
-    record Key(int color, int depth, String skipBound, boolean smoothLighting) {}
+    // Pipeline rendering formats must match the actual attachment list, including order.
+    // Never cache an Iris image or view. A resize can replace either attachment set.
+    record Formats(List<Integer> solid, List<Integer> blended) {
+        Formats {
+            solid = List.copyOf(solid);
+            blended = List.copyOf(blended);
+        }
+    }
+
+    record Key(int color, int depth, String skipBound, boolean smoothLighting, Formats formats) {}
 
     private final Consumer<P> dispose;
     private Key key;
@@ -18,9 +28,8 @@ final class VkTerrainPipelines<P> {
         this.dispose = dispose;
     }
 
-    boolean matches(int color, int depth, String skipBound, boolean smoothLighting) {
-        return key != null && key.color == color && key.depth == depth
-                && key.skipBound.equals(skipBound) && key.smoothLighting == smoothLighting;
+    boolean matches(Key requested) {
+        return key != null && key.equals(requested);
     }
 
     void rebuild(Key requested, Runnable build) {

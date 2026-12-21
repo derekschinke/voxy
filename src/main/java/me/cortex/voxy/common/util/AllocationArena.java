@@ -59,6 +59,28 @@ public class AllocationArena {
 
     }*/
 
+    /**
+     * Check admission before discarding a live upload. With a replacement,
+     * freeing its range can join gaps on either side or shrink the tail.
+     * The caller owns this arena exclusively between this check and alloc.
+     */
+    public boolean canAllocate(int size, long replacing) {
+        if (size <= 0 || size > SIZE_MSK) throw new IllegalArgumentException("Invalid allocation size");
+        if (sizeLimit - totalSize >= size || (!FREE.isEmpty() && (FREE.lastLong() >>> ADDR_BITS) >= size)) return true;
+        if (replacing < 0) return false;
+        var iter = TAKEN.iterator(replacing << SIZE_BITS);
+        long start = 0;
+        if (iter.hasPrevious()) {
+            long previous = iter.previousLong();
+            start = (previous >>> SIZE_BITS) + (previous & SIZE_MSK);
+            iter.nextLong();
+        }
+        if (!iter.hasNext() || (iter.nextLong() >>> SIZE_BITS) != replacing)
+            throw new IllegalStateException("Unknown allocation " + replacing);
+        long end = iter.hasNext() ? iter.nextLong() >>> SIZE_BITS : sizeLimit;
+        return end - start >= size;
+    }
+
     public long alloc(int size) {//TODO: add alignment support
         if (size == 0) throw new IllegalArgumentException();
         //This is stupid, iterator is not inclusive

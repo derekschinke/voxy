@@ -2,8 +2,6 @@ package me.cortex.voxy.common.voxelization;
 
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import me.cortex.voxy.common.world.other.Mapper;
-import net.caffeinemc.mods.lithium.common.world.chunk.LithiumHashPalette;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.Holder;
 import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.util.ZeroBitStorage;
@@ -15,8 +13,6 @@ import java.util.WeakHashMap;
 import java.util.function.ToIntFunction;
 
 public class WorldConversionFactory {
-    private static final boolean LITHIUM_INSTALLED = FabricLoader.getInstance().isModLoaded("lithium");
-
     private static final class Cache {
         private final int[] biomeCache = new int[16*16*16];
         private final WeakHashMap<Mapper, Reference2IntOpenHashMap<BlockState>> localMapping = new WeakHashMap<>();
@@ -35,75 +31,19 @@ public class WorldConversionFactory {
     //TODO: create a mapping for world/mapper -> local mapping
     private static final ThreadLocal<Cache> THREAD_LOCAL = ThreadLocal.withInitial(Cache::new);
 
-    private static boolean setupLithiumLocalPallet(Palette<BlockState> vp, Reference2IntOpenHashMap<BlockState> blockCache, Mapper mapper, int[] pc)  {
-        if (vp instanceof LithiumHashPalette<BlockState>) {
-            for (int i = 0; i < vp.getSize(); i++) {
-                BlockState state = null;
-                int blockId = -1;
-                try { state = vp.valueFor(i); } catch (Exception e) {}
-                if (state != null) {
-                    blockId = blockCache.getOrDefault(state, -1);
-                    if (blockId == -1) {
-                        blockId = mapper.getIdForBlockState(state);
-                        blockCache.put(state, blockId);
-                    }
-                }
-                pc[i] = blockId;
+    // All local palettes, including Lithium, expose the same index-to-state contract.
+    private static void setupLocalPalette(Palette<BlockState> palette, Reference2IntOpenHashMap<BlockState> blockCache,
+                                          Mapper mapper, int[] mapped) {
+        for (int i = 0; i < palette.getSize(); i++) {
+            var state = palette.valueFor(i);
+            if (state == null) throw new IllegalArgumentException("Missing block state for palette index " + i);
+            int id = blockCache.getOrDefault(state, -1);
+            if (id == -1) {
+                id = mapper.getIdForBlockState(state);
+                blockCache.put(state, id);
             }
-            return true;
+            mapped[i] = id;
         }
-        return false;
-    }
-    private static int setupLocalPalette(Palette<BlockState> vp, Reference2IntOpenHashMap<BlockState> blockCache, Mapper mapper, int[] pc) {
-        int c = vp.getSize();
-        if (vp instanceof LinearPalette<BlockState>) {
-            for (int i = 0; i < vp.getSize(); i++) {
-                var state = vp.valueFor(i);
-                int blockId = -1;
-                if (state != null) {
-                    blockId = blockCache.getOrDefault(state, -1);
-                    if (blockId == -1) {
-                        blockId = mapper.getIdForBlockState(state);
-                        blockCache.put(state, blockId);
-                    }
-                }
-                pc[i] = blockId;
-            }
-        } else if (vp instanceof HashMapPalette<BlockState> pal) {
-            //var map = pal.map;
-            //TODO: heavily optimize this by reading the map directly
-
-            for (int i = 0; i < vp.getSize(); i++) {
-                BlockState state = null;
-                int blockId = -1;
-                try { state = vp.valueFor(i); } catch (Exception e) {}
-                if (state != null) {
-                    blockId = blockCache.getOrDefault(state, -1);
-                    if (blockId == -1) {
-                        blockId = mapper.getIdForBlockState(state);
-                        blockCache.put(state, blockId);
-                    }
-                }
-                pc[i] = blockId;
-            }
-
-        } else if (vp instanceof SingleValuePalette<BlockState>) {
-            int blockId = -1;
-            var state = vp.valueFor(0);
-            if (state != null) {
-                blockId = blockCache.getOrDefault(state, -1);
-                if (blockId == -1) {
-                    blockId = mapper.getIdForBlockState(state);
-                    blockCache.put(state, blockId);
-                }
-            }
-            pc[0] = blockId;
-        } else {
-            if (!(LITHIUM_INSTALLED && setupLithiumLocalPallet(vp, blockCache, mapper, pc))) {
-                throw new IllegalStateException("Unknown palette type: " + vp);
-            }
-        }
-        return c;
     }
 
     public static VoxelizedSection convert(VoxelizedSection section,
@@ -128,27 +68,23 @@ public class WorldConversionFactory {
         var biomes = cache.biomeCache;
         var data = section.section;
 
-        var vp = blockContainer.data.palette;
-        var pc = cache.getPaletteCache(vp.getSize());
-        GlobalPalette<BlockState> bps = null;
-
-        int pcc = 0;
-        if (blockContainer.data.palette instanceof GlobalPalette<BlockState> _bps) {
-            bps = _bps;
-            pcc = bps.getSize();
-        } else {
-            pcc = setupLocalPalette(vp, blockCache, stateMapper, pc);
-            pcc = Math.max(0,pcc-1);
+        var snapshot = blockContainer.data;
+        var palette = snapshot.palette;
+        int size = palette.getSize();
+        int[] local = null;
+        if (!(palette instanceof GlobalPalette<?>)) {
+            local = cache.getPaletteCache(size);
+            setupLocalPalette(palette, blockCache, stateMapper, local);
         }
 
         // The 26.4 chunk already contains the final, zoomed biome at each block.
         // The legacy zoom parameters remain part of the public entry point.
-        if (!(blockContainer.data.storage instanceof ZeroBitStorage) || pc[0] != 0) {
+        if (!(snapshot.storage instanceof ZeroBitStorage) || local == null || local[0] != 0) {
             mapBiomes(biomeContainer, stateMapper::getIdForBiome, biomes);
         }
 
         int nonZeroCnt = 0;
-        if (blockContainer.data.storage instanceof SimpleBitStorage bStor) {
+        if (snapshot.storage instanceof SimpleBitStorage bStor) {
             var bDat = bStor.getRaw();
             int iterPerLong = (64 / bStor.getBits()) - 1;
 
@@ -163,12 +99,9 @@ public class WorldConversionFactory {
                     sample = bDat[c++];
                     dec = iterPerLong;
                 }
-                int bId;
-                if (bps == null) {
-                    bId = pc[Math.min((int) (sample & MSK), pcc)];
-                } else {
-                    bId = stateMapper.getIdForBlockState(bps.valueFor((int) (sample&MSK)));
-                }
+                int index = (int) (sample & MSK);
+                if (index >= size) throw new IllegalArgumentException("Invalid block palette index " + index);
+                int bId = local == null ? stateMapper.getIdForBlockState(palette.valueFor(index)) : local[index];
                 sample >>>= eBits;
 
                 byte light = lightSupplier.supply(i&0xF, (i>>8)&0xF, (i>>4)&0xF);
@@ -176,10 +109,10 @@ public class WorldConversionFactory {
                 data[i] = Mapper.composeMappingId(light, bId, biomes[i]);
             }
         } else {
-            if (!(blockContainer.data.storage instanceof ZeroBitStorage)) {
+            if (!(snapshot.storage instanceof ZeroBitStorage) || local == null || size != 1) {
                 throw new IllegalStateException();
             }
-            int bId = pc[0];
+            int bId = local[0];
             if (bId == 0) {//Its air
                 for (int i = 0; i <= 0xFFF; i++) {
                     data[i] = Mapper.airWithLight(lightSupplier.supply(i&0xF, (i>>8)&0xF, (i>>4)&0xF));

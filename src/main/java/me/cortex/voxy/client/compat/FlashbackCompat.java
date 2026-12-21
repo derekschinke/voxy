@@ -1,50 +1,48 @@
 package me.cortex.voxy.client.compat;
 
 import com.moulberry.flashback.Flashback;
-import com.moulberry.flashback.playback.ReplayServer;
-import com.moulberry.flashback.record.FlashbackMeta;
 import me.cortex.voxy.common.Logger;
 import net.fabricmc.loader.api.FabricLoader;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class FlashbackCompat {
     public static final boolean FLASHBACK_INSTALLED = FabricLoader.getInstance().isModLoaded("flashback");
 
-    public static Path getReplayStoragePath() {
-        if (!FLASHBACK_INSTALLED) {
-            return null;
+    /** A replay without a local cache still suppresses recording new terrain. */
+    public record ReplayCache(Path path, String worldId) {
+        static ReplayCache from(IFlashbackMeta meta) {
+            if (meta != null && meta.getVoxyPath() != null) {
+                var path = meta.getVoxyPath().toPath();
+                if (path.isAbsolute() && Files.isDirectory(path) && Files.isRegularFile(path.resolve("config.json")))
+                    return new ReplayCache(path.normalize(), meta.getVoxyWorldId());
+            }
+            return new ReplayCache(null, null);
         }
-        return getReplayStoragePath0();
+    }
+
+    /** Null means normal play. Resolve both cache selectors from the same replay. */
+    public static ReplayCache currentReplay() {
+        return FLASHBACK_INSTALLED ? currentReplay0() : null;
+    }
+
+    private static ReplayCache currentReplay0() {
+        var server = Flashback.getReplayServer();
+        if (server == null) return null;
+        var cache = ReplayCache.from((IFlashbackMeta)server.getMetadata());
+        if (cache.path() == null)
+            Logger.info("The replay has no local Voxy cache. Skipping terrain storage.");
+        return cache;
+    }
+
+    public static Path getReplayStoragePath() {
+        var cache = currentReplay();
+        return cache == null ? null : cache.path();
     }
 
     public static String getReplayWorldId() {
-        return FLASHBACK_INSTALLED ? getReplayWorldId0() : null;
-    }
-
-    private static String getReplayWorldId0() {
-        var server = Flashback.getReplayServer();
-        var meta = server == null ? null : server.getMetadata();
-        return meta == null ? null : ((IFlashbackMeta)meta).getVoxyWorldId();
-    }
-
-    private static Path getReplayStoragePath0() {
-        ReplayServer replayServer = Flashback.getReplayServer();
-        if (replayServer != null) {
-            FlashbackMeta meta = replayServer.getMetadata();
-            if (meta != null) {
-                var path = ((IFlashbackMeta)meta).getVoxyPath();
-                if (path != null) {
-                    Logger.info("Flashback replay server exists and meta exists");
-                    if (path.exists()) {
-                        Logger.info("Flashback voxy path exists in filesystem, using this as lod data source");
-                        return path.toPath();
-                    } else {
-                        Logger.warn("Flashback meta had voxy path saved but path doesnt exist");
-                    }
-                }
-            }
-        }
-        return null;
+        var cache = currentReplay();
+        return cache == null ? null : cache.worldId();
     }
 }

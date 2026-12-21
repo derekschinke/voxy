@@ -10,6 +10,7 @@ import org.lwjgl.vulkan.VkBufferCopy;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 
 import static me.cortex.voxy.common.util.AllocationArena.SIZE_LIMIT;
 import static org.lwjgl.system.MemoryStack.stackPush;
@@ -69,7 +70,7 @@ public class VkUploadStream extends AbstractUploadStream {
 
     @Override
     public long rawUploadAddress(int size) {
-        if (size < 0) throw new IllegalStateException("Negative size");
+        if (size <= 0 || size > this.stagingBuffer.size()) throw new IllegalArgumentException("Invalid upload size");
         size = this.alignUpAlloc(size);
         if (size > this.stagingBuffer.size()) throw new IllegalArgumentException();
 
@@ -113,9 +114,29 @@ public class VkUploadStream extends AbstractUploadStream {
         this.ctx.barrier(BUFFER_STAGES, VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT);
         try (MemoryStack stack = stackPush()) {
+            // Vulkan consumes the region while recording. Reuse its storage for
+            // the whole batch, even when thousands of sections arrive together.
+            var region = VkBufferCopy.calloc(1, stack);
+            var writes = this.uploadList.size() > 1 ? new IdentityHashMap<VkBuffer, long[]>(4) : null;
             for (var entry : this.uploadList) {
-                var region = VkBufferCopy.calloc(1, stack)
-                        .srcOffset(entry.uploadOffset).dstOffset(entry.targetOffset).size(entry.size);
+                if (writes != null) {
+                    // Track a conservative byte span for each destination. Order
+                    // overlapping writes without serializing sequential copies.
+                    long start = entry.targetOffset, end = start + entry.size;
+                    var span = writes.get(entry.target);
+                    if (span != null && start < span[1] && end > span[0]) {
+                        this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+                        writes.clear();
+                        span = null;
+                    }
+                    if (span == null) writes.put(entry.target, new long[]{start, end});
+                    else {
+                        span[0] = Math.min(span[0], start);
+                        span[1] = Math.max(span[1], end);
+                    }
+                }
+                region.srcOffset(entry.uploadOffset).dstOffset(entry.targetOffset).size(entry.size);
                 vkCmdCopyBuffer(cmd, this.stagingBuffer.buffer, entry.target.buffer, region);
             }
         }

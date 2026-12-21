@@ -175,7 +175,7 @@ public class TextureUtils {
 
 
     public static long[] generateMask(ColourDepthTextureData data, int checkMode) {
-        return generateMask(data, checkMode, new long[data.width()*data.height()/64]);
+        return generateMask(data, checkMode, new long[Math.ceilDiv(data.width()*data.height(), Long.SIZE)]);
     }
     public static long[] generateMask(ColourDepthTextureData data, int checkMode, long[] outMsk) {
         Arrays.fill(outMsk, 0);
@@ -226,7 +226,7 @@ public class TextureUtils {
         minYCheck:
         do {
             for (int x = 0; x < data.width(); x++) {
-                int idx = (minY * data.height()) + x;
+                int idx = (minY * data.width()) + x;
                 if (wasPixelWritten(data, checkMode, idx)) {
                     break minYCheck;//pixel was written too
                 }
@@ -239,7 +239,7 @@ public class TextureUtils {
         maxYCheck:
         do {
             for (int x = data.width() - 1; x != -1; x--) {
-                int idx = (maxY * data.height()) + x;
+                int idx = (maxY * data.width()) + x;
                 if (wasPixelWritten(data, checkMode, idx)) {
                     break maxYCheck;//pixel was written too so break from loop
                 }

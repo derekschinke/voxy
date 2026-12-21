@@ -106,20 +106,18 @@ public abstract class ScanMesher2D {
     }
 
     public final void skip(int count) {
-        /*
-        if (count == 0) return;
-        if (this.currentData != 0) {
-            this.putNext0(0); count--;
-        }
-        if (count != 0) {
-            this.emitRanged(((1 << Math.min(count, 31)) - 1) << (this.currentIndex & 31));
-        }
-        this.currentIndex += count;
-         */
         if (count == 0) return;
         if (this.currentData!=0) {
             this.putNext0(0);
             count--;
+        }
+        // Pending runs left of the cursor belong to the current row. Finish the
+        // tail before advancing into the next row, or those runs move down.
+        int column = this.currentIndex & 31;
+        if (column != 0 && count > 32 - column) {
+            this.emitRanged(-1 << column);
+            this.currentIndex += 32 - column;
+            count -= 32 - column;
         }
         if (0<count) {
             int msk = (int) ((1L<<Math.min(32, count))-1) << (this.currentIndex & 31);

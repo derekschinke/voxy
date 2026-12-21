@@ -40,10 +40,13 @@ public class MemoryStorageBackend extends StorageBackend {
                 }
             };
         }
+        // A callback can wait for another worker to read or repair this slice.
         for (var map : this.maps) {
+            long[] keys;
             synchronized (map) {
-                map.keySet().forEach(filtered);
+                keys = map.keySet().toLongArray();
             }
+            for (long key : keys) filtered.accept(key);
         }
     }
 

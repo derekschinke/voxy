@@ -68,6 +68,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private final int minY, maxY;
     private int centerX, centerZ, radius, drawn;
     private boolean firstDraw = true;
+    private boolean warnedUpload;
     private int hierarchyFrame;
     private int sampleQuery = Boolean.getBoolean("voxy.debug") ? glGenQueries() : 0;
     private boolean queryPending;
@@ -394,9 +395,39 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         return capture || coverage.active() ? 0 : Math.max(8, vanillaDistance - 24);
     }
 
+    static FrustumIntersection clipPlanes(Matrix4f matrix, boolean shifted) {
+        // The vertex shader clamps distant Z and the ordinary draw uses the
+        // game's much closer near plane. Let the GPU test actual depth. The
+        // remaining planes still reject boxes wholly behind the camera.
+        var clip = new Matrix4f(matrix).m02(0).m12(0).m22(0).m32(0);
+        // A pack can compute an arbitrary screen-space displacement in GLSL.
+        // Without a displacement bound, CPU side planes are not conservative.
+        if (shifted) {
+            clip.m00(0).m10(0).m20(0).m30(0);
+            clip.m01(0).m11(0).m21(0).m31(0);
+        }
+        return new FrustumIntersection(clip, false);
+    }
+
+    static boolean drawSection(FrustumIntersection planes, float x, float y, float z, int size, int inner) {
+        // A packed baked vertex spans [-1, 3) in its block's coordinates.
+        // Coarse cube and sea vertices stay inside their original section.
+        float pad = size == 32 ? 2 : 0;
+        if (!planes.testAab(x - pad, y - pad, z - pad, x + size + pad, y + size + pad, z + size + pad))
+            return false;
+        if (inner == 0) return true;
+        float farX = Math.max(Math.abs(x), Math.abs(x + size)) + pad;
+        float farZ = Math.max(Math.abs(z), Math.abs(z + size)) + pad;
+        return farX * farX + farZ * farZ >= (float) inner * inner;
+    }
+
     private void collectDraws(CameraTransform camera, ChunkRenderMatrices matrices) {
-        var projection = VoxyRenderSystem.computeProjectionMat(RenderProperties.getRenderProperties(), matrices.projection());
-        var frustum = new FrustumIntersection(projection.mul(matrices.modelView()));
+        boolean shifted = false;
+        if (IrisUtil.terrainPatchPipeline() instanceof me.cortex.voxy.client.iris.IGetVoxyPatchData data) {
+            String shift = data.voxy$getPatchData().getTAAShift();
+            shifted = shift != null && !shift.isBlank();
+        }
+        var frustum = clipPlanes(new Matrix4f(matrices.projection()).mul(matrices.modelView()), shifted);
         draws.clear();
         waterFaces = 0;
         drawn = 0;
@@ -426,10 +457,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             float x = (float) (WorldEngine.getX(key) * size - camera.x);
             float y = (float) (WorldEngine.getY(key) * size - camera.y);
             float z = (float) (WorldEngine.getZ(key) * size - camera.z);
-            if (!frustum.testAab(x, y, z, x + size, y + size, z + size)) continue;
-            float farX = Math.max(Math.abs(x), Math.abs(x + size));
-            float farZ = Math.max(Math.abs(z), Math.abs(z + size));
-            if (farX * farX + farZ * farZ < (float) inner * inner) continue;
+            if (!drawSection(frustum, x, y, z, size, inner)) continue;
             draws.add(new Draw(mesh, x, y, z, size));
             waterFaces += mesh.faces - mesh.opaqueCount;
             drawn += mesh.faces;
@@ -689,6 +717,23 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         } while (!pending.isEmpty() && !closed && VoxyClient.isFrexActive() && !Thread.currentThread().isInterrupted());
     }
 
+    // GL reports allocation failure through its error state. A newly created
+    // buffer with insufficient storage must never displace a resident mesh.
+    static int uploadFaces(int[] faces) {
+        if (faces.length == 0) return 0;
+        int buffer = glGenBuffers();
+        if (buffer == 0) return 0;
+        boolean complete = false;
+        try {
+            glBindBuffer(GL_ARRAY_BUFFER, buffer);
+            glBufferData(GL_ARRAY_BUFFER, faces, GL_STATIC_DRAW);
+            complete = glGetBufferParameteri64(GL_ARRAY_BUFFER, GL_BUFFER_SIZE) == (long) faces.length * Integer.BYTES;
+            return complete ? buffer : 0;
+        } finally {
+            if (!complete) glDeleteBuffers(buffer);
+        }
+    }
+
     private void uploadBatch(Set<Long> scheduled) {
         boolean canopyChanged = false;
         for (int i = 0; i < 48; i++) {
@@ -710,13 +755,17 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 dirty.add(result.key);
                 continue;
             }
-            int buffer = 0;
-            if (result.data.faces().length > 0) {
-                buffer = glGenBuffers();
-                glBindBuffer(GL_ARRAY_BUFFER, buffer);
-                glBufferData(GL_ARRAY_BUFFER, result.data.faces(), GL_STATIC_DRAW);
-            }
             var data = result.data;
+            int buffer = uploadFaces(data.faces());
+            if (buffer == 0 && data.faces().length != 0) {
+                if (!warnedUpload) {
+                    Logger.warn("GL 4.1 terrain allocation failed. Keeping prior meshes and retrying later.");
+                    warnedUpload = true;
+                }
+                retryAfter.put(result.key, System.nanoTime() + TimeUnit.SECONDS.toNanos(2));
+                dirty.add(result.key);
+                continue;
+            }
             Mesh mesh = new Mesh(buffer, data.faces().length / Gl41TerrainMesh.WORDS,
                     data.opaqueCount(), data.children(), data.canopy(), data != Gl41TerrainMesh.Data.EMPTY);
             Mesh old = meshes.put(result.key, mesh);

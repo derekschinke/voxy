@@ -252,10 +252,11 @@ public class NodeManager {
                 return;
             }
 
-            //Unmark geometry inflight
+            // A rejected upload keeps its watch and previous geometry intact.
+            // Only clear the in-flight flag after the store accepted the result.
+            int change = this.updateNodeGeometry(nodeId, sectionResult);
             this.nodeData.unmarkNodeGeometryInFlight(nodeId);
-            // Just doing a geometry update
-            if (this.updateNodeGeometry(nodeId, sectionResult) != 0) {
+            if (change != 0) {
                 this.invalidateNode(nodeId);
             }
         } else {

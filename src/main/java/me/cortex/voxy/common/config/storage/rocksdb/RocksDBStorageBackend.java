@@ -12,7 +12,6 @@ import org.rocksdb.*;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.LongConsumer;
 
@@ -23,96 +22,62 @@ public class RocksDBStorageBackend extends StorageBackend {
     private final ReadOptions sectionReadOps;
     private final WriteOptions sectionWriteOps;
 
-    //NOTE: closes in order
     private final List<AbstractImmutableNativeReference> closeList = new ArrayList<>();
 
+    private <T extends AbstractImmutableNativeReference> T own(T resource) {
+        this.closeList.add(resource);
+        return resource;
+    }
+
     public RocksDBStorageBackend(String path) {
-        /*
-        var lockPath = new File(path).toPath().resolve("LOCK");
-        if (Files.exists(lockPath)) {
-            System.err.println("WARNING, deleting rocksdb LOCK file");
-            int attempts = 10;
-            while (attempts-- != 0) {
-                try {
-                    Files.delete(lockPath);
-                    break;
-                } catch (IOException e) {
-                    try {
-                        Thread.sleep(1000);
-                    } catch (InterruptedException ex) {
-                        throw new RuntimeException(ex);
-                    }
-                }
-            }
-            if (Files.exists(lockPath)) {
-                throw new RuntimeException("Unable to delete rocksdb lock file");
-            }
-        }
-         */
         RocksDB.loadLibrary();
-
-        //TODO: FIXME: DONT USE THE SAME options PER COLUMN FAMILY
-        final ColumnFamilyOptions cfOpts = new ColumnFamilyOptions()
-                .setCompressionType(CompressionType.ZSTD_COMPRESSION)
-                .optimizeForSmallDb();
-
-        final ColumnFamilyOptions cfWorldSecOpts = new ColumnFamilyOptions()
-                .setCompressionType(CompressionType.NO_COMPRESSION)
-                .setCompactionPriority(CompactionPriority.MinOverlappingRatio)
-                .setLevelCompactionDynamicLevelBytes(true)
-                .optimizeForPointLookup(128);
-
-        var bCache = new HyperClockCache(128*1024L*1024L,0, 4, false);
-        var filter = new BloomFilter(10);
-        cfWorldSecOpts.setTableFormatConfig(new BlockBasedTableConfig()
-                .setCacheIndexAndFilterBlocksWithHighPriority(true)
-                .setBlockCache(bCache)
-                .setDataBlockHashTableUtilRatio(0.75)
-                //.setIndexType(IndexType.kHashSearch)//Maybe?
-                .setDataBlockIndexType(DataBlockIndexType.kDataBlockBinaryAndHash)
-                .setFilterPolicy(filter)
-        );
-
-        final List<ColumnFamilyDescriptor> cfDescriptors = Arrays.asList(
-            new ColumnFamilyDescriptor(RocksDB.DEFAULT_COLUMN_FAMILY, cfOpts),
-            new ColumnFamilyDescriptor("world_sections".getBytes(), cfWorldSecOpts),
-            new ColumnFamilyDescriptor("id_mappings".getBytes(), cfOpts)
-        );
-
-        final DBOptions options = new DBOptions()
-                //.setUnorderedWrite(true)
-                .setAvoidUnnecessaryBlockingIO(true)
-                .setIncreaseParallelism(2)
-                .setCreateIfMissing(true)
-                .setCreateMissingColumnFamilies(true)
-                .setMaxTotalWalSize(1024*1024*128);//128 mb max WAL size
-
-        List<ColumnFamilyHandle> handles = new ArrayList<>();
-
+        var handles = new ArrayList<ColumnFamilyHandle>();
+        RocksDB opened = null;
         try {
-
-            this.db = RocksDB.open(options,
-                    path, cfDescriptors,
-                    handles);
-
-            this.sectionReadOps = new ReadOptions();
-            this.sectionWriteOps = new WriteOptions();
-
-            this.closeList.add(options);
-            this.closeList.add(cfOpts);
-            this.closeList.add(cfWorldSecOpts);
-            this.closeList.add(this.sectionReadOps);
-            this.closeList.add(this.sectionWriteOps);
-            this.closeList.add(filter);
-            this.closeList.add(bCache);
-            this.closeList.addAll(handles);
-
+            var cache = own(new HyperClockCache(128 * 1024L * 1024L, 0, 4, false));
+            var filter = own(new BloomFilter(10));
+            var small = own(new ColumnFamilyOptions())
+                    .setCompressionType(CompressionType.ZSTD_COMPRESSION)
+                    .optimizeForSmallDb();
+            var terrain = own(new ColumnFamilyOptions())
+                    .setCompressionType(CompressionType.NO_COMPRESSION)
+                    .setCompactionPriority(CompactionPriority.MinOverlappingRatio)
+                    .setLevelCompactionDynamicLevelBytes(true)
+                    .optimizeForPointLookup(128)
+                    .setTableFormatConfig(new BlockBasedTableConfig()
+                            .setCacheIndexAndFilterBlocksWithHighPriority(true)
+                            .setBlockCache(cache)
+                            .setDataBlockHashTableUtilRatio(0.75)
+                            .setDataBlockIndexType(DataBlockIndexType.kDataBlockBinaryAndHash)
+                            .setFilterPolicy(filter));
+            var families = List.of(
+                    new ColumnFamilyDescriptor(RocksDB.DEFAULT_COLUMN_FAMILY, small),
+                    new ColumnFamilyDescriptor("world_sections".getBytes(), terrain),
+                    new ColumnFamilyDescriptor("id_mappings".getBytes(), small));
+            var options = own(new DBOptions())
+                    .setAvoidUnnecessaryBlockingIO(true)
+                    .setIncreaseParallelism(2)
+                    .setCreateIfMissing(true)
+                    .setCreateMissingColumnFamilies(true)
+                    .setMaxTotalWalSize(128L * 1024 * 1024);
+            try {
+                opened = RocksDB.open(options, path, families, handles);
+            } finally {
+                this.closeList.addAll(handles);
+            }
+            this.db = opened;
+            this.sectionReadOps = own(new ReadOptions());
+            this.sectionWriteOps = own(new WriteOptions());
             this.worldSections = handles.get(1);
             this.idMappings = handles.get(2);
-
             this.db.flushWal(true);
-        } catch (RocksDBException e) {
-            throw new RuntimeException(e);
+        } catch (RocksDBException | RuntimeException | Error failure) {
+            // A second process can be holding LOCK. Release all options even if open itself failed.
+            this.closeList.reversed().forEach(AbstractImmutableNativeReference::close);
+            if (opened != null) opened.close();
+            if (failure instanceof Error error) throw error;
+            if (failure instanceof RuntimeException runtime) throw runtime;
+            throw new RuntimeException(failure);
         }
     }
 
@@ -133,7 +98,7 @@ public class RocksDBStorageBackend extends StorageBackend {
                 }
                 while (iter.isValid()) {
                     keyBuff.clear();
-                    iter.key(keyBuff);
+                    if (iter.key(keyBuff) != Long.BYTES) throw new IllegalStateException("Invalid RocksDB section key");
                     long key = Long.reverseBytes(MemoryUtil.memGetLong(keyBuffPtr));
                     if (level != -1 && WorldEngine.getLevel(key) != level) {
                         break;
@@ -141,7 +106,10 @@ public class RocksDBStorageBackend extends StorageBackend {
                     consumer.accept(key);
                     iter.next();
                 }
+                iter.status();
             }
+        } catch (RocksDBException e) {
+            throw new RuntimeException(e);
         }
     }
 
@@ -193,8 +161,7 @@ public class RocksDBStorageBackend extends StorageBackend {
     public void putIdMapping(int id, ByteBuffer data) {
         try {
             var buffer = new byte[data.remaining()];
-            data.get(buffer);
-            data.rewind();
+            data.duplicate().get(buffer);
             this.db.put(this.idMappings, intToBytes(id), buffer);
         } catch (
                 RocksDBException e) {
@@ -207,8 +174,13 @@ public class RocksDBStorageBackend extends StorageBackend {
         var out = new Int2ObjectOpenHashMap<byte[]>();
         try (var iterator = this.db.newIterator(this.idMappings)) {
             for (iterator.seekToFirst(); iterator.isValid(); iterator.next()) {
-                out.put(bytesToInt(iterator.key()), iterator.value());
+                byte[] key = iterator.key();
+                if (key.length != Integer.BYTES) throw new IllegalStateException("Invalid RocksDB mapping key");
+                out.put(bytesToInt(key), iterator.value());
             }
+            iterator.status();
+        } catch (RocksDBException e) {
+            throw new RuntimeException(e);
         }
         return out;
     }
@@ -224,13 +196,15 @@ public class RocksDBStorageBackend extends StorageBackend {
 
     @Override
     public void close() {
-        this.flush();
-        //this.db.cancelAllBackgroundWork(true);//Rocksdb does this automatically (afak)
-        this.closeList.forEach(AbstractImmutableNativeReference::close);
         try {
-            this.db.closeE();
-        } catch (RocksDBException e) {
-            throw new RuntimeException(e);
+            this.flush();
+        } finally {
+            this.closeList.reversed().forEach(AbstractImmutableNativeReference::close);
+            try {
+                this.db.closeE();
+            } catch (RocksDBException e) {
+                throw new RuntimeException(e);
+            }
         }
     }
 
