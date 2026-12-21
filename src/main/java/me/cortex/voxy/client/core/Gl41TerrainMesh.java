@@ -89,6 +89,12 @@ final class Gl41TerrainMesh {
         this.registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BIOME);
     }
 
+    long scratchBytes() {
+        return (long) blocks.length * Long.BYTES + (long) types.length * Integer.BYTES
+                + ((long) opaque.elements().length + translucent.elements().length) * Integer.BYTES
+                + order.scratchBytes();
+    }
+
     Data build(long key) {
         var section = world.acquireIfExists(key);
         if (section == null) return Data.EMPTY;
@@ -137,12 +143,38 @@ final class Gl41TerrainMesh {
             } else {
                 for (int side = 0; side < 6; side++) {
                     int adjacent = neighbor(i, side);
-                    if (visible(i, side, adjacent)) emit(i, side, adjacent, model.cube[side], false);
+                    if (visible(i, side, adjacent)) {
+                        emit(i, side, adjacent, model.cube[side], false);
+                    } else if (!fullResolution && adjacent >= VOLUME && (type & (PARTIAL | FLUID)) == 0
+                            && !model.cube[side].translucent) {
+                        int sample = seamLight(blocks, i, side, adjacent);
+                        if (sample >= 0) emit(i, side, sample, model.cube[side], false);
+                    }
                 }
             }
         }
         int count = opaque.size() / WORDS;
         return new Data(order.combine(opaque, translucent), count, children, canopy);
+    }
+
+    // A coarse tile may abut finer terrain before or after its own children
+    // arrive. A solid neighbour at our resolution can hide the edge of a step
+    // even though the finer tile leaves part of that face exposed. Retain the
+    // first rim of solid faces on both sides of the plane. When the neighbour
+    // is solid these faces are internal. Never close a fluid or cutout surface.
+    static int seamLight(long[] blocks, int center, int side, int adjacent) {
+        int best = -1;
+        for (int axis = 0; axis < 3; axis++) {
+            if (axis == side / 2) continue;
+            for (int step = 0; step < 2; step++) {
+                int near = offset(center, axis, step != 0);
+                int far = offset(adjacent, axis, step != 0);
+                int sample = Mapper.isAir(blocks[far]) ? far : Mapper.isAir(blocks[near]) ? near : -1;
+                if (sample != -1 && (best == -1 || (Mapper.getLightId(blocks[sample]) & 15)
+                        > (Mapper.getLightId(blocks[best]) & 15))) best = sample;
+            }
+        }
+        return best;
     }
 
     private int copyEdges(long key) {

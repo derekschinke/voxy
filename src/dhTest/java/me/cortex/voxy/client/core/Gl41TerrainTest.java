@@ -31,6 +31,7 @@ public final class Gl41TerrainTest {
         checkSorting();
         checkPriority();
         checkSelection();
+        Gl41TransitionTest.verify();
         check(Gl41TerrainMesh.averageHeight(7, 0, 0, 0) == 7, "isolated surface");
         check(Gl41TerrainMesh.averageHeight(7, 3, 2, 4) == 4, "flowing edge");
         check(Gl41TerrainMesh.averageHeight(7, 3, 2, 8) == 8, "waterfall corner");

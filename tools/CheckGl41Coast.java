@@ -37,6 +37,22 @@ public class CheckGl41Coast {
         return new Sample(sky, matches, dark);
     }
 
+    // Each window lay inside a detached coarse canopy rectangle in the original
+    // two-chunk frame. Report the number of windows still filled with green.
+    static int canopyWindows(BufferedImage image) {
+        int filled = 0;
+        for (int[] box : new int[][]{{316,158,341,163},{465,168,473,172},{490,177,515,181}}) {
+            int green = 0;
+            for (int y = box[1]; y <= box[3]; y++) for (int x = box[0]; x <= box[2]; x++) {
+                int rgb = image.getRGB(x,y);
+                int g = (rgb >> 8) & 255;
+                if (g > ((rgb >> 16) & 255) && g > (rgb & 255)) green++;
+            }
+            if (green * 10 >= 9 * (box[2] - box[0] + 1) * (box[3] - box[1] + 1)) filled++;
+        }
+        return filled;
+    }
+
     static boolean check(Path run) throws Exception {
         if (!Files.readString(run.resolve("status.txt")).strip().equals("0") ||
                 !Files.readString(run.resolve("test.steps")).strip().equals(ROUTE.strip()))
@@ -60,11 +76,13 @@ public class CheckGl41Coast {
                     !log.substring(capture).lines().findFirst().orElseThrow().contains(camera))
                 throw new IllegalArgumentException("Unexpected camera or Iris state for " + filename);
             cursor = capture + 1;
-            var sample = count(ImageIO.read(run.resolve("screenshots").resolve(filename).toFile()));
-            boolean flagged = sample.review(eight);
+            var image = ImageIO.read(run.resolve("screenshots").resolve(filename).toFile());
+            var sample = count(image);
+            int rectangles = canopyWindows(image);
+            boolean flagged = sample.review(eight) || rectangles > 0;
             review |= flagged;
-            System.out.printf("%s,%s,%06X,%d,%d,%s%n", run.getFileName(), shot, sample.sky,
-                    sample.matches, sample.dark, flagged ? "review" : "within_control");
+            System.out.printf("%s,%s,%06X,%d,%d,%d,%s%n", run.getFileName(), shot, sample.sky,
+                    sample.matches, sample.dark, rectangles, flagged ? "review" : "within_control");
         }
         return review;
     }
@@ -72,7 +90,7 @@ public class CheckGl41Coast {
     public static void main(String[] args) {
         try {
             if (args.length == 0) throw new IllegalArgumentException("Supply one or more shoreline run directories");
-            System.out.println("run,shot,sky_rgb,exact_sky,near_black,check");
+            System.out.println("run,shot,sky_rgb,exact_sky,near_black,green_windows,check");
             boolean review = false;
             for (String run : args) review |= check(Path.of(run));
             if (review) System.exit(1);

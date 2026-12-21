@@ -22,6 +22,8 @@ final class Gl41Translucency {
         return Math.clamp((int) (sum * (STEPS / 4f)), 0, STEPS - 1);
     }
 
+    long scratchBytes() { return (long) (offsets.length + keys.elements().length) * Integer.BYTES; }
+
     void clear() {
         keys.clear();
         Arrays.fill(offsets, 0);
