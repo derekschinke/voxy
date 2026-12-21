@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core.vk.render;
 
 import me.cortex.voxy.client.core.vk.VkShaderPipeline.Blend;
+import me.cortex.voxy.client.core.vk.VulkanContext;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.vulkan.VK10;
 
@@ -47,6 +48,9 @@ public final class VulkanParityTest {
 
     public static void main(String[] args) throws ReflectiveOperationException {
         blends();
+        require(VulkanContext.indirectBatchLimit(false, -1) == 1, "no multi-draw");
+        require(VulkanContext.indirectBatchLimit(true, -1) == Integer.MAX_VALUE, "unsigned limit");
+        require(VulkanContext.indirectBatchLimit(true, 65535) == 65535, "small multi-draw limit");
         long mib = 1L << 20;
         require(VkRenderCore.geometryCapacity("", 0xffff_ffffL) == 2048 * mib, "default");
         require(VkRenderCore.geometryCapacity("768", 0xffff_ffffL) == 768 * mib, "override");

@@ -65,17 +65,16 @@ void addRequest(inout UnpackedNode node) {
     }
 }
 
-void enqueueChildren(in UnpackedNode node) {
-    if (childListIsEmpty(node)) {//Occures in a very rare case/instance so just handle it gracefully
-        return;
-    }
+bool enqueueChildren(in UnpackedNode node) {
+    if (!hasChildren(node) || childListIsEmpty(node)) return false;
 
     uint children = getChildCount(node);
-    pushNodesInit(children);
+    if (!pushNodesInit(children)) return false;
     uint ptr = getChildPtr(node);
     for (int i = 0; i < children; i++) {
         pushNode(ptr+i);
     }
+    return true;
 }
 
 void enqueueSelfForRender(in UnpackedNode node) {
@@ -94,6 +93,8 @@ void enqueueSelfForRender(in UnpackedNode node) {
                 #ifdef HAS_STATISTICS
                 atomicAdd(renderCounts[node.lodLevel], 1);
                 #endif
+            } else {
+                atomicMin(renderQueueIndex, renderQueueMaxSize);
             }
         }
     }
@@ -155,7 +156,7 @@ void traverse(in UnpackedNode node) {
         if (node.lodLevel!=0 && refine) {
             if (hasChildren(node)) {
                 //printf("A");
-                enqueueChildren(node);
+                if (!enqueueChildren(node) && hasMesh(node)) enqueueSelfForRender(node);
             } else {
                 //printf("B");
                 addRequest(node);

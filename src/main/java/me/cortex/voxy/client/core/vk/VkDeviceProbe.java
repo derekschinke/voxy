@@ -23,7 +23,7 @@ import java.util.ArrayList;
 public final class VkDeviceProbe {
     private static final String DYNAMIC_RENDERING = "VK_KHR_dynamic_rendering";
     private static final String NEEDED_FEATURES =
-            "vertexPipelineStoresAndAtomics, fragmentStoresAndAtomics, shaderInt64 and dynamicRendering";
+            "vertexPipelineStoresAndAtomics, fragmentStoresAndAtomics, shaderInt64, drawIndirectFirstInstance and dynamicRendering";
     //The format of Voxy's depth-stencil image (VkViewport) and of the depth attachment
     //its terrain pipelines are built for (VkTerrainRenderer). Keep it in step with them.
     private static final int DEPTH_FORMAT = VK10.VK_FORMAT_D32_SFLOAT_S8_UINT;
@@ -74,10 +74,16 @@ public final class VkDeviceProbe {
         try (var stack = MemoryStack.stackPush()) {
             var gpu = VkPhysicalDeviceFeatures.calloc(stack);
             VK10.vkGetPhysicalDeviceFeatures(physicalDevice, gpu);
-            boolean gpuOffersDynamicRendering = hasExtension(physicalDevice, stack, DYNAMIC_RENDERING);
+            boolean gpuOffersDynamicRendering = (device.getCapabilities().apiVersion >= VK13.VK_API_VERSION_1_3
+                    || hasExtension(physicalDevice, stack, DYNAMIC_RENDERING))
+                    && VulkanDevicePatcher.supportsDynamicRendering(physicalDevice, stack);
 
             var notEnabled = new ArrayList<String>();
             boolean gpuSupportsOneOfThem = false;
+            if (!VulkanDevicePatcher.drawIndirectFirstInstance) {
+                notEnabled.add(withGpuSupport("drawIndirectFirstInstance", gpu.drawIndirectFirstInstance()));
+                gpuSupportsOneOfThem |= gpu.drawIndirectFirstInstance();
+            }
             if (!VulkanDevicePatcher.vertexPipelineStoresAndAtomicsEnabled()) {
                 notEnabled.add(withGpuSupport("vertexPipelineStoresAndAtomics", gpu.vertexPipelineStoresAndAtomics()));
                 gpuSupportsOneOfThem |= gpu.vertexPipelineStoresAndAtomics();
@@ -104,7 +110,7 @@ public final class VkDeviceProbe {
                 return "Minecraft's Vulkan device does not enable " + String.join(", ", notEnabled) + ". "
                         + "Voxy's cull-raster and terrain shaders need vertexPipelineStoresAndAtomics and "
                         + "fragmentStoresAndAtomics to write the visibility buffer, its Vulkan shaders need shaderInt64 "
-                        + "to read the 64-bit quad format, and it draws with vkCmdBeginRenderingKHR, which needs "
+                        + "to read the 64-bit quad format, drawIndirectFirstInstance to index each section, and "
                         + "dynamicRendering and, below Vulkan 1.3, " + DYNAMIC_RENDERING + "."
                         + (gpuSupportsOneOfThem
                                 ? " Voxy's device patch should have turned on the ones the GPU supports:"
@@ -114,10 +120,8 @@ public final class VkDeviceProbe {
             }
             //A second check on the same thing: the recorded flags say the device has
             //dynamic rendering, and this asks the driver for the commands themselves.
-            if (VK10.vkGetDeviceProcAddr(device, "vkCmdBeginRenderingKHR") == 0
-                    && VK10.vkGetDeviceProcAddr(device, "vkCmdBeginRendering") == 0) {
-                return "Minecraft's Vulkan device enables dynamic rendering, but its driver returns no "
-                        + "vkCmdBeginRenderingKHR or vkCmdBeginRendering command";
+            if (!VkDynamicRendering.available(device)) {
+                return "The driver did not export both Vulkan dynamic rendering commands";
             }
             var depth = VkFormatProperties.calloc(stack);
             VK10.vkGetPhysicalDeviceFormatProperties(physicalDevice, DEPTH_FORMAT, depth);

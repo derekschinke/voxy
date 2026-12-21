@@ -32,6 +32,7 @@ public final class VulkanContext {
     public final VkQueue queue;
     public final int queueFamily;
     public final boolean hasDrawIndirectCount;
+    public final int indirectBatchLimit;
     public final long maxStorageBufferRange;
     //MASTER SWITCH for every subgroup-dependent VK path. Keep FALSE.
     //
@@ -87,7 +88,6 @@ public final class VulkanContext {
         this.queueFamily = host.graphicsQueueFamily();
         //Enabled on the device, which is stricter than supported by the GPU: with
         //-Dvoxy.patchVulkanDevice=false the GPU supports it and the device lacks it.
-        this.hasDrawIndirectCount = VulkanDevicePatcher.drawIndirectCountEnabled();
         var subgroup = querySubgroupProperties(this.physicalDevice);
         this.subgroupProps = subgroup;
         this.subgroupSize = subgroup != null ? subgroup.subgroupSize() : 1;
@@ -105,6 +105,12 @@ public final class VulkanContext {
             vkGetPhysicalDeviceProperties(this.physicalDevice, props);
             name = props.deviceNameString();
             this.maxStorageBufferRange = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
+            this.indirectBatchLimit = indirectBatchLimit(VulkanDevicePatcher.multiDrawIndirect,
+                    props.limits().maxDrawIndirectCount());
+            // The GPU count cannot be split across submissions without rewriting its buffer.
+            // Fall back to zero-filled, fixed-count batches on devices with a smaller limit.
+            this.hasDrawIndirectCount = VulkanDevicePatcher.drawIndirectCountEnabled()
+                    && this.indirectBatchLimit >= me.cortex.voxy.client.core.vk.render.VkViewport.OPAQUE_DRAW_COUNT;
             vendorId = props.vendorID();
             var cpci = VkCommandPoolCreateInfo.calloc(stack).sType$Default()
                     .flags(VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT)
@@ -118,10 +124,15 @@ public final class VulkanContext {
         this.deviceName = name + " (MC host)";
         Logger.info("Voxy Vulkan context adopted Minecraft device: " + this.deviceName
                 + " (drawIndirectCount=" + this.hasDrawIndirectCount
+                + ", indirectBatchLimit=" + this.indirectBatchLimit
                 + ", sampleMaskDiscard=" + this.needsSampleMaskDiscard
                 + ", subgroupArithmetic=" + this.subgroupArithmetic
                 + " (deviceCapable=" + this.deviceSupportsSubgroups + ", gate=" + ENABLE_SUBGROUP_PATHS + ")"
                 + ", subgroupSize=" + this.subgroupSize + ")");
+    }
+
+    public static int indirectBatchLimit(boolean multiDraw, int unsignedLimit) {
+        return multiDraw ? Math.clamp(Integer.toUnsignedLong(unsignedLimit), 1, Integer.MAX_VALUE) : 1;
     }
 
     private static VkPhysicalDeviceSubgroupProperties querySubgroupProperties(VkPhysicalDevice pd) {

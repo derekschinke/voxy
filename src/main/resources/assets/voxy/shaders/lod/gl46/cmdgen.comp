@@ -38,7 +38,9 @@ layout(binding = TRANSLUCENT_DISTANCE_BUFFER_BINDING, std430) restrict buffer Tr
 };
 
 //Note: if i want reverse indexing i need to use the index buffer offset to offset
-void writeCmd(uint idx, uint instance, uint offset, uint quadCount) {
+void writeCmd(uint idx, uint instance, uint offset, uint quadCount, bool temporal) {
+    // The three command regions share one buffer. Never write across a region boundary.
+    if (idx >= (temporal ? uint(cmdBuffer.length()) : uint(TRANSLUCENT_OFFSET))) return;
     DrawCommand cmd;
     cmd.count = quadCount * 6;
     cmd.instanceCount = 1;
@@ -49,7 +51,7 @@ void writeCmd(uint idx, uint instance, uint offset, uint quadCount) {
 }
 
 void main() {
-    if (gl_GlobalInvocationID.x >= sectionCount) {
+    if (gl_GlobalInvocationID.x >= min(sectionCount, uint(indirectLookup.length()))) {
         return;
     }
     uint sectionId = indirectLookup[gl_GlobalInvocationID.x];
@@ -111,10 +113,15 @@ void main() {
         uint plainCmdCnt = bitCount(msk);
         uint cmdCnt = plainCmdCnt + waterCmd;
         uint cmdPtr = atomicAdd(opaqueDrawCount, cmdCnt);
+        if (cmdPtr + cmdCnt > TRANSLUCENT_OFFSET) atomicMin(opaqueDrawCount, uint(TRANSLUCENT_OFFSET));
 
         uint tCmdPtr = 0;
         if (renderTemporally) {
-            tCmdPtr = atomicAdd(temporalOpaqueDrawCount, cmdCnt) + TEMPORAL_OFFSET;
+            // The optional opaque water copy has no temporal command.
+            tCmdPtr = atomicAdd(temporalOpaqueDrawCount, plainCmdCnt) + TEMPORAL_OFFSET;
+            if (tCmdPtr + plainCmdCnt > cmdBuffer.length()) {
+                atomicMin(temporalOpaqueDrawCount, uint(cmdBuffer.length()) - TEMPORAL_OFFSET);
+            }
         }
 
         //TODO: make totalQuads also have temporal amount
@@ -127,17 +134,20 @@ void main() {
         count = counts.x&0xFFFFu;
         if (count != 0) {
             uint tp = atomicAdd(translucentDrawCount, 1)+TRANSLUCENT_WRITE_BASE;
-            translucentCommandData[tp] = drawId;
-            uvec3 absRel = abs(relative);
-            uint distToCamera = (absRel.x+absRel.y+absRel.z)<<detail;
-            //The -1 is because we want 0 to TRANSLUCENT_WRITE_BASE, exclusive of ending, not inclusive (0->1023)
-            distToCamera = (TRANSLUCENT_WRITE_BASE-1)-min(distToCamera, (TRANSLUCENT_WRITE_BASE-1));
-            atomicAdd(translucentCommandData[distToCamera], 1);
+            if (tp < translucentCommandData.length()) {
+                translucentCommandData[tp] = drawId;
+                uvec3 absRel = abs(relative);
+                uint distToCamera = (absRel.x+absRel.y+absRel.z)<<detail;
+                distToCamera = (TRANSLUCENT_WRITE_BASE-1)-min(distToCamera, (TRANSLUCENT_WRITE_BASE-1));
+                atomicAdd(translucentCommandData[distToCamera], 1);
+            } else {
+                atomicMin(translucentDrawCount, uint(translucentCommandData.length()) - TRANSLUCENT_WRITE_BASE);
+            }
             #ifdef HAS_STATISTICS
             totalQuads += count;
             #endif
 #ifdef VOXY_WATER_IN_OPAQUE
-            writeCmd(cmdPtr + plainCmdCnt, drawId, ptr, count);
+            writeCmd(cmdPtr + plainCmdCnt, drawId, ptr, count, false);
 #endif
         }
         ptr += count;
@@ -145,9 +155,9 @@ void main() {
         //Double sided quads
         count = (counts.x>>16)&0xFFFFu;
         if (count != 0) {
-            writeCmd(cmdPtr++, drawId, ptr, count);
+            writeCmd(cmdPtr++, drawId, ptr, count, false);
             if (renderTemporally) {
-                writeCmd(tCmdPtr++, drawId, ptr, count);
+                writeCmd(tCmdPtr++, drawId, ptr, count, true);
             }
             #ifdef HAS_STATISTICS
             totalQuads += count;
@@ -158,9 +168,9 @@ void main() {
         //Down
         count = (counts.y)&0xFFFFu;
         if (((msk&(1u<<0))!=0)) {
-            writeCmd(cmdPtr++, drawId, ptr, count);
+            writeCmd(cmdPtr++, drawId, ptr, count, false);
             if (renderTemporally) {
-                writeCmd(tCmdPtr++, drawId, ptr, count);
+                writeCmd(tCmdPtr++, drawId, ptr, count, true);
             }
             #ifdef HAS_STATISTICS
             totalQuads += count;
@@ -171,9 +181,9 @@ void main() {
         //Up
         count = (counts.y>>16)&0xFFFFu;
         if ((msk&(1u<<1))!=0) {
-            writeCmd(cmdPtr++, drawId, ptr, count);
+            writeCmd(cmdPtr++, drawId, ptr, count, false);
             if (renderTemporally) {
-                writeCmd(tCmdPtr++, drawId, ptr, count);
+                writeCmd(tCmdPtr++, drawId, ptr, count, true);
             }
             #ifdef HAS_STATISTICS
             totalQuads += count;
@@ -184,9 +194,9 @@ void main() {
         //North
         count = (counts.z)&0xFFFFu;
         if ((msk&(1u<<2))!=0) {
-            writeCmd(cmdPtr++, drawId, ptr, count);
+            writeCmd(cmdPtr++, drawId, ptr, count, false);
             if (renderTemporally) {
-                writeCmd(tCmdPtr++, drawId, ptr, count);
+                writeCmd(tCmdPtr++, drawId, ptr, count, true);
             }
             #ifdef HAS_STATISTICS
             totalQuads += count;
@@ -197,9 +207,9 @@ void main() {
         //South
         count = (counts.z>>16)&0xFFFFu;
         if ((msk&(1u<<3))!=0) {
-            writeCmd(cmdPtr++, drawId, ptr, count);
+            writeCmd(cmdPtr++, drawId, ptr, count, false);
             if (renderTemporally) {
-                writeCmd(tCmdPtr++, drawId, ptr, count);
+                writeCmd(tCmdPtr++, drawId, ptr, count, true);
             }
             #ifdef HAS_STATISTICS
             totalQuads += count;
@@ -210,9 +220,9 @@ void main() {
         //West
         count = (counts.w)&0xFFFFu;
         if ((msk&(1u<<4))!=0) {
-            writeCmd(cmdPtr++, drawId, ptr, count);
+            writeCmd(cmdPtr++, drawId, ptr, count, false);
             if (renderTemporally) {
-                writeCmd(tCmdPtr++, drawId, ptr, count);
+                writeCmd(tCmdPtr++, drawId, ptr, count, true);
             }
             #ifdef HAS_STATISTICS
             totalQuads += count;
@@ -223,9 +233,9 @@ void main() {
         //East
         count = (counts.w>>16)&0xFFFFu;
         if ((msk&(1u<<5))!=0) {
-            writeCmd(cmdPtr++, drawId, ptr, count);
+            writeCmd(cmdPtr++, drawId, ptr, count, false);
             if (renderTemporally) {
-                writeCmd(tCmdPtr++, drawId, ptr, count);
+                writeCmd(tCmdPtr++, drawId, ptr, count, true);
             }
             #ifdef HAS_STATISTICS
             totalQuads += count;

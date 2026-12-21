@@ -241,6 +241,7 @@ public class VkTerrainRenderer {
                 VkShaderSource.load("voxy:lod/gl46/cmdgen.comp", VkShaderSource.defs()
                         .def("TRANSLUCENT_WRITE_BASE", 1024)
                         .def("TEMPORAL_OFFSET", TEMPORAL_OFFSET)
+                        .def("TRANSLUCENT_OFFSET", TRANSLUCENT_OFFSET)
                         .def("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 7)
                         //The water sheet goes out as a plain opaque command **and** in the
                         //sorted translucent pass. The opaque copy is what the player saw: the
@@ -1076,7 +1077,7 @@ public class VkTerrainRenderer {
         this.packLighting.upload(this.uploadStream, viewport);
         if (this.geometry.getSectionCount() == 0) return;
         this.uploadUniform(viewport);
-        int cap = Math.min((int) (this.geometry.getSectionCount() * 4.4 + 128), VkViewport.OPAQUE_DRAW_COUNT);
+        int cap = VkViewport.OPAQUE_DRAW_COUNT;
         int maxDraw = this.fixedCountBudget(this.fbOpaqueDraws, 1024, cap);
         this.renderTerrain(viewport, viewport.colour, 0, 4 * 3, maxDraw, this.terrainOpaque);
     }
@@ -1085,7 +1086,7 @@ public class VkTerrainRenderer {
         if ((this.pathCalls % 120) == 60) me.cortex.voxy.common.Logger.info("Voxy path: temporal");
         this.ensureTerrainPipelines(viewport, false);
         if (this.geometry.getSectionCount() == 0) return;
-        int cap = Math.min(this.geometry.getSectionCount(), VkViewport.TEMPORAL_DRAW_COUNT);
+        int cap = VkViewport.TEMPORAL_DRAW_COUNT;
         int maxDraw = this.fixedCountBudget(this.fbTemporalDraws, 256, cap);
         var pipeline = this.terrainTemporal != null ? this.terrainTemporal : this.terrainOpaque;
         this.renderTerrain(viewport, viewport.colour, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, pipeline);
@@ -1504,7 +1505,12 @@ public class VkTerrainRenderer {
                 // fallback path) so trailing slots past the actual command count read
                 // instanceCount=0 (no-op draws); a fixed-count multi-draw over the
                 // clamped maxDrawCount is therefore correct, just less tight.
-                vkCmdDrawIndexedIndirect(cmd, viewport.drawCallBuffer.buffer, indirectOffset, maxDrawCount, 5 * 4);
+                int limit = this.ctx.vk().indirectBatchLimit;
+                for (int first = 0; first < maxDrawCount; ) {
+                    int count = Math.min(limit, maxDrawCount - first);
+                    vkCmdDrawIndexedIndirect(cmd, viewport.drawCallBuffer.buffer, indirectOffset + first * 20L, count, 20);
+                    first += count;
+                }
             }
         }
         this.ctx.passes().end(cmd);

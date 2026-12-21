@@ -34,7 +34,8 @@ void writeCmd(uint idx, uint instance, uint offset, uint quadCount) {
 }
 
 void main() {
-    if (gl_GlobalInvocationID.x >= translucentDrawCount) {
+    uint capacity = uint(translucentCommandData.length()) - TRANSLUCENT_WRITE_BASE;
+    if (gl_GlobalInvocationID.x >= min(translucentDrawCount, capacity)) {
         return;
     }
     uint drawId = translucentCommandData[gl_GlobalInvocationID.x+TRANSLUCENT_WRITE_BASE];
@@ -52,6 +53,7 @@ void main() {
 #else
     uint drawPtr = atomicAdd(translucentCommandData[dist],1)+TRANSLUCENT_OFFSET;
 #endif
+    if (drawPtr >= TRANSLUCENT_OFFSET + capacity) return;
 #ifdef VOXY_TRANSLUCENT_HARDCODE
     //Test only: every command draws the first quad of the section (count = 6 indices,
     //base = 0), so the metadata is out of the picture. Magenta means meta.b was read wrong.

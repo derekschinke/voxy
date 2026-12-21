@@ -57,6 +57,8 @@ public final class VulkanDevicePatcher {
     private static volatile boolean fragmentStoresAndAtomicsEnabled;
     private static volatile boolean shaderInt64Enabled;
     private static volatile boolean drawIndirectCountEnabled;
+    static volatile boolean multiDrawIndirect;
+    static volatile boolean drawIndirectFirstInstance;
     private static volatile boolean dynamicRenderingFeatureEnabled;
     private static volatile boolean dynamicRenderingExtensionEnabled;
     //Written last, so a reader that sees it true also sees the values above.
@@ -167,6 +169,8 @@ public final class VulkanDevicePatcher {
         if (features != null) {
             if (supported.independentBlend()) features.independentBlend(true);
             if (supported.dualSrcBlend()) features.dualSrcBlend(true);
+            if (supported.multiDrawIndirect()) features.multiDrawIndirect(true);
+            if (supported.drawIndirectFirstInstance()) features.drawIndirectFirstInstance(true);
             if (supported.vertexPipelineStoresAndAtomics()) {
                 features.vertexPipelineStoresAndAtomics(true);
                 vertexStores = true;
@@ -210,6 +214,8 @@ public final class VulkanDevicePatcher {
         VK10.vkGetPhysicalDeviceProperties(physicalDevice, properties);
         maxColorAttachments = properties.limits().maxColorAttachments();
         independentBlend = features != null && features.independentBlend();
+        multiDrawIndirect = features != null && features.multiDrawIndirect();
+        drawIndirectFirstInstance = features != null && features.drawIndirectFirstInstance();
         maxDualSourceAttachments = features != null && features.dualSrcBlend()
                 ? properties.limits().maxFragmentDualSrcAttachments() : 0;
         vertexPipelineStoresAndAtomicsEnabled = features != null && features.vertexPipelineStoresAndAtomics();
@@ -225,6 +231,8 @@ public final class VulkanDevicePatcher {
                 + ", shaderInt64=" + shaderInt64Enabled
                 + ", drawIndirectCount=" + drawIndirectCountEnabled
                 + ", independentBlend=" + independentBlend
+                + ", multiDrawIndirect=" + multiDrawIndirect
+                + ", drawIndirectFirstInstance=" + drawIndirectFirstInstance
                 + ", maxDualSourceAttachments=" + maxDualSourceAttachments
                 + ", dynamicRenderingFeature=" + dynamicRenderingFeatureEnabled
                 + ", dynamicRenderingExtension=" + dynamicRenderingExtensionEnabled);

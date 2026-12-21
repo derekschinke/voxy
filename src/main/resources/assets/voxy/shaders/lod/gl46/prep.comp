@@ -8,7 +8,8 @@ layout(local_size_x = 1) in;
 #import <voxy:lod/gl46/bindings.glsl>
 
 void main() {
-    cmdGenDispatchX = ((sectionCount+127)/128);
+    uint sections = min(sectionCount, uint(indirectLookup.length()));
+    cmdGenDispatchX = ((sections+127)/128);
     cmdGenDispatchY = 1;
     cmdGenDispatchZ = 1;
 
@@ -17,7 +18,7 @@ void main() {
     temporalOpaqueDrawCount = 0;
 
     cullDrawIndirectCommand.count = 6*2*3;
-    cullDrawIndirectCommand.instanceCount = sectionCount;
+    cullDrawIndirectCommand.instanceCount = sections;
     // The host supplies the cube byte offset in native culling index units (GL u8, Vulkan u16).
     cullDrawIndirectCommand.firstIndex = CUBE_FIRST_INDEX;
     cullDrawIndirectCommand.baseVertex = 0;

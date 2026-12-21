@@ -26,32 +26,24 @@ uint getCurrentNode() {
 }
 
 
-//TODO: limit the size/writing out of bounds
-uint nodePushIndex = -1;
-void pushNodesInit(uint nodeCount) {
-    //Debug
-    #ifdef DEBUG
-    if (queueIdx >= (MAX_ITERATIONS-1)) {
-        printf("LOG: Traversal tried inserting a node into next iteration, which is outside max iteration bounds. GID: %d, count: %d", gl_GlobalInvocationID.x, nodeCount);
-        nodePushIndex = -1;
-        return;
-    }
-    #endif
-
+uint nodePushIndex;
+bool pushNodesInit(uint nodeCount) {
+    if (queueIdx >= MAX_ITERATIONS - 1) return false;
     uint index = atomicAdd(nodeQueueMetadata[queueIdx+1].w, nodeCount);
-    //Increment first metadata value if it changes threash hold
-    uint inc = ((index+LOCAL_SIZE)>>LOCAL_SIZE_BITS)-(index>>LOCAL_SIZE_BITS);
-    atomicAdd(nodeQueueMetadata[queueIdx+1].x, inc);//TODO: see if making this conditional on inc != 0 is faster
+    // Reserve a whole sibling group or keep its parent visible. Consumers cannot
+    // run until the next dispatch, when the counter has been clamped back.
+    uint end = index + nodeCount;
+    if (end > nodeQueueSink.length()) {
+        atomicMin(nodeQueueMetadata[queueIdx+1].w, index);
+        return false;
+    }
+    // A workgroup consumes LOCAL_SIZE nodes, not one group per parent.
+    atomicMax(nodeQueueMetadata[queueIdx+1].x, (end + LOCAL_SIZE_MSK) >> LOCAL_SIZE_BITS);
     nodePushIndex = index;
+    return true;
 }
 
 void pushNode(uint nodeId) {
-    #ifdef DEBUG
-    if (nodePushIndex == -1) {
-        printf("LOG: Tried pushing node when push node wasnt successful. GID: %d, pushing: %d", gl_GlobalInvocationID.x, nodeId);
-        return;
-    }
-    #endif
     nodeQueueSink[nodePushIndex++] = nodeId;
 }
 
