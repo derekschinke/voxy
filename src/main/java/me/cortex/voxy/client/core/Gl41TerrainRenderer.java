@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core;
 
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import me.cortex.voxy.client.RenderStatistics;
 import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.config.VoxyConfig;
@@ -48,6 +49,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private final Set<Long> canopyCandidates = new LinkedHashSet<>();
     private final Set<Long> extraChildren = new LinkedHashSet<>();
     private final List<Long> nearby = new ArrayList<>();
+    private final org.joml.Vector3f lastView = new org.joml.Vector3f();
+    private double lastHeight;
     private final List<Long> distant = new ArrayList<>();
     private final Set<Long> detailed = new HashSet<>();
     private final Set<Long> refined = new HashSet<>();
@@ -453,7 +456,15 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         int vanilla = (int) VoxyRenderSystem.getVanillaRenderDistance();
         boolean recording = VoxyClient.isFrexActive();
         if (x == centerX && z == centerZ && radius == distance && vanillaDistance == vanilla
-                && refinementDistance == detail && recording == capture) return;
+                && refinementDistance == detail && recording == capture) {
+            // Reorder without invalidating any meshes or work already submitted.
+            var view = matrices.modelView();
+            if (Math.abs(camera.y - lastHeight) >= 32
+                    || lastView.distanceSquared(view.m02(), view.m12(), view.m22()) >= .25f) {
+                orderNearby(camera, matrices);
+            }
+            return;
+        }
         capture = recording;
         refinementDistance = detail;
         centerX = x;
@@ -495,7 +506,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         }
         nearby.clear();
         nearby.addAll(visible);
-        nearby.sort(Comparator.comparingDouble(key -> meshPriority(key, camera.x, camera.y, camera.z, vanilla)));
+        orderNearby(camera, matrices);
         updateCanopies();
         distant.clear();
         for (long key : keys) if (visible.add(key)) distant.add(key);
@@ -508,21 +519,35 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         });
     }
 
-    // Keep the first coarse ring ahead of refinement. Promote only the
-    // boundary near the camera's elevation so distant terrain can still
-    // appear before underground or high-altitude detail. The eight siblings
-    // switch as a unit and must share the priority of their parent.
-    static double meshPriority(long key, double x, double y, double z, int vanilla) {
-        int level = WorldEngine.getLevel(key);
-        if (level != 0) {
-            int size = 32 << level;
-            return Math.hypot((WorldEngine.getX(key) + .5) * size - x, (WorldEngine.getZ(key) + .5) * size - z);
+    private void orderNearby(CameraTransform camera, ChunkRenderMatrices matrices) {
+        var view = matrices.modelView();
+        lastView.set(view.m02(), view.m12(), view.m22());
+        lastHeight = camera.y;
+        var projection = VoxyRenderSystem.computeProjectionMat(RenderProperties.getRenderProperties(), matrices.projection());
+        var frustum = new FrustumIntersection(projection.mul(view));
+        var priorities = new Long2DoubleOpenHashMap(nearby.size());
+        for (long key : nearby) {
+            priorities.put(key, meshPriority(key, camera.x, camera.y, camera.z, vanillaDistance, frustum));
         }
-        double dx = ((WorldEngine.getX(key) >> 1) + .5) * 64 - x;
-        double dy = ((WorldEngine.getY(key) >> 1) + .5) * 64 - y;
-        double dz = ((WorldEngine.getZ(key) >> 1) + .5) * 64 - z;
-        double edge = Math.hypot(Math.hypot(dx, dz) - vanilla, dy);
-        return vanilla + (edge <= 96 ? 96 : 640) + edge;
+        nearby.sort(Comparator.comparingDouble(key -> priorities.get(key.longValue())));
+    }
+
+    // A bounded penalty lets the visible ridge arrive before buried or
+    // offscreen refinement, while keeping nearby meshes for camera turns.
+    // Siblings swap as one unit and share their parent's box and priority.
+    static double meshPriority(long key, double x, double y, double z, int vanilla, FrustumIntersection frustum) {
+        int level = WorldEngine.getLevel(key);
+        int shift = level == 0 ? 1 : 0;
+        int size = 32 << Math.max(1, level);
+        float dx = (float) ((WorldEngine.getX(key) >> shift) * size - x);
+        float dy = (float) ((WorldEngine.getY(key) >> shift) * size - y);
+        float dz = (float) ((WorldEngine.getZ(key) >> shift) * size - z);
+        int delay = frustum.testAab(dx, dy, dz, dx + size, dy + size, dz + size) ? 0 : 384;
+        double horizontal = Math.hypot(dx + size * .5, dz + size * .5);
+        double height = dy + size * .5;
+        if (level != 0) return delay + Math.hypot(horizontal, height * 2);
+        double edge = Math.hypot(horizontal - vanilla, height);
+        return delay + vanilla + (edge <= 96 ? 96 : 640) + edge;
     }
 
     // A camera step can replace one coarse tile with many smaller tiles or

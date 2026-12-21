@@ -6,6 +6,8 @@ import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import org.joml.FrustumIntersection;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.nio.file.Files;
@@ -53,13 +55,27 @@ public final class Gl41TerrainTest {
         double outer = priority(1, -1, 2, 4);
         double low = priority(0, -2, -2, 0);
         check(near < first && first < outer && outer < low, "coarse coverage and near detail priority");
+        double away = priority(1, -1, 2, -5);
+        check(outer < away && away < priority(1, -1, 2, 12), "bounded offscreen delay");
+        check(outer < priority(1, -1, -1, 4), "elevation weighting");
+        var reverse = new FrustumIntersection(projection());
+        double front = Gl41TerrainRenderer.meshPriority(WorldEngine.getWorldSectionId(1, -1, 2, -5),
+                .5, 195, .5, 32, reverse);
+        double back = Gl41TerrainRenderer.meshPriority(WorldEngine.getWorldSectionId(1, -1, 2, 4),
+                .5, 195, .5, 32, reverse);
+        check(front < back && front < away && back > outer, "reverse priority after camera turn");
         for (int i = 1; i < 8; i++) {
             check(priority(0, -2 + (i & 1), 4 + ((i >> 1) & 1), i >> 2) == first, "siblings must advance together");
         }
     }
 
+    private static Matrix4f projection() {
+        return new Matrix4f().perspective((float) Math.toRadians(70), 16f / 9f, 8, 48000);
+    }
+
     private static double priority(int level, int x, int y, int z) {
-        return Gl41TerrainRenderer.meshPriority(WorldEngine.getWorldSectionId(level, x, y, z), .5, 195, .5, 32);
+        var frustum = new FrustumIntersection(projection().rotateY((float) Math.PI));
+        return Gl41TerrainRenderer.meshPriority(WorldEngine.getWorldSectionId(level, x, y, z), .5, 195, .5, 32, frustum);
     }
 
     private static void checkSorting() {
