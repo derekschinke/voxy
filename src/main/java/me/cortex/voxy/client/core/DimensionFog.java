@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core;
 
+import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.client.config.VoxyConfig;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.world.level.Level;
@@ -31,7 +32,7 @@ public final class DimensionFog {
 
     /** Apply this before Sodium snapshots fog, so loaded and distant terrain share the same curve. */
     public static float stretchClearAir(FogData fog, boolean clearAir) {
-        if (!clearAir || Boolean.getBoolean("voxy.debugFogUnstretched")) return 1;
+        if (!clearAir || RenderingPolicy.unstretchedFog()) return 1;
         float scale = airScale(fog.environmentalEnd, VoxyRenderSystem.getVanillaRenderDistance(),
                 VoxyConfig.CONFIG.renderSections() * 512);
         fog.environmentalStart *= scale;

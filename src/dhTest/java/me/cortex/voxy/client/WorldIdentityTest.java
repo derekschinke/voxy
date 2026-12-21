@@ -21,6 +21,24 @@ public final class WorldIdentityTest {
         check(!server("/outside").isAbsolute(), "Absolute server name passed through");
         check(!server("realms").equals(Path.of("realms")), "A server reused the shared Realms folder");
 
+        var report = ServerCachePath.reportScope(old, "local", null, "server:world", "season1");
+        check(report.equals(ServerCachePath.reportScope(old, "local", 99L, "server:world", "season1")), "Seed overrode alias");
+        check(!report.equals(ServerCachePath.reportScope(old, "other", null, "server:world", "season1")), "Proxy aliases collided");
+        check(!report.equals(ServerCachePath.reportScope(old, "local", null, "server:world", "season2")), "Reset reused old cache");
+        check(!report.equals(ServerCachePath.reportScope(server("other"), "local", null, "server:world", "season1")), "Servers collided");
+        check(!report.equals(ServerCachePath.reportScope(old, "local", null, "other", "season1")), "Report keys collided");
+        check(!ServerCachePath.reportScope(old, null, 1L, "key", "id").equals(
+                ServerCachePath.reportScope(old, null, 2L, "key", "id")), "Legacy seeds collided");
+        check(ServerCachePath.reportScope(old, null, null, "key", "a".repeat(64)).matches("[0-9a-f]{64}"), "Boundary report");
+        for (String value : new String[]{null, "", "  ", "line\nbreak", "a".repeat(65), "../other", "a\\b", "bad\0value", "☃"}) {
+            try {
+                ServerCachePath.reportScope(old, null, null, "key", value);
+                throw new AssertionError("Invalid report accepted");
+            } catch (IllegalArgumentException expected) {
+                // A configured report must fail closed.
+            }
+        }
+
         var socket = InetSocketAddress.createUnresolved("play.example", 25565);
         check(ServerCachePath.resolve(null, false, null, socket).equals(old), "Missing server data ignored the socket");
         var slot = ServerCachePath.realm(77, 1, false, -1);
@@ -73,6 +91,11 @@ public final class WorldIdentityTest {
             var key = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace(name));
             var type = ResourceKey.create(Registries.DIMENSION_TYPE, Identifier.withDefaultNamespace(name));
             var remote = new WorldIdentifier(key, 0, type);
+            String reportId = ServerCachePath.storageId(remote, "local", null, report);
+            check(reportId.matches("r-[0-9a-f]{32}") && folders.add(reportId), "Reported dimension collision");
+            check(!reportId.equals(remote.getWorldId(report, null)), "Reported world selected a local alias");
+            check(!reportId.equals(remote.getWorldId(reportId, null)), "Reported world selected a local folder");
+            check(reportId.equals(ServerCachePath.storageId(remote, "changed", 888L, report)), "Replay changed report scope");
             var local = new WorldIdentifier(key, seed, type);
             if (name.equals("overworld")) {
                 check(remote.getWorldId().equals("1649b5d2ccbe735ca969eedc7f3ef39e"), "Old Overworld cache changed");

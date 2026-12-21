@@ -95,8 +95,13 @@ public class ColumnStreamedBoundStore implements IBoundStore {
     }
 
     @Override
-    public IDeviceBuffer getBuffer() {
+    public IDeviceBuffer getDeviceBuffer() {
         return this.chunkPosBuffer;
+    }
+
+    @Override
+    public GlBuffer getBuffer() {
+        return BoundBufferSource.asGlBuffer(this.chunkPosBuffer);
     }
 
     @Override

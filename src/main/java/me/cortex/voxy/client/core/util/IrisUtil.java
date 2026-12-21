@@ -27,6 +27,14 @@ public class IrisUtil {
 
     public static final boolean IRIS_INSTALLED = FabricLoader.getInstance().isModLoaded("iris");
 
+    /**
+     * This build includes the Iris adapter. The 26.3 field was an inlined build flag.
+     * @deprecated For the current renderer use {@link #supportsOpenGlShaders()} or
+     * {@link #usesPackFragments()}. Use {@link #irisPipelineActive()} for the active pack.
+     */
+    @Deprecated
+    public static final boolean SHADER_SUPPORT = true;
+
     public static boolean usesPackFragments() {
         return IRIS_INSTALLED && (VoxyClient.usesGl41() || VoxyGraphicsBackend.usesNativeVulkanRenderer());
     }

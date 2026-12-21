@@ -56,6 +56,7 @@ public final class Gl41OffscreenTest {
                 if (desktop) {
                     Gl45TerrainStateTest.verify();
                     Gl45CutoutTest.verify();
+                    me.cortex.voxy.client.core.rendering.util.LegacyGlSingletonTest.verifyDesktop();
                 }
                 me.cortex.voxy.client.core.model.ModelIdentityTest.checkTextureUnpack();
                 checkMeshUpload();
@@ -82,6 +83,7 @@ public final class Gl41OffscreenTest {
         int[] read = new int[faces.length];
         try {
             check(Gl41TerrainRenderer.uploadFaces(new int[0]) == 0, "empty buffer allocation");
+            checkOuterRetirement();
             for (int run = 0; run < 128; run++) {
                 for (int i = 0; i < faces.length; i++) faces[i] = run * 0x1037 ^ i;
                 int id = Gl41TerrainRenderer.uploadFaces(faces);
@@ -98,6 +100,35 @@ public final class Gl41OffscreenTest {
             glBindBuffer(GL_ARRAY_BUFFER, saved);
         }
         System.out.println("PASS 128 GL 4.1 terrain buffer uploads, readbacks and retirements");
+    }
+
+    private static void checkOuterRetirement() {
+        long key = me.cortex.voxy.common.world.WorldEngine.getWorldSectionId(4, 18, 0, 0);
+        var cells = new java.util.ArrayList<Long>();
+        cells.add(key);
+        int[] faces = new int[Gl41TerrainMesh.WORDS * 52428];
+        long bytes = faces.length * 4L;
+        var ring = new Gl41OuterRing(bytes, k -> 0, k -> { throw new AssertionError("eviction"); });
+        ring.select(new Gl41TerrainRenderer.Selection(32, 32, 32768, 128, 2, -64, 319), cells);
+        try {
+            for (int i = 0; i < 33; i++) {
+                check(ring.admit(key, bytes, false), "premature throttle");
+                int buffer = Gl41TerrainRenderer.uploadFaces(faces);
+                check(buffer != 0, "outer buffer");
+                ring.uploaded(bytes, 0);
+                glDeleteBuffers(buffer);
+                ring.deleted(bytes);
+            }
+            check(!ring.admit(key, bytes, false) && ring.waiting() && ring.work().isEmpty(), "missing retirement throttle");
+            ring.nextFrame(false);
+            glFinish();
+            ring.nextFrame(false);
+            check(!ring.waiting() && ring.retired() == 0 && ring.admit(key, bytes, false), "fence recovery");
+            check(glGetError() == GL_NO_ERROR, "GL error in retirement");
+            System.out.println("PASS 33 GL 4.1 outer buffer allocations, retirement throttle and fence recovery");
+        } finally {
+            ring.close();
+        }
     }
 
     // Run the real pack adapter on a fullscreen input. The shader discards if any
@@ -584,6 +615,19 @@ public final class Gl41OffscreenTest {
             int red = pixel(16);
             check(Math.abs(red - 110) <= 1 && pixel(48) == 0, "blended slab silhouette, red=" + red);
             checkAnimatedAtlas(host);
+            // Each L4 voxel spans sixteen blocks. Enlarge the projection to isolate
+            // one face sixteen blocks inside the outer limit. The adjacent slider
+            // setting must exclude it using the production fragment distance test.
+            glUniform4f(glGetUniformLocation(program, "origin"), -8, -8, -32768, 16);
+            glUniformMatrix4fv(glGetUniformLocation(program, "viewProjection"), false,
+                    new Matrix4f().scaling(.125f, .125f, -.00001f).get(new float[16]));
+            for (int distance : new int[] {32768, 32736, 8192, 32768}) {
+                glUniform2f(glGetUniformLocation(program, "distanceRange"), 0, distance);
+                draw();
+                check((pixel(16) > 0) == (distance == 32768), "far root clipping at " + distance);
+            }
+            System.out.println("PASS GL 4.1 L4 terrain at 32752 blocks, 2048/2046/512/2048 chunks");
+            uniforms(program, table);
             glUniform1i(glGetUniformLocation(program, "vxMaskLoaded"), 1);
             draw();
             check(pixel(16) == 0, "loaded terrain mask");

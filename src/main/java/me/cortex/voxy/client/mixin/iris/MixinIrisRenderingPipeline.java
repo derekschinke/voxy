@@ -70,6 +70,8 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
     @Inject(method = "beginLevelRendering", at = @At(value = "INVOKE",
             target = "Lnet/irisshaders/iris/pipeline/CompositeRenderer;renderAll()V", ordinal = 0))
     private void voxy$beginVulkanFrame(CallbackInfo ci) {
+        // After Iris resizes the world targets, refresh the 26.3 view even when terrain is idle.
+        if (this.pipeline != null) this.pipeline.refreshDrawTargets();
         if (!Gl41VoxyFrame.enabled() && !VulkanVoxyFrame.enabled()) return;
         var targets = ((IrisRenderingPipelineAccessor) (Object) this).getRenderTargets();
         int width = targets.getCurrentWidth(), height = targets.getCurrentHeight();
@@ -128,6 +130,7 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
 
     @Inject(method = "destroy", at = @At("HEAD"))
     private void voxy$releaseVulkanDepth(CallbackInfo ci) {
+        if (this.pipeline != null) this.pipeline.clearDrawTargets();
         if (me.cortex.voxy.client.VoxyClient.usesGl41()) Gl41VoxyFrame.clear();
         VulkanVoxyFrame.clear();
     }

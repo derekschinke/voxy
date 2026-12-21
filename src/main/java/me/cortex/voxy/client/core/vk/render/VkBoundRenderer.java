@@ -140,7 +140,7 @@ public class VkBoundRenderer {
             try (var b = this.pipeline.binder()) {
                 viewport.jitter.bind(b);
                 b.ubo(0, this.uniform)
-                        .ssbo(1, (VkBuffer) store.getBuffer())
+                        .ssbo(1, (VkBuffer) store.getDeviceBuffer())
                         .push(cmd);
             }
             vkCmdBindIndexBuffer(cmd, this.boxIndexBuffer.buffer, 0, VK_INDEX_TYPE_UINT16);

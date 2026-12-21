@@ -48,12 +48,11 @@ import static org.lwjgl.opengl.GL13C.GL_TEXTURE0;
 import static org.lwjgl.opengl.GL33C.glBindSampler;
 import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BUFFER;
 
-public class IrisVoxyRenderPipelineData {
+public class IrisVoxyRenderPipelineData extends IrisDrawTargetSuppliers {
     public IrisVoxyRenderPipeline thePipeline;
-    //Each entry gives the current OpenGL texture name of one Iris colour target.
-    // Iris 1.12 replaces that texture when the window is resized, so ask every frame and never keep the name
-    public final IntSupplier[] opaqueDrawTargets;
-    public final IntSupplier[] translucentDrawTargets;
+    // Keep the original arrays live even for callers that cache their references.
+    public final int[] opaqueDrawTargets;
+    public final int[] translucentDrawTargets;
     private final String opaquePatch;
     private final String translucentPatch;
     private final StructLayout uniforms;
@@ -68,9 +67,11 @@ public class IrisVoxyRenderPipelineData {
     public final boolean skipShaderDepthHackFix;
     public final boolean useDynamicFarPlane;
 
-    private IrisVoxyRenderPipelineData(IrisShaderPatch patch, IntSupplier[] opaqueDrawTargets, IntSupplier[] translucentDrawTargets, StructLayout uniformSet, Runnable blendingSetup, ImageSet imageSet, SSBOSet ssboSet) {
-        this.opaqueDrawTargets = opaqueDrawTargets;
-        this.translucentDrawTargets = translucentDrawTargets;
+    IrisVoxyRenderPipelineData(IrisShaderPatch patch, IntSupplier[] opaqueDrawTargets, IntSupplier[] translucentDrawTargets, StructLayout uniformSet, Runnable blendingSetup, ImageSet imageSet, SSBOSet ssboSet) {
+        super(opaqueDrawTargets, translucentDrawTargets);
+        this.opaqueDrawTargets = new int[opaqueDrawTargets.length];
+        this.translucentDrawTargets = new int[translucentDrawTargets.length];
+        refreshDrawTargets();
         this.opaquePatch = patch.getPatchOpaqueSource();
         this.translucentPatch = patch.getPatchTranslucentSource();
         this.uniforms = uniformSet;
@@ -84,6 +85,26 @@ public class IrisVoxyRenderPipelineData {
         this.deferTranslucency = patch.deferedTranslucentRendering();
         this.skipShaderDepthHackFix = patch.skipShaderDepthHackFix();
         this.useDynamicFarPlane = patch.useDynamicFarPlane();
+    }
+
+    /** Iris 1.12 replaces textures on resize. Resolve both sets before attaching either one. */
+    public final void refreshDrawTargets() {
+        try {
+            for (int i = 0; i < opaqueDrawTargets.length; i++) {
+                opaqueDrawTargets[i] = super.opaqueDrawTargets[i].getAsInt();
+            }
+            for (int i = 0; i < translucentDrawTargets.length; i++) {
+                translucentDrawTargets[i] = super.translucentDrawTargets[i].getAsInt();
+            }
+        } catch (RuntimeException | Error failure) {
+            clearDrawTargets();
+            throw failure;
+        }
+    }
+
+    public final void clearDrawTargets() {
+        Arrays.fill(opaqueDrawTargets, 0);
+        Arrays.fill(translucentDrawTargets, 0);
     }
 
     public SSBOSet getSsboSet() {
@@ -572,5 +593,20 @@ public class IrisVoxyRenderPipelineData {
             }
         };
         return new SSBOSet(builder.toString(), bindingFunction);
+    }
+}
+
+/**
+ * The initial 26.4 port exposed supplier arrays. JVM field lookup includes the descriptor,
+ * so its compiled readers still resolve these inherited fields. Source callers see the
+ * original int arrays on IrisVoxyRenderPipelineData.
+ */
+abstract class IrisDrawTargetSuppliers {
+    public final IntSupplier[] opaqueDrawTargets;
+    public final IntSupplier[] translucentDrawTargets;
+
+    IrisDrawTargetSuppliers(IntSupplier[] opaqueDrawTargets, IntSupplier[] translucentDrawTargets) {
+        this.opaqueDrawTargets = opaqueDrawTargets;
+        this.translucentDrawTargets = translucentDrawTargets;
     }
 }

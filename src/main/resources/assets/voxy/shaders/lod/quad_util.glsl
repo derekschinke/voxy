@@ -124,10 +124,13 @@ uvec3 makeRemainingAttributes(const in BlockModel model, const in Quad quad, uin
     bool isTranslucent = modelIsTranslucent(model);
 
     bool isShaded = modelIsShaded(model);
-    //SSAO darkens only what loaded chunks would darken with ambient occlusion: models that turn it off (iron bars,
-    // panes, plants, rails) and blocks that give light get none, see ModelFactory. Without this a dense field of bars
-    // drew about 0.1 darker than loaded chunks at LOD range
+    #ifdef VOXY_UPSTREAM_AO
+    // In 26.3 every directionally shaded opaque face also receives SSAO.
+    bool hasAO = isShaded;
+    #else
+    // Match loaded chunks on flat-lit models such as iron bars, panes and plants.
     bool hasAO = isShaded && modelUsesSmoothLighting(model);
+    #endif
 
     // Full-resolution leaves and solid faces interpolate the lightmap at their corners.
     bool cornerLighting = false;

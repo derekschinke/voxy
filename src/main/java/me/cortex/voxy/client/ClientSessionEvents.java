@@ -9,6 +9,11 @@ import java.nio.file.Path;
 import java.util.WeakHashMap;
 
 public class ClientSessionEvents {
+    public interface ReportDetails {
+        void voxy$snapshotReport();
+        String voxy$reportDetail(String key);
+    }
+
     public static boolean inSession = false;
     private static final WeakHashMap<ServerData, Path> realms = new WeakHashMap<>();
 

@@ -1,8 +1,14 @@
 package me.cortex.voxy.client;
 
+import me.cortex.voxy.commonImpl.WorldIdentifier;
+
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.UUID;
 
 /** Selects a directory under .voxy/saves without treating remote input as a path. */
@@ -45,6 +51,29 @@ final class ServerCachePath {
             throw new IllegalArgumentException("Missing worldIdsByServerName mapping for this server entry");
         }
         return selected;
+    }
+
+    // The opt-in report is an opaque reset identifier. Never use the remote value as a path,
+    // expose it in errors, or let it choose a local override, another server or a legacy cache.
+    static String reportScope(Path server, String alias, Long biomeSeed, String reportKey, String value) {
+        if (!reportKey.matches("[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}") || value == null
+                || !value.matches("[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}")) {
+            throw new IllegalArgumentException("Missing or invalid worldIdReportKey or server world identifier");
+        }
+        String local = alias != null && !alias.isBlank() ? "world:" + alias : "seed:" + (biomeSeed == null ? 0L : biomeSeed);
+        // NUL is excluded from the first three fields. The local alias is last and may be arbitrary.
+        String input = server.toString().replace(java.io.File.separatorChar, '/') + '\0'
+                + reportKey + '\0' + value + '\0' + local;
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static String storageId(WorldIdentifier identifier, String alias, Long legacySeed, String reportScope) {
+        // All existing local IDs are exactly 32 hexadecimal digits, including those for arbitrary aliases.
+        return reportScope == null ? identifier.getWorldId(alias, legacySeed) : "r-" + identifier.getWorldId(reportScope, null);
     }
 
     private static String digest(String value) {

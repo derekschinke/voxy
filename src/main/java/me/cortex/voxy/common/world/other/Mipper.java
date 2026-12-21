@@ -1,5 +1,6 @@
 package me.cortex.voxy.common.world.other;
 
+import me.cortex.voxy.common.RenderingPolicy;
 import static me.cortex.voxy.common.world.other.Mapper.withLight;
 
 //Mipper for data
@@ -16,7 +17,7 @@ public class Mipper {
     //TODO: instead of opacity only, add a level to see if the visual bounding box allows for seeing through top down etc
     private static final boolean WATER_FIRST_MIP = Boolean.getBoolean("voxy.waterFirstMip");
     // Changes newly reduced sections only. Use a separate cache for comparisons.
-    private static final boolean UPSTREAM_LIGHT = Boolean.getBoolean("voxy.upstreamMipLight");
+    private static final boolean UPSTREAM_LIGHT = RenderingPolicy.upstreamMipLight();
 
     //Sky light of the brightest of the eight cells, and the same for block light.
     private static int brightestLight(long I000, long I100, long I001, long I101,

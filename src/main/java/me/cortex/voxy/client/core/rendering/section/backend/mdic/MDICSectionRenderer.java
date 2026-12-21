@@ -21,6 +21,7 @@ import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
 import me.cortex.voxy.client.core.util.GPUTiming;
 import me.cortex.voxy.common.Logger;
+import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.common.world.WorldEngine;
 import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
@@ -83,6 +84,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
 
     public MDICSectionRenderer(AbstractRenderPipeline pipeline, IModelStore modelStore, BasicSectionGeometryData geometryData) {
         super(pipeline.properties, modelStore, geometryData);
+        if (this.modelStore == null) throw new IllegalArgumentException("MDIC requires an OpenGL model store");
         this.pipeline = pipeline;
         var startup = new me.cortex.voxy.client.core.VoxyRenderSystem.GlStartup();
         try {
@@ -100,7 +102,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
                 .add(ShaderType.COMPUTE, "voxy:lod/gl46/cmdgen.comp")
                 .compile());
             this.prepShader = startup.track(Shader.make()
-                .define("CUBE_FIRST_INDEX", SharedIndexBuffer.CUBE_INDEX_OFFSET)
+                .define("CUBE_FIRST_INDEX", SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET)
                 .add(ShaderType.COMPUTE, "voxy:lod/gl46/prep.comp")
                 .compile());
             this.prefixSumShader = startup.track(Shader.make()
@@ -131,7 +133,8 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
                     .apply(this.properties::apply)
                     .defineIf("TAA_PATCH", taa != null)
                     .defineIf("DEBUG_RENDER", false)
-                    .defineIf("VOXY_UPSTREAM_CUTOUT", Boolean.getBoolean("voxy.upstreamCutout"))
+                    .defineIf("VOXY_UPSTREAM_CUTOUT", RenderingPolicy.upstreamCutout())
+                    .defineIf("VOXY_UPSTREAM_AO", RenderingPolicy.upstreamAmbientOcclusion())
 
                     //.defineIf("USE_NV_JANK", Capabilities.INSTANCE.isNvidia)//TODO: fix use capability to try compile the jank thing to see if it can be and use that
 
@@ -201,7 +204,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
         glBindBufferBase(GL_UNIFORM_BUFFER, 0, this.uniform.id);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, this.geometryManager.getGeometryBuffer().id);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, this.geometryManager.getMetadataBuffer().id);
-        ((ModelStore)this.modelStore).bind(3, 4, 0);
+        this.modelStore.bind(3, 4, 0);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, viewport.positionScratchBuffer.id);
         LightMapHelper.bind(1);
         glBindTextureUnit(2, viewport.depthBoundingBuffer.getDepthTex().id);

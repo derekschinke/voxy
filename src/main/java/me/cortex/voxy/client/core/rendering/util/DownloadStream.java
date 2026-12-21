@@ -7,6 +7,7 @@ import me.cortex.voxy.client.core.gl.GlPersistentMappedBuffer;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.AllocationArena;
 import me.cortex.voxy.common.util.MemoryBuffer;
+import org.lwjgl.opengl.GLCapabilities;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -23,7 +24,11 @@ import static org.lwjgl.opengl.GL45.glCopyNamedBufferSubData;
 
 public class DownloadStream extends AbstractDownloadStream {
     private final AllocationArena allocationArena = new AllocationArena();
-    private final GlPersistentMappedBuffer downloadBuffer;
+    private GlPersistentMappedBuffer downloadBuffer;
+    private GLCapabilities owner;
+    private final long capacity;
+
+    public static final DownloadStream INSTANCE = new DownloadStream();
 
     private final Deque<DownloadFrame> frames = new ArrayDeque<>();
     private final LongArrayList thisFrameAllocations = new LongArrayList();
@@ -52,9 +57,30 @@ public class DownloadStream extends AbstractDownloadStream {
         download((IDeviceBuffer) buffer, offset, size, consumer);
     }
 
+    private DownloadStream() {
+        this.capacity = 1 << 25;
+    }
+
     public DownloadStream(long size) {
-        this.downloadBuffer = new GlPersistentMappedBuffer(size, GL_MAP_READ_BIT);//|GL_MAP_COHERENT_BIT
-        this.allocationArena.setLimit(size);
+        this.capacity = size;
+        allocate();
+    }
+
+    private void allocate() {
+        var context = GlStreamContext.require(null);
+        this.downloadBuffer = new GlPersistentMappedBuffer(this.capacity, GL_MAP_READ_BIT);
+        this.owner = context;
+        this.allocationArena.setLimit(this.capacity);
+    }
+
+    private void ensureBuffer() {
+        if (this.downloadBuffer != null) {
+            GlStreamContext.require(this.owner);
+        } else if (this == INSTANCE) {
+            allocate();
+        } else {
+            throw new IllegalStateException("Freed DownloadStream");
+        }
     }
 
     private long caddr = -1;
@@ -63,6 +89,7 @@ public class DownloadStream extends AbstractDownloadStream {
     @Override
     public void download(IDeviceBuffer buffer, long downloadOffset, long size, AbstractDownloadStream.DownloadResultConsumer resultConsumer) {
         IDeviceBuffer.transferSize(buffer.sizeBytes(), downloadOffset, size);
+        ensureBuffer();
 
         long addr;
         if (this.caddr == -1 || !this.allocationArena.expand(this.caddr, (int) size)) {
@@ -104,6 +131,7 @@ public class DownloadStream extends AbstractDownloadStream {
         if (this.downloadList.isEmpty()) {
             return;
         }
+        GlStreamContext.require(this.owner);
         glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
         //Copies all the data from target buffers into the download stream
         for (var entry : this.downloadList) {
@@ -119,6 +147,8 @@ public class DownloadStream extends AbstractDownloadStream {
 
     @Override
     public void tick() {
+        if (this.downloadBuffer == null) return;
+        GlStreamContext.require(this.owner);
         this.commit();
         if (!this.thisFrameAllocations.isEmpty()) {
             this.frames.add(new DownloadFrame(new GlFence(), new LongArrayList(this.thisFrameAllocations), new ArrayList<>(this.thisFrameDownloadList)));
@@ -149,6 +179,8 @@ public class DownloadStream extends AbstractDownloadStream {
     //Synchonize force flushes everything
     @Override
     public void waitDiscard() {
+        if (this.downloadBuffer == null) return;
+        GlStreamContext.require(this.owner);
         glFinish();
         var fence = new GlFence();
         glFinish();
@@ -165,6 +197,8 @@ public class DownloadStream extends AbstractDownloadStream {
 
     @Override
     public void flushWaitClear() {
+        if (this.downloadBuffer == null) return;
+        GlStreamContext.require(this.owner);
         glFinish();
         this.tick();
         var fence = new GlFence();
@@ -186,6 +220,17 @@ public class DownloadStream extends AbstractDownloadStream {
 
     @Override
     public void free() {
+        if (this.downloadBuffer == null) return;
+        GlStreamContext.require(this.owner);
+        while (!this.frames.isEmpty()) this.frames.pop().fence.free();
+        this.thisFrameAllocations.clear();
+        this.downloadList.clear();
+        this.thisFrameDownloadList.clear();
+        this.allocationArena.reset();
+        this.caddr = -1;
+        this.offset = 0;
         this.downloadBuffer.free();
+        this.downloadBuffer = null;
+        this.owner = null;
     }
 }

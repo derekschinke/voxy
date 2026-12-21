@@ -1,13 +1,13 @@
 package me.cortex.voxy.client.core.rendering.util;
 
 import it.unimi.dsi.fastutil.longs.LongArrayList;
-import me.cortex.voxy.client.core.gl.Capabilities;
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.gl.GlFence;
 import me.cortex.voxy.client.core.gl.GlPersistentMappedBuffer;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.AllocationArena;
 import me.cortex.voxy.common.util.MemoryBuffer;
+import org.lwjgl.opengl.GLCapabilities;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -22,17 +22,19 @@ import static org.lwjgl.opengl.GL44.GL_CLIENT_STORAGE_BIT;
 import static org.lwjgl.opengl.GL44.GL_MAP_COHERENT_BIT;
 import static org.lwjgl.opengl.GL45C.glFlushMappedNamedBufferRange;
 
-public class UploadStream extends AbstractUploadStream {
-    //NOTE: referencing Capabilities does GL queries; this class must only be loaded on the GL backend.
-    public static final int BASE_ALLOCATION_ALIGNEMENT = Math.max(Capabilities.INSTANCE.ssboBindingAlignment, 16);
-
+public class UploadStream extends AbstractUploadStream implements GlUploadAlignment {
     /** Original GL-only alignment helper. Call it with a current GL context. */
     public static int alignUpAlloc(int bytes) {
+        GlStreamContext.require(null);
         return alignUp(bytes, BASE_ALLOCATION_ALIGNEMENT);
     }
 
     private final AllocationArena allocationArena = new AllocationArena();
-    private final GlPersistentMappedBuffer uploadBuffer;
+    private GlPersistentMappedBuffer uploadBuffer;
+    private GLCapabilities owner;
+    private final long capacity;
+
+    public static final UploadStream INSTANCE = new UploadStream();
 
     private final Deque<UploadFrame> frames = new ArrayDeque<>();
     private final LongArrayList thisFrameAllocations = new LongArrayList();
@@ -52,9 +54,31 @@ public class UploadStream extends AbstractUploadStream {
         return uploadTo((IDeviceBuffer) buffer);
     }
 
+    private UploadStream() {
+        this.capacity = 1 << 26;
+    }
+
     public UploadStream(long size) {
-        this.uploadBuffer = new GlPersistentMappedBuffer(size,GL_CLIENT_STORAGE_BIT|GL_MAP_WRITE_BIT|GL_MAP_UNSYNCHRONIZED_BIT|(USE_COHERENT?GL_MAP_COHERENT_BIT:GL_MAP_FLUSH_EXPLICIT_BIT)).name("UploadStream");
-        this.allocationArena.setLimit(size);
+        this.capacity = size;
+        allocate();
+    }
+
+    private void allocate() {
+        var context = GlStreamContext.require(null);
+        this.uploadBuffer = new GlPersistentMappedBuffer(this.capacity, GL_CLIENT_STORAGE_BIT | GL_MAP_WRITE_BIT
+                | GL_MAP_UNSYNCHRONIZED_BIT | (USE_COHERENT ? GL_MAP_COHERENT_BIT : GL_MAP_FLUSH_EXPLICIT_BIT)).name("UploadStream");
+        this.owner = context;
+        this.allocationArena.setLimit(this.capacity);
+    }
+
+    private void ensureBuffer() {
+        if (this.uploadBuffer != null) {
+            GlStreamContext.require(this.owner);
+        } else if (this == INSTANCE) {
+            allocate();
+        } else {
+            throw new IllegalStateException("Freed UploadStream");
+        }
     }
 
     private long caddr = -1;
@@ -71,7 +95,8 @@ public class UploadStream extends AbstractUploadStream {
 
     @Override
     public long rawUpload(int size) {
-        return this.uploadBuffer.addr() + this.rawUploadAddress(size);
+        long address = this.rawUploadAddress(size);
+        return this.uploadBuffer.addr() + address;
     }
 
     @Override
@@ -82,7 +107,8 @@ public class UploadStream extends AbstractUploadStream {
 
         //Force natural size alignment, this should ensure that _all_ allocations are aligned to this size, note, this only effects the allocation block
         // not how much data is moved or copied
-        size = alignUpAlloc(size);
+        ensureBuffer();
+        size = alignUp(size, BASE_ALLOCATION_ALIGNEMENT);
         //size = (size+15)&~15;//Alignment to 16 bytes
 
         if (size > this.uploadBuffer.size()) {
@@ -127,6 +153,8 @@ public class UploadStream extends AbstractUploadStream {
 
     @Override
     public void commit() {
+        if (this.uploadBuffer == null) return;
+        GlStreamContext.require(this.owner);
         if ((!USE_COHERENT)&&this.caddr != -1) {
             //Flush this allocation
             glFlushMappedNamedBufferRange(this.uploadBuffer.id, this.caddr, this.offset);
@@ -178,17 +206,29 @@ public class UploadStream extends AbstractUploadStream {
 
     @Override
     public long getBaseAddress() {
+        ensureBuffer();
         return this.uploadBuffer.addr();
     }
 
     @Override
     public int getRawBufferId() {
+        ensureBuffer();
         return this.uploadBuffer.id;
     }
 
     @Override
     public void free() {
+        if (this.uploadBuffer == null) return;
+        GlStreamContext.require(this.owner);
+        while (!this.frames.isEmpty()) this.frames.pop().fence.free();
+        this.thisFrameAllocations.clear();
+        this.uploadList.clear();
+        this.allocationArena.reset();
+        this.caddr = -1;
+        this.offset = 0;
         this.uploadBuffer.free();
+        this.uploadBuffer = null;
+        this.owner = null;
     }
 
     private record UploadFrame(GlFence fence, LongArrayList allocations) {}
@@ -196,6 +236,7 @@ public class UploadStream extends AbstractUploadStream {
 
     @Override
     public int baseAlignment() {
+        GlStreamContext.require(this.owner);
         return BASE_ALLOCATION_ALIGNEMENT;
     }
 }

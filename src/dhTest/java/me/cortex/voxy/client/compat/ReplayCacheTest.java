@@ -10,10 +10,13 @@ public final class ReplayCacheTest {
     private static final class Recording implements IFlashbackMeta {
         File path;
         String id;
+        String scope;
         public File getVoxyPath() { return path; }
         public void setVoxyPath(File path) { this.path = path; }
         public String getVoxyWorldId() { return id; }
         public void setVoxyWorldId(String id) { this.id = id; }
+        public String getVoxyReportScope() { return scope; }
+        public void setVoxyReportScope(String scope) { this.scope = scope; }
     }
 
     public static void check() throws Exception {
@@ -40,6 +43,15 @@ public final class ReplayCacheTest {
             replay.voxy$readCache(data);
             if (!new FlashbackCompat.ReplayCache(root, "world A").equals(FlashbackCompat.ReplayCache.from(replay)))
                 throw new AssertionError("Lost replay world identity");
+            recording.scope = "a5".repeat(32);
+            recording.voxy$writeCache(data);
+            replay.voxy$readCache(data);
+            if (!new FlashbackCompat.ReplayCache(root, "world A", recording.scope).equals(FlashbackCompat.ReplayCache.from(replay)))
+                throw new AssertionError("Lost reported cache scope");
+            data.addProperty("voxy_report_scope", "../other");
+            replay.voxy$readCache(data);
+            if (!unavailable.equals(FlashbackCompat.ReplayCache.from(replay))) throw new AssertionError("Malformed scope reused cache");
+            recording.scope = null;
             recording.id = null;
             recording.voxy$writeCache(data);
             replay.voxy$readCache(data);

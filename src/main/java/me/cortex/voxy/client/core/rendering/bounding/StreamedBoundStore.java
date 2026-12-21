@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core.rendering.bounding;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
 import me.cortex.voxy.client.core.rendering.util.IDeviceBuffer;
@@ -21,7 +22,7 @@ public final class StreamedBoundStore implements IBoundStore, VisibleSectionSink
     private boolean didChange = false;
     private int[] visibleSections = new int[INIT_MAX_CHUNK_COUNT*2];
     public StreamedBoundStore() {
-        this(me.cortex.voxy.client.core.gl.GlBuffer::new);
+        this(GlBuffer::new);
     }
 
     public StreamedBoundStore(LongFunction<IDeviceBuffer> allocator) {
@@ -86,8 +87,13 @@ public final class StreamedBoundStore implements IBoundStore, VisibleSectionSink
     }
 
     @Override
-    public IDeviceBuffer getBuffer() {
+    public IDeviceBuffer getDeviceBuffer() {
         return this.chunkPosBuffer;
+    }
+
+    @Override
+    public GlBuffer getBuffer() {
+        return BoundBufferSource.asGlBuffer(this.chunkPosBuffer);
     }
 
     @Override

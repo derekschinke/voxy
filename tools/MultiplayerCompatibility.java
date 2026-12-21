@@ -27,8 +27,10 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.network.Connection;
+import net.minecraft.network.PacketProcessor;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomReportDetailsPacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.CommonPlayerSpawnInfo;
@@ -51,6 +53,7 @@ import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -86,6 +89,7 @@ public final class MultiplayerCompatibility {
         set(Minecraft.class, null, "instance", minecraft);
         set(Minecraft.class, minecraft, "gameDirectory", GAME.toFile());
         set(Minecraft.class, minecraft, "gameThread", Thread.currentThread());
+        set(Minecraft.class, minecraft, "packetProcessor", new PacketProcessor(Thread.currentThread()));
         set(Minecraft.class, minecraft, "user", new User("Test", new UUID(0, 1), "", Optional.empty(), Optional.empty()));
         VoxyCommon.setInstanceFactory(VoxyClientInstance::new);
         VoxyConfig.CONFIG.enabled = true;
@@ -94,9 +98,13 @@ public final class MultiplayerCompatibility {
 
         try (var first = endpoint(); var second = endpoint()) {
             runSessions(first, second);
+            check(logins == 23 && respawns == 5 && ingested == 11 && checked == 15, "Incomplete session coverage");
+            System.out.printf("PASS multiplayer fixture with %d logins, %d respawns, %d writes and %d reopened voxels%n",
+                    logins, respawns, ingested, checked * 4096);
+            worldResets(first, second);
         }
-        check(logins == 23 && respawns == 5 && ingested == 11 && checked == 15, "Incomplete session coverage");
-        System.out.printf("PASS multiplayer fixture with %d logins, %d respawns, %d writes and %d reopened voxels%n",
+        check(logins == 40 && respawns == 7 && ingested == 17 && checked == 23, "Incomplete reset coverage");
+        System.out.printf("PASS including world resets with %d logins, %d respawns, %d writes and %d reopened voxels%n",
                 logins, respawns, ingested, checked * 4096);
     }
 
@@ -178,6 +186,78 @@ public final class MultiplayerCompatibility {
         System.out.println("PASS local Realm metadata, two slots and one minigame across endpoint changes");
     }
 
+    private static void worldResets(ServerSocket first, ServerSocket second) throws Exception {
+        var firstConfig = SAVES.resolve(host(first).replace(':', '_')).resolve("config.json");
+        var secondConfig = SAVES.resolve(host(second).replace(':', '_')).resolve("config.json");
+        String original = Files.readString(firstConfig);
+        String other = Files.readString(secondConfig);
+        var config = JsonParser.parseString(original).getAsJsonObject();
+        var current = entry(first, "Main");
+        var report = Map.of("server:world", "season1");
+        var reset = Map.of("server:world", "season2");
+        try (var session = new Session(first, current, report)) {
+            check(session.instance().getReportScope() == null, "Unrequested report selected a new cache");
+            session.visit(Level.OVERWORLD, Blocks.STONE, false);
+        }
+        // A server without configuration metadata can still be separated manually, without aliases.
+        config.addProperty("worldId", "season1");
+        Files.writeString(firstConfig, config.toString());
+        visit(first, current, "season1", Blocks.SAND, true);
+        config.addProperty("worldId", "season2");
+        Files.writeString(firstConfig, config.toString());
+        visit(first, current, "season2", Blocks.GRAVEL, true);
+        config.addProperty("worldId", "season1");
+        Files.writeString(firstConfig, config.toString());
+        visit(first, current, "season1", Blocks.SAND, false);
+
+        config.addProperty("worldIdReportKey", "server:world");
+        Files.writeString(firstConfig, config.toString());
+        Files.writeString(secondConfig, config.toString());
+        for (var bad : java.util.Arrays.asList(null, Map.of("other", "season1"), Map.of("server:world", ""),
+                Map.of("server:world", "../unsafe-report"), Map.of("server:world", "a".repeat(65)))) {
+            try (var session = new Session(first, current, bad)) {
+                check(session.instance() == null, "Bad report fell back to local cache");
+            }
+        }
+        String scope;
+        try (var session = new Session(first, current, report)) {
+            scope = session.instance().getReportScope();
+            check(scope != null && scope.matches("[0-9a-f]{64}"), "Unexpected report token");
+            session.visit(Level.OVERWORLD, Blocks.OBSIDIAN, true);
+            session.report(reset);
+            var reports = (ClientSessionEvents.ReportDetails)session.listener;
+            check("season1".equals(reports.voxy$reportDetail("server:world")), "Late details changed login snapshot");
+            check(scope.equals(session.instance().getReportScope()), "Late details rewrote a live cache");
+            session.visit(Level.NETHER, Blocks.BASALT, true);
+        }
+        try (var session = new Session(second, entry(second, "Main"), report)) {
+            check(!scope.equals(session.instance().getReportScope()), "Servers shared a scope");
+            session.visit(Level.OVERWORLD, Blocks.MOSS_BLOCK, true);
+        }
+        try (var session = new Session(first, current, reset)) {
+            check(!scope.equals(session.instance().getReportScope()), "Reset reused a scope");
+            session.visit(Level.OVERWORLD, Blocks.GLASS, true);
+        }
+        try (var session = new Session(first, entry(first, "Renamed"), report)) {
+            check(scope.equals(session.instance().getReportScope()), "Saved entry rename changed the scope");
+            session.visit(Level.OVERWORLD, Blocks.OBSIDIAN, false);
+            session.visit(Level.NETHER, Blocks.BASALT, false);
+        }
+        try (var session = new Session(second, entry(second, "Main"), report)) {
+            session.visit(Level.OVERWORLD, Blocks.MOSS_BLOCK, false);
+        }
+        try (var session = new Session(first, current, reset)) {
+            session.visit(Level.OVERWORLD, Blocks.GLASS, false);
+        }
+        config.remove("worldIdReportKey");
+        Files.writeString(firstConfig, config.toString());
+        visit(first, current, "season1", Blocks.SAND, false);
+        Files.writeString(firstConfig, original);
+        Files.writeString(secondConfig, other);
+        visit(first, current, null, Blocks.STONE, false);
+        System.out.println("PASS manual worldId rotation and opt-in report resets, missing or invalid reports, cross-server isolation and restoration");
+    }
+
     private static ServerData realm(ServerSocket endpoint, int slot, boolean minigame) {
         var dto = new RealmsServer();
         dto.id = 41;
@@ -217,6 +297,10 @@ public final class MultiplayerCompatibility {
         final ClientboundLoginPacket login;
 
         Session(ServerSocket endpoint, ServerData entry) throws Exception {
+            this(endpoint, entry, null);
+        }
+
+        Session(ServerSocket endpoint, ServerData entry, Map<String, String> details) throws Exception {
             client = new Socket(java.net.Proxy.NO_PROXY);
             client.connect(endpoint.getLocalSocketAddress(), SOCKET_TIMEOUT_MS);
             client.setSoTimeout(SOCKET_TIMEOUT_MS);
@@ -226,6 +310,8 @@ public final class MultiplayerCompatibility {
             set(Connection.class, connection, "address", client.getRemoteSocketAddress());
             listener = UnsafeAllocator.INSTANCE.newInstance(ClientPacketListener.class);
             set(ClientCommonPacketListenerImpl.class, listener, "connection", connection);
+            set(ClientCommonPacketListenerImpl.class, listener, "minecraft", minecraft);
+            if (details != null) report(details);
             set(ClientCommonPacketListenerImpl.class, listener, "serverData", entry);
             minecraft.gameMode = new MultiPlayerGameMode(minecraft, listener);
             var packet = new ClientboundLoginPacket(42, false, Set.of(Level.OVERWORLD, Level.NETHER, Level.END),
@@ -240,6 +326,14 @@ public final class MultiplayerCompatibility {
                 hook(listener, "voxy$init", login, null);
                 check(existing != null && existing == instance(), "Duplicate login changed the active cache");
             }
+        }
+
+        void report(Map<String, String> details) throws Exception {
+            var packet = new ClientboundCustomReportDetailsPacket(details);
+            var received = transmit(buf -> ClientboundCustomReportDetailsPacket.STREAM_CODEC.encode(buf, packet),
+                    ClientboundCustomReportDetailsPacket.STREAM_CODEC::decode);
+            check(received.equals(packet), "Report round trip");
+            listener.handleCustomReportDetails(received);
         }
 
         VoxyClientInstance instance() {

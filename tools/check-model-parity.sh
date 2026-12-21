@@ -22,10 +22,15 @@ cmp reference-winner.model candidate.model
 cmp reference-winner.selection candidate.selection
 run_model_check "$fork" 26.4 candidate-winner -Dvoxy.upstreamMipLight=true
 cmp reference-winner.raw candidate-winner.raw
+run_model_check "$fork" 26.4 preset-winner -Dvoxy.upstreamRendering=true
+cmp reference-winner.raw preset-winner.raw
+cmp reference-winner.selection preset-winner.selection
+run_model_check "$fork" 26.4 preset-override -Dvoxy.upstreamRendering=true -Dvoxy.upstreamMipLight=false
+cmp candidate.raw preset-override.raw
 run_model_check "$fork" 26.4 fluid -Dvoxy.waterFirstMip=true
 run_model_check "$fork" 26.4 fluid-winner -Dvoxy.waterFirstMip=true -Dvoxy.upstreamMipLight=true
 cmp fluid.selection fluid-winner.selection
-for mode in candidate candidate-winner fluid fluid-winner; do
+for mode in candidate candidate-winner preset-winner preset-override fluid fluid-winner; do
     cmp reference-winner.common "$mode.common"
 done
 echo 'PASS packed fields and all-air agree in every mode. Default selection, legacy model output and optional winner-light bytes match upstream.'

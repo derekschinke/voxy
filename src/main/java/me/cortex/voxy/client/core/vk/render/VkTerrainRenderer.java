@@ -185,13 +185,13 @@ public class VkTerrainRenderer {
         this.translucentWaterQuadCounter = new VkBuffer(ctx, 512).zero();
         this.probeTexelBuffer = new VkBuffer(ctx, 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
 
-        //Shared index buffer: u32 quad pattern + u16 cube indices at CUBE_INDEX_OFFSET
-        this.indexBuffer = new VkBuffer(ctx, SharedIndexBuffer.CUBE_INDEX_OFFSET + 6 * 2 * 3 * 2L);
+        //Shared index buffer: u32 quad pattern + u16 cube indices at TERRAIN_CUBE_INDEX_OFFSET
+        this.indexBuffer = new VkBuffer(ctx, SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET + 6 * 2 * 3 * 2L);
         {
             var quads = SharedIndexBuffer.generateQuadIndicesInt(SharedIndexBuffer.MAX_QUADS_PER_DRAW);
             long ptr = uploadStream.upload(this.indexBuffer, 0, this.indexBuffer.size());
             quads.cpyTo(ptr);
-            VkCmd.writeCubeIndicesU16(ptr + SharedIndexBuffer.CUBE_INDEX_OFFSET);
+            VkCmd.writeCubeIndicesU16(ptr + SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET);
             quads.free();
             uploadStream.commit();
             ctx.flushImmediate();
@@ -202,7 +202,7 @@ public class VkTerrainRenderer {
         //================= compute pipelines =================
         this.prep = new VkShaderPipeline(ctx, "prep.comp",
                 VkShaderSource.load("voxy:lod/gl46/prep.comp", VkShaderSource.defs()
-                        .def("CUBE_FIRST_INDEX", SharedIndexBuffer.CUBE_INDEX_OFFSET / Short.BYTES).build()),
+                        .def("CUBE_FIRST_INDEX", SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET / Short.BYTES).build()),
                 0, List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2)));
 
         this.cmdGen = new VkShaderPipeline(ctx, "cmdgen.comp",

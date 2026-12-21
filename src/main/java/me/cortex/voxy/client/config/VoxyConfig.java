@@ -4,7 +4,6 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
-import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.core.NormalRenderPipeline;
 import me.cortex.voxy.client.core.SSAO;
 import me.cortex.voxy.common.Logger;
@@ -14,12 +13,18 @@ import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
 import java.lang.reflect.Modifier;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.UUID;
 
 public class VoxyConfig {
     static final float DEFAULT_SUBDIVISION_SIZE = 64f;
@@ -46,9 +51,9 @@ public class VoxyConfig {
     public boolean dontUseSodiumBuilderThreads = false;
     public String ssaoMode;
 
-    /** GL 4.1 keeps the CPU mesh cache within 512 chunks on machines with shared memory. */
+    /** Top-level sections are 32 chunks wide. GL 4.1 budgets distant meshes separately. */
     public int maxRenderSections() {
-        return VoxyClient.usesGl41() ? 16 : 64;
+        return 64;
     }
 
     public float renderSections() {
@@ -84,7 +89,7 @@ public class VoxyConfig {
     void sanitize() {
         serviceThreads = Math.clamp(serviceThreads, 1, Math.max(1, CpuLayout.getCoreCount()));
         subDivisionSize = Float.isFinite(subDivisionSize) ? Math.clamp(subDivisionSize, 28f, 256f) : DEFAULT_SUBDIVISION_SIZE;
-        // Persist the desktop range. Only the active renderer applies the GL 4.1 cap.
+        // Persist the requested range independently of temporary geometry pressure.
         sectionRenderDistance = Float.isFinite(sectionRenderDistance)
                 ? Math.clamp(sectionRenderDistance, 10 / 16f, 64f) : 16f;
         netherFogDistance = Math.clamp(netherFogDistance, 0, MAX_FOG_DISTANCE);
@@ -102,6 +107,10 @@ public class VoxyConfig {
         return config;
     }
 
+    static boolean upstreamConfig() {
+        return Boolean.getBoolean("voxy.upstreamConfig");
+    }
+
     static VoxyConfig loadOrCreate(Path path) {
         try {
             if (Files.notExists(path)) {
@@ -109,10 +118,45 @@ public class VoxyConfig {
                 Files.writeString(path, GSON.toJson(initial), StandardOpenOption.CREATE_NEW);
                 return initial;
             }
-            var config = GSON.fromJson(Files.readString(path), VoxyConfig.class);
-            if (config == null) throw new JsonParseException("Expected a Voxy configuration object");
-            config.sanitize();
-            return config;
+            var bytes = Files.readAllBytes(path);
+            try {
+                String json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+                var config = GSON.fromJson(json, VoxyConfig.class);
+                if (config == null) throw new JsonParseException("Expected a Voxy configuration object");
+                config.sanitize();
+                return config;
+            } catch (JsonParseException | CharacterCodingException malformed) {
+                if (!upstreamConfig() || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw malformed;
+                // 26.3 replaces malformed settings with defaults. Preserve the exact original
+                // under a unique name first. Never follow a link or replace a concurrent repair.
+                var backup = path.resolveSibling("voxy-invalid-" + UUID.randomUUID() + ".bak");
+                var fallback = new VoxyConfig();
+                var staged = Files.createTempFile(path.toAbsolutePath().getParent(), "voxy-defaults-", ".tmp");
+                try {
+                    Files.writeString(staged, GSON.toJson(fallback));
+                    Files.move(path, backup);
+                    try {
+                        if (!Files.isRegularFile(backup, LinkOption.NOFOLLOW_LINKS)
+                                || !Arrays.equals(bytes, Files.readAllBytes(backup))) {
+                            throw new IOException("Configuration changed during recovery");
+                        }
+                        Files.move(staged, path);
+                    } catch (IOException ex) {
+                        if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) {
+                            try {
+                                Files.move(backup, path);
+                            } catch (IOException restore) {
+                                ex.addSuppressed(restore);
+                            }
+                        }
+                        throw new IOException("Could not install defaults. Check " + path + " and " + backup, ex);
+                    }
+                } finally {
+                    Files.deleteIfExists(staged);
+                }
+                Logger.warn("Reset malformed Voxy settings. Original preserved at " + backup);
+                return fallback;
+            }
         } catch (IOException | JsonParseException e) {
             Logger.error("Cannot load " + path + ". Using temporary defaults. Repair or move the file and restart to save settings.", e);
             var fallback = new VoxyConfig();

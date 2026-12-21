@@ -6,6 +6,8 @@
   "client": [
     "flashback.MixinFlashbackMeta",
     "flashback.MixinFlashbackRecorder",
+    "iris.CustomUniformsAccessor",
+    "iris.MixinCustomUniforms",
     "iris.DepthTransformerAccessor",
     "iris.IrisRenderingPipelineAccessor",
     "iris.MixinIris",

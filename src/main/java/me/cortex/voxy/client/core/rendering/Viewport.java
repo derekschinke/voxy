@@ -10,7 +10,7 @@ import org.joml.*;
 
 import java.lang.reflect.Field;
 
-public abstract class Viewport <A extends Viewport<A>> {
+public abstract class Viewport <A extends Viewport<A>> implements RenderListSource {
     //public final HiZBuffer2 hiZBuffer = new HiZBuffer2();
     //Null on backends that do not use the GL helpers (pure Vulkan)
     public final HiZBuffer hiZBuffer;
@@ -140,5 +140,16 @@ public abstract class Viewport <A extends Viewport<A>> {
         return (A) this;
     }
 
-    public abstract IRenderList getRenderList();
+    /** Original OpenGL traversal list. */
+    @Override
+    public abstract GlBuffer getRenderList();
+
+    public IRenderList getDeviceRenderList() {
+        return getRenderList();
+    }
+}
+
+// Retain the port's wider JVM return descriptor as a covariant bridge.
+interface RenderListSource {
+    IRenderList getRenderList();
 }

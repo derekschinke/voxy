@@ -15,6 +15,13 @@ import java.io.File;
 public class MixinFlashbackMeta implements IFlashbackMeta {
     @Unique private File voxyPath;
     @Unique private String voxyWorldId;
+    @Unique private String voxyReportScope;
+
+    @Override
+    public void setVoxyReportScope(String scope) { this.voxyReportScope = scope; }
+
+    @Override
+    public String getVoxyReportScope() { return this.voxyReportScope; }
 
     @Override
     public void setVoxyWorldId(String id) { this.voxyWorldId = id; }

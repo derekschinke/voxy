@@ -17,7 +17,6 @@ import org.lwjgl.opengl.GL30;
 
 import java.util.List;
 import java.util.function.BooleanSupplier;
-import java.util.function.IntSupplier;
 
 import static org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT;
 import static org.lwjgl.opengl.GL30C.*;
@@ -72,13 +71,14 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
     // Attaching again every frame keeps both framebuffers on the textures that Iris reads from.
     // Comparing texture names to skip the call is not safe, because OpenGL reuses the names of deleted textures
     private void attachDrawTargets() {
+        this.data.refreshDrawTargets();
         attachDrawTargets(this.fb.framebuffer.id, this.data.opaqueDrawTargets);
         attachDrawTargets(this.fbTranslucent.framebuffer.id, this.data.translucentDrawTargets);
     }
 
-    private static void attachDrawTargets(int framebufferId, IntSupplier[] drawTargets) {
+    private static void attachDrawTargets(int framebufferId, int[] drawTargets) {
         for (int i = 0; i < drawTargets.length; i++) {
-            glNamedFramebufferTexture(framebufferId, GL30.GL_COLOR_ATTACHMENT0+i, drawTargets[i].getAsInt(), 0);
+            glNamedFramebufferTexture(framebufferId, GL30.GL_COLOR_ATTACHMENT0+i, drawTargets[i], 0);
         }
     }
 

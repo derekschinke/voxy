@@ -106,7 +106,7 @@ public final class Gl41TerrainTest {
 
         // Exercise every GL 4.1 distance slider step, with both signs and all
         // camera cell corners. The query uses the real camera, not the snapped centre.
-        for (int chunks = 20; chunks <= 512; chunks += 2) {
+        for (int chunks = 20; chunks <= 2048; chunks += 2) {
             int radius = chunks * 16;
             int cx = 32 + (chunks % 16 - 8) * 64;
             int cz = 32 - (chunks % 14 - 7) * 64;
@@ -127,7 +127,99 @@ public final class Gl41TerrainTest {
                 }
             }
         }
-        System.out.println("GL 4.1: verified 247 distances, 126464 boundary points and two missed tiles");
+        checkOuterRing();
+        System.out.println("GL 4.1: verified 1015 distances, 519680 boundary points and two missed tiles");
+    }
+
+    private static void checkOuterRing() {
+        check(Gl41OuterRing.capacity("") == (256L << 20)
+                && Gl41OuterRing.capacity(null) == (256L << 20)
+                && Gl41OuterRing.capacity("-1") == (256L << 20)
+                && Gl41OuterRing.capacity("1") == (128L << 20)
+                && Gl41OuterRing.capacity("2048") == (1024L << 20)
+                && Gl41OuterRing.capacity("invalid") == (256L << 20), "outer capacity");
+        var selection = new Gl41TerrainRenderer.Selection(32, -32, 32768, 128, 2, -64, 319);
+        var keys = selection.keys();
+        var all = new LongOpenHashSet(keys);
+        var payload = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+        final long limit = 8L << 20;
+        class Fixture {
+            final Gl41OuterRing ring = new Gl41OuterRing(limit, payload::get, this::evict);
+            void evict(long key) { ring.deleted(payload.remove(key)); }
+            boolean upload(long key, long size) {
+                if (!ring.admit(key, size, false)) return false;
+                long old = payload.put(key, size);
+                ring.uploaded(size, old);
+                ring.deleted(old);
+                return true;
+            }
+        }
+        var fixture = new Fixture();
+        var ring = fixture.ring;
+        ring.select(selection, keys);
+        var base = new Gl41TerrainRenderer.Selection(32, -32, 8192, 128, 2, -64, 319).keys();
+        check(new LongOpenHashSet(base).equals(new LongOpenHashSet(keys)), "near selection changed");
+        var roots = java.util.List.copyOf(ring.work());
+        check(roots.size() > 20000 && keys.size() + roots.size() == all.size(), "missing outer roots");
+        long previousGap = (long) Gl41OuterRing.BASE * Gl41OuterRing.BASE;
+        for (long key : roots) {
+            long gap = selection.gapSquared(512, WorldEngine.getX(key), WorldEngine.getZ(key));
+            check(WorldEngine.getLevel(key) == 4 && gap >= previousGap && all.remove(key), "outer order");
+            previousGap = gap;
+            check(fixture.upload(key, 200), "sparse outer coverage missing");
+        }
+        check(ring.radius() == 32768 && ring.resident() == roots.size() * 200L, "outer range");
+        checkOwner(new LongOpenHashSet(payload.keySet()), 32799, 319, -32);
+        // A flat, full ring of opaque L4 top faces. Model the real payload of
+        // 32 x 32 quads per horizontal tile without allocating simulated stores.
+        var flat = new Gl41OuterRing(Gl41OuterRing.capacity(""), k -> 0,
+                k -> { throw new AssertionError("flat ring eviction"); });
+        flat.select(selection, new java.util.ArrayList<>(roots));
+        for (long key : roots) {
+            int bytes = WorldEngine.getY(key) == 0 ? 32 * 32 * Gl41TerrainMesh.WORDS * Integer.BYTES : 0;
+            check(flat.admit(key, bytes, false), "flat outer coverage missing");
+            flat.uploaded(bytes, 0);
+        }
+        check(flat.radius() == 32768 && flat.resident() == roots.size() / 2L * 1024 * 20, "flat coverage size");
+        System.out.println("PASS GL 4.1 2048-chunk flat outer payload " + flat.resident() + " bytes");
+
+        // A nearer dirty section grows. Trim whole layers, never evict a near sibling first.
+        long first = roots.getFirst();
+        // A future oversized replacement could fit after freeing its predecessor,
+        // but need more than the transient overlap allowance. No fence can resolve it.
+        long huge = 64L << 20;
+        class Oversized {
+            final Gl41OuterRing ring = new Gl41OuterRing(huge, k -> huge, this::evict);
+            void evict(long key) { ring.deleted(huge); }
+        }
+        var oversized = new Oversized().ring;
+        oversized.select(selection, new java.util.ArrayList<>(java.util.List.of(first)));
+        check(!oversized.admit(first, huge, false) && !oversized.waiting() && oversized.work().isEmpty() && oversized.resident() == 0,
+                "impossible overlap left a permanent wait");
+        check(fixture.upload(first, limit / 2) && ring.limited(), "no pressure response");
+        int cutoff = ring.work().size();
+        check(cutoff > 0 && cutoff < roots.size() && ring.radius() >= 8192 && ring.radius() < 32768,
+                "unsafe fallback radius");
+        check(ring.resident() == payload.values().longStream().sum() && ring.resident() <= limit, "over budget");
+        check(new LongOpenHashSet(payload.keySet()).equals(new LongOpenHashSet(ring.work())), "holes in prefix");
+        for (int i = 0; i < 1000; i++)
+            check(!fixture.upload(roots.get(cutoff), 200) && ring.work().size() == cutoff, "repeated pressure retry");
+        check(fixture.upload(first, 200) && !ring.limited(), "did not recover when a mesh shrank");
+        for (int i = cutoff; i < roots.size(); ++i)
+            check(fixture.upload(roots.get(i), 200), "recovered root missing");
+        check(ring.radius() == 32768 && ring.resident() == roots.size() * 200L, "failed to refill");
+        ring.allocationFailed(first);
+        check(ring.limited() && ring.work().isEmpty() && ring.resident() == 0 && payload.isEmpty(),
+                "driver rejection must preserve only the original range");
+        // A new camera cell must reconsider the range, including both extremes in a tall world.
+        var moved = new Gl41TerrainRenderer.Selection(29960032, -29960032, 32768, 128, 2, -2032, 2031);
+        ring.select(moved, moved.keys());
+        var outer = new LongOpenHashSet(ring.work());
+        check(!ring.limited() && ring.radius() == 32768, "camera recovery");
+        checkOwner(outer, moved.centerX() + 32767, -2032, moved.centerZ());
+        checkOwner(outer, moved.centerX() - 32767, 2031, moved.centerZ());
+        System.out.println("PASS GL 4.1 outer roots " + roots.size() + ", pressure prefix " + cutoff
+                + ", 1000 deferred attempts, shrink, driver rejection and 2048-chunk recovery");
     }
 
     private static void checkOwner(LongOpenHashSet selected, int x, int y, int z) {

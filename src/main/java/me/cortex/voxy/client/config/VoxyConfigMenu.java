@@ -26,7 +26,9 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
         if (!VoxyCommon.isAvailable()) return;//Dont even register the config if its not avalible
 
         var CFG = VoxyConfig.CONFIG;
-        var defaults = new VoxyConfig();
+        // Sodium snapshots these values when it builds each option. 26.3 used the
+        // current bindings as the reset targets, even after custom settings were saved.
+        var defaults = VoxyConfig.upstreamConfig() ? CFG : new VoxyConfig();
 
         var cc = B.registerModOptions("voxy", "Voxy", VoxyCommon.MOD_VERSION)
                 .setIcon(Identifier.parse("voxy:icon.png"));

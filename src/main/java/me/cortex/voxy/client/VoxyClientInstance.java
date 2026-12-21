@@ -21,6 +21,7 @@ public class VoxyClientInstance extends VoxyInstance {
     private final Config config;
     private final Path basePath;
     private final String selectedWorldId;
+    private final String reportScope;
     private final boolean noIngestOverride;
 
     public VoxyClientInstance() {
@@ -31,6 +32,7 @@ public class VoxyClientInstance extends VoxyInstance {
             // Do not open a fresh cache under the replay's temporary server identity.
             this.basePath = null;
             this.selectedWorldId = null;
+            this.reportScope = null;
             var inactive = new Config();
             inactive.disabled = true;
             this.config = inactive;
@@ -41,7 +43,8 @@ public class VoxyClientInstance extends VoxyInstance {
                     () -> DEFAULT_STORAGE_CONFIG, basePath);
             String recorded = replay == null ? null : replay.worldId();
             String selected = recorded == null || recorded.isBlank() ? config.worldId : recorded;
-            if (replay == null && !config.disabled && config.worldIdsByServerName != null) {
+            String scope = replay == null ? null : replay.reportScope();
+            if (replay == null && !config.disabled && (config.worldIdsByServerName != null || config.worldIdReportKey != null)) {
                 var minecraft = Minecraft.getInstance();
                 if (minecraft.getSingleplayerServer() == null) {
                     var listener = minecraft.gameMode == null ? minecraft.getConnection() : minecraft.gameMode.connection;
@@ -49,12 +52,21 @@ public class VoxyClientInstance extends VoxyInstance {
                     try {
                         selected = ServerCachePath.worldId(selected, config.worldIdsByServerName,
                                 data == null ? null : data.name);
+                        if (config.worldIdReportKey != null) {
+                            // Snapshot only the configuration delivered before login, before opening storage.
+                            var reports = (ClientSessionEvents.ReportDetails) listener;
+                            String value = reports == null ? null : reports.voxy$reportDetail(config.worldIdReportKey);
+                            var saves = minecraft.gameDirectory.toPath().toAbsolutePath().normalize().resolve(".voxy/saves");
+                            scope = ServerCachePath.reportScope(saves.relativize(basePath), selected, config.biomeSeed,
+                                    config.worldIdReportKey, value);
+                        }
                     } catch (IllegalArgumentException e) {
                         throw new StorageConfigUtil.InvalidStorageConfig("Check " + basePath.resolve("config.json"), e);
                     }
                 }
             }
             this.selectedWorldId = selected;
+            this.reportScope = scope;
         }
         super();
         this.updateDedicatedThreads();
@@ -90,7 +102,8 @@ public class VoxyClientInstance extends VoxyInstance {
     protected SectionStorage createStorage(WorldIdentifier identifier) {
         var ctx = new ConfigBuildCtx();
         ctx.setProperty(ConfigBuildCtx.BASE_SAVE_PATH, this.basePath.toString());
-        ctx.setProperty(ConfigBuildCtx.WORLD_IDENTIFIER, identifier.getWorldId(this.selectedWorldId, this.config.biomeSeed));
+        ctx.setProperty(ConfigBuildCtx.WORLD_IDENTIFIER,
+                ServerCachePath.storageId(identifier, this.selectedWorldId, this.config.biomeSeed, this.reportScope));
         ctx.setProperty(ConfigBuildCtx.PLAYER_UUID, Minecraft.getInstance().getUser().getProfileId().toString().replace(':','-'));
         ctx.pushPath(ConfigBuildCtx.DEFAULT_STORAGE_PATH);
         return this.config.sectionStorageConfig.build(ctx);
@@ -98,6 +111,10 @@ public class VoxyClientInstance extends VoxyInstance {
 
     public String getSelectedWorldId() {
         return this.selectedWorldId;
+    }
+
+    public String getReportScope() {
+        return this.reportScope;
     }
 
     public Path getStorageBasePath() {
@@ -121,6 +138,7 @@ public class VoxyClientInstance extends VoxyInstance {
         public boolean disabled = false;
         // Optional overrides for worlds behind one proxy and caches made before 26.4.
         public String worldId;
+        public String worldIdReportKey;
         public Long biomeSeed;
         public java.util.Map<String, String> worldIdsByServerName;
         public SectionStorageConfig sectionStorageConfig;

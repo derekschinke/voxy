@@ -18,11 +18,11 @@ public final class MeshCapacityTest {
         var indices = SharedIndexBuffer.generateQuadIndicesInt(limit);
         var old = SharedIndexBuffer.generateQuadIndicesShort(16_380);
         var cube = SharedIndexBuffer.generateCubeIndexBuffer();
-        var vk = new MemoryBuffer(SharedIndexBuffer.CUBE_INDEX_OFFSET + 36 * 2L);
+        var vk = new MemoryBuffer(SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET + 36 * 2L);
         try {
-            check(indices.size == SharedIndexBuffer.CUBE_INDEX_OFFSET);
+            check(indices.size == SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET);
             indices.cpyTo(vk.address);
-            VkCmd.writeCubeIndicesU16(vk.address + SharedIndexBuffer.CUBE_INDEX_OFFSET);
+            VkCmd.writeCubeIndicesU16(vk.address + SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET);
             int[] pattern = {1, 2, 0, 1, 3, 2};
             for (int i = 0; i < limit * 6; i++) {
                 int actual = MemoryUtil.memGetInt(vk.address + 4L * i);
@@ -30,7 +30,7 @@ public final class MeshCapacityTest {
                 if (i * 2L < old.size) check(actual == Short.toUnsignedInt(MemoryUtil.memGetShort(old.address + i * 2L)));
             }
             for (int i = 0; i < 36; i++) {
-                check(MemoryUtil.memGetShort(vk.address + SharedIndexBuffer.CUBE_INDEX_OFFSET + i * 2L)
+                check(MemoryUtil.memGetShort(vk.address + SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET + i * 2L)
                         == MemoryUtil.memGetByte(cube.address + i));
             }
         } finally {

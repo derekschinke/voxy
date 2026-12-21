@@ -1,6 +1,9 @@
 package me.cortex.voxy.client.iris;
 
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import me.cortex.voxy.client.config.VoxyConfig;
+import me.cortex.voxy.client.mixin.iris.CustomUniformsAccessor;
 import me.cortex.voxy.client.core.VoxyRenderSystem;
 import me.cortex.voxy.client.core.Gl41VoxyFrame;
 import me.cortex.voxy.client.core.vk.render.VkViewport;
@@ -104,16 +107,29 @@ public final class PackUniforms {
 
     /** Register pack-only dependencies before Iris removes unused frame uniforms. */
     public static void retain(CustomUniforms uniforms, IrisShaderPatch patch) {
+        var locations = retainLocations(uniforms, patch);
+        ((CustomUniformsAccessor) uniforms).getLocationMap().put(patch, locations);
+    }
+
+    static Object2IntMap<CachedUniform> retainLocations(CustomUniforms uniforms, IrisShaderPatch patch) {
         var requested = requestedUniforms(patch);
+        var declared = List.of(patch.getUniformList());
+        var locations = new Object2IntOpenHashMap<CachedUniform>();
         // Iris records the names reported by bindCachedUniform. Voxy writes its own buffer.
         try (var holder = new BufferUniformHolder(new ShaderResourceLayout(16, Map.of(), List.of())) {
             @Override
             public boolean bindCachedUniform(CachedUniform uniform) {
-                return requested.contains(uniform.getName());
+                if (!requested.contains(uniform.getName())) return false;
+                // The original location was the first index in voxy.json. Includes may add
+                // retained uniforms without a declared index. Never invent one for them.
+                int index = declared.indexOf(uniform.getName());
+                if (index >= 0) locations.put(uniform, index);
+                return true;
             }
         }) {
             uniforms.assignTo(holder);
         }
+        return locations;
     }
 
     public PackUniforms(CustomUniforms uniforms, IrisShaderPatch patch) {

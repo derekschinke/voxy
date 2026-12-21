@@ -39,6 +39,7 @@ public final class IrisShaderPatchRegression {
     }
 
     public static void main(String[] args) {
+        IrisCompatibilityTest.verify();
         var directory = AbsolutePackPath.fromAbsolutePath("/world0");
         check(IrisShaderPatch.makePatch(null, directory, path -> null) == null, "absent JSON");
         check(IrisShaderPatch.makePatch(null, directory, path -> " \n") == null, "blank JSON");

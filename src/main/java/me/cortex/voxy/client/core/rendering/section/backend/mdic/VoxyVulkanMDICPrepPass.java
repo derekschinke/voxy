@@ -50,7 +50,7 @@ public final class VoxyVulkanMDICPrepPass implements AutoCloseable {
         this.context = context;
         VoxyVulkanSpirv spirv = VoxyVulkanSpirv.compileVoxyCompute(
                 "voxy:lod/gl46/prep.comp",
-                Map.of("CUBE_FIRST_INDEX", Integer.toString(SharedIndexBuffer.CUBE_INDEX_OFFSET / Short.BYTES)),
+                Map.of("CUBE_FIRST_INDEX", Integer.toString(SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET / Short.BYTES)),
                 Map.of()
         );
 

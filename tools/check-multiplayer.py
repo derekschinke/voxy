@@ -64,14 +64,16 @@ with log.open("w") as out:
     child = subprocess.run(cmd, cwd=game, env=env, stdin=subprocess.DEVNULL, stdout=out,
                            stderr=subprocess.STDOUT, timeout=240)
 lines = log.read_text().splitlines()
-if child.returncode or not any("PASS multiplayer fixture" in line for line in lines):
+if child.returncode or not any("PASS including world resets" in line for line in lines):
     raise SystemExit("Session test failed. See "+str(log)+"\n"+"\n".join(lines[-30:]))
 errors = [line for line in lines if "/ERROR]" in line or "/FATAL]" in line]
 expected = "Voxy stopped before opening the terrain cache."
-if (len(errors) != 2 or not all(expected in line for line in errors)
+if (len(errors) != 7 or not all(expected in line for line in errors)
         or sum("Missing worldIdsByServerName mapping" in line for line in lines) != 2
-        or sum("Instance shutdown" in line for line in lines) != 21
-        or len(list((game/".voxy/saves").rglob("storage/CURRENT"))) != 11):
+        or sum("Missing or invalid worldIdReportKey" in line for line in lines) != 5
+        or any("unsafe-report" in line for line in lines)
+        or sum("Instance shutdown" in line for line in lines) != 33
+        or len(list((game/".voxy/saves").rglob("storage/CURRENT"))) != 17):
     raise SystemExit("Unexpected errors or cache count in "+str(log))
 for line in lines:
     if "PASS " in line:

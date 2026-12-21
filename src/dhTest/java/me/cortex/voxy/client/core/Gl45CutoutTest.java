@@ -4,7 +4,7 @@ import me.cortex.voxy.client.core.gl.shader.ShaderLoader;
 
 import static org.lwjgl.opengl.GL45C.*;
 
-/** Draw the production opaque fragment shader with conflicting base and mip alpha values. */
+/** Exercise the desktop quad metadata and opaque fragment alpha policies on a live GL context. */
 final class Gl45CutoutTest {
     // One window pixel spans two atlas texels. The pixel centre lies within the first tile.
     private static final String VERTEX = """
@@ -23,6 +23,7 @@ final class Gl45CutoutTest {
             """;
 
     static void verify() {
+        verifyAmbientOcclusion();
         int[] viewport = new int[4];
         glGetIntegerv(GL_VIEWPORT, viewport);
         int atlas = glCreateTextures(GL_TEXTURE_2D), bound = glCreateTextures(GL_TEXTURE_2D);
@@ -80,6 +81,78 @@ final class Gl45CutoutTest {
             glDeleteVertexArrays(vao);
         }
         System.out.println("PASS desktop cutout coverage, 64 opaque and cutout draws across both alpha policies");
+    }
+
+    private static String include(String resource) {
+        return ShaderLoader.parse("voxy:lod/" + resource + ".glsl").replace("#version 460 core", "");
+    }
+
+    // Run the actual metadata packer on every shading, smooth-lighting and translucency
+    // combination at every face and LOD. No scene buffers or textures are needed.
+    private static void verifyAmbientOcclusion() {
+        String source = include("quad_format") + "\n" + include("block_model") + """
+
+                #define NO_SHADE_FACE_TINT 1.0
+                #define DOWN_FACE_TINT 0.5
+                #define UP_FACE_TINT 1.0
+                #define X_AXIS_FACE_TINT 0.6
+                #define Z_AXIS_FACE_TINT 0.8
+                BlockModel modelData[1];
+                uint colourData[1];
+                mat4 MVP;
+                ivec3 baseSectionPos;
+                vec4 getLighting(uint index) { return vec4(1.0); }
+                """ + include("quad_util") + """
+
+                layout(local_size_x = 1) in;
+                layout(std430, binding=0) writeonly buffer TestOutput { uint result[]; };
+                void main() {
+                    uint i = gl_GlobalInvocationID.x;
+                    BlockModel model;
+                    model.flagsA = ((i & 1u) << 3u) | ((i & 2u) << 5u) | (i & 4u);
+                    model.colourTint = 0xffffffffu;
+                    result[i] = makeRemainingAttributes(model, ivec2(0), i / 48u, (i / 8u) % 6u).z;
+                }
+                """;
+        int[] words = new int[8 * 6 * 5];
+        int previous = glGetInteger(GL_CURRENT_PROGRAM);
+        int bound = glGetInteger(GL_SHADER_STORAGE_BUFFER_BINDING);
+        int slot = glGetIntegeri(GL_SHADER_STORAGE_BUFFER_BINDING, 0);
+        int result = glCreateBuffers();
+        try {
+            glNamedBufferStorage(result, (long) words.length * Integer.BYTES, 0);
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, result);
+            for (boolean upstream : new boolean[]{false, true}) {
+                String defines = upstream ? "#define VOXY_UPSTREAM_AO\n" : "";
+                int program = glCreateShaderProgramv(GL_COMPUTE_SHADER, "#version 450 core\n" + defines + source);
+                try {
+                    checkLink(program);
+                    glUseProgram(program);
+                    glDispatchCompute(words.length, 1, 1);
+                    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+                    glGetNamedBufferSubData(result, 0, words);
+                    for (int i = 0; i < words.length; i++) {
+                        boolean shaded = (i & 1) != 0, smooth = (i & 2) != 0, translucent = (i & 4) != 0;
+                        int face = (i / 8) % 6, level = i / 48;
+                        int ao = shaded && (upstream || smooth) ? 64 : 0;
+                        int expected = (face << 8) | (translucent ? 0 : face | (level << 3) | ao);
+                        if (words[i] != expected) {
+                            throw new AssertionError("upstream AO=" + upstream + ", case=" + i +
+                                    ", expected metadata=" + expected + ", actual=" + words[i]);
+                        }
+                    }
+                    if (glGetError() != GL_NO_ERROR) throw new AssertionError("AO metadata readback");
+                } finally {
+                    glUseProgram(previous);
+                    glDeleteProgram(program);
+                }
+            }
+        } finally {
+            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, slot);
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, bound);
+            glDeleteBuffers(result);
+        }
+        System.out.println("PASS desktop AO flags, 480 combinations across both shading policies");
     }
 
     private static void checkLink(int program) {

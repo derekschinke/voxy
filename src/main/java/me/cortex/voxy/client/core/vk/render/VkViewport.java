@@ -1,7 +1,7 @@
 package me.cortex.voxy.client.core.vk.render;
 
 import me.cortex.voxy.client.core.RenderProperties;
-import me.cortex.voxy.client.core.rendering.IRenderList;
+import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.rendering.hierachical.HierarchicalOcclusionTraverser;
 import me.cortex.voxy.client.core.vk.VkBuffer;
@@ -191,7 +191,12 @@ public class VkViewport extends Viewport<VkViewport> {
     }
 
     @Override
-    public IRenderList getRenderList() {
+    public VkBuffer getDeviceRenderList() {
         return this.indirectLookupBuffer;
+    }
+
+    @Override
+    public GlBuffer getRenderList() {
+        throw new UnsupportedOperationException("A Vulkan viewport has no OpenGL render list. Use getDeviceRenderList().");
     }
 }

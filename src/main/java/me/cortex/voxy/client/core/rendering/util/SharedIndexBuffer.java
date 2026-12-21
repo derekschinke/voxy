@@ -10,59 +10,55 @@ public class SharedIndexBuffer {
     // At most six block faces per voxel, plus one fluid face per grid interface
     // and its inward copy. Every axis includes both outer section planes.
     public static final int MAX_QUADS_PER_DRAW = 6 * 32 * 32 * 32 + 2 * 3 * 33 * 32 * 32;
-    public static final int CUBE_INDEX_OFFSET = MAX_QUADS_PER_DRAW * 6 * Integer.BYTES;
-    //Lazy: creating these does GL work, and this class must never touch the GPU
-    // before a context exists (nor load at all when MC is on Vulkan).
-    private static SharedIndexBuffer INSTANCE, INSTANCE_BYTE, INSTANCE_BB_BYTE;
-    public static SharedIndexBuffer INSTANCE() {
-        var i = INSTANCE; if (i == null) i = INSTANCE = new SharedIndexBuffer();
-        return i;
-    }
-    public static SharedIndexBuffer INSTANCE_BYTE() {
-        var i = INSTANCE_BYTE; if (i == null) i = INSTANCE_BYTE = new SharedIndexBuffer(true);
-        return i;
-    }
-    public static SharedIndexBuffer INSTANCE_BB_BYTE() {
-        var i = INSTANCE_BB_BYTE; if (i == null) i = INSTANCE_BB_BYTE = new SharedIndexBuffer(true, true);
-        return i;
-    }
+    // The original field uses 16-bit quads, including an inlined cube byte
+    // offset in existing client binaries. The wider renderer uses INSTANCE().
+    public static final int CUBE_INDEX_OFFSET = (1 << 16) * 6 * Short.BYTES;
+    public static final int TERRAIN_CUBE_INDEX_OFFSET = MAX_QUADS_PER_DRAW * 6 * Integer.BYTES;
+    public static final SharedIndexBuffer INSTANCE = new SharedIndexBuffer();
+    public static final SharedIndexBuffer INSTANCE_BYTE = new SharedIndexBuffer(Layout.BYTE);
+    public static final SharedIndexBuffer INSTANCE_BB_BYTE = new SharedIndexBuffer(Layout.BOXES);
+    private static final SharedIndexBuffer TERRAIN = new SharedIndexBuffer(Layout.TERRAIN);
 
-    private final GlBuffer indexBuffer;
+    public static SharedIndexBuffer INSTANCE() { return TERRAIN; }
+    public static SharedIndexBuffer INSTANCE_BYTE() { return INSTANCE_BYTE; }
+    public static SharedIndexBuffer INSTANCE_BB_BYTE() { return INSTANCE_BB_BYTE; }
+
+    private enum Layout { SHORT, TERRAIN, BYTE, BOXES }
+    private final Layout layout;
+    private GlBuffer indexBuffer;
+    private org.lwjgl.opengl.GLCapabilities owner;
 
     public SharedIndexBuffer() {
-        this.indexBuffer = new GlBuffer(CUBE_INDEX_OFFSET + 6*2*3);
-        var quadIndexBuff = generateQuadIndicesInt(MAX_QUADS_PER_DRAW);
-        var cubeBuff = generateCubeIndexBuffer();
-
-        long ptr = AbstractUploadStream.INSTANCE().upload(this.indexBuffer, 0, this.indexBuffer.size());
-        quadIndexBuff.cpyTo(ptr);
-        cubeBuff.cpyTo(CUBE_INDEX_OFFSET + ptr);
-
-        quadIndexBuff.free();
-        cubeBuff.free();
-        AbstractUploadStream.INSTANCE().commit();
+        this(Layout.SHORT);
     }
 
-    private SharedIndexBuffer(boolean type2) {
-        this.indexBuffer = new GlBuffer((1<<8)*6 + 6*2*3);
-        var quadIndexBuff = generateQuadIndicesByte(63);
-        var cubeBuff = generateCubeIndexBuffer();
-
-        long ptr = AbstractUploadStream.INSTANCE().upload(this.indexBuffer, 0, this.indexBuffer.size());
-        quadIndexBuff.cpyTo(ptr);
-        cubeBuff.cpyTo((1<<8)*6 + ptr);
-
-        quadIndexBuff.free();
-        cubeBuff.free();
+    private SharedIndexBuffer(Layout layout) {
+        this.layout = layout;
     }
 
-    private SharedIndexBuffer(boolean type2, boolean type3) {
-        this.indexBuffer = new GlBuffer(6*2*3*(256/8));
-        var cubeBuff = generateByteCubesIndexBuffer(256/8);
+    private MemoryBuffer indices() {
+        return switch (this.layout) {
+            case SHORT -> withCube(generateQuadIndicesShort(16_380), CUBE_INDEX_OFFSET);
+            case TERRAIN -> withCube(generateQuadIndicesInt(MAX_QUADS_PER_DRAW), TERRAIN_CUBE_INDEX_OFFSET);
+            case BYTE -> withCube(generateQuadIndicesByte(63), (1 << 8) * 6);
+            case BOXES -> generateByteCubesIndexBuffer(256 / 8);
+        };
+    }
 
-        cubeBuff.cpyTo(AbstractUploadStream.INSTANCE().upload(this.indexBuffer, 0, this.indexBuffer.size()));
-        AbstractUploadStream.INSTANCE().commit();
-        cubeBuff.free();
+    private static MemoryBuffer withCube(MemoryBuffer quads, int offset) {
+        try {
+            var cube = generateCubeIndexBuffer();
+            try {
+                var joined = new MemoryBuffer(offset + cube.size).zero();
+                quads.cpyTo(joined.address);
+                cube.cpyTo(joined.address + offset);
+                return joined;
+            } finally {
+                cube.free();
+            }
+        } finally {
+            quads.free();
+        }
     }
 
     public static MemoryBuffer generateCubeIndexBuffer() {
@@ -240,6 +236,26 @@ public class SharedIndexBuffer {
     }
 
     public int id() {
+        var context = GlStreamContext.require(this.owner);
+        if (this.indexBuffer == null) {
+            // Upload immutable data directly. Resolving an index field must
+            // never commit a caller's unfinished staging allocations.
+            var data = indices();
+            try {
+                this.indexBuffer = new GlBuffer(data);
+                this.owner = context;
+            } finally {
+                data.free();
+            }
+        }
         return this.indexBuffer.id;
+    }
+
+    public void free() {
+        if (this.indexBuffer == null) return;
+        GlStreamContext.require(this.owner);
+        this.indexBuffer.free();
+        this.indexBuffer = null;
+        this.owner = null;
     }
 }

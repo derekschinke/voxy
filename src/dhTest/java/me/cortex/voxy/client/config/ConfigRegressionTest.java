@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Comparator;
+import java.util.HashSet;
 
 public class ConfigRegressionTest {
     public static void main(String[] args) throws Exception {
@@ -38,6 +39,9 @@ public class ConfigRegressionTest {
         for (int i = 0; i <= 100; i++) {
             if (VoxyConfigMenu.subDiv2ln(VoxyConfigMenu.ln2subDiv(i)) != i) throw new AssertionError("Slider drift " + i);
         }
+        c.sectionRenderDistance = 64;
+        if (c.maxRenderSections() != 64 || c.renderSections() * 32 != 2048)
+            throw new AssertionError("Missing upstream maximum distance");
         var limited = new VoxyConfig() {
             @Override public int maxRenderSections() { return 16; }
         };
@@ -101,6 +105,31 @@ public class ConfigRegressionTest {
                 fallback.enabled = false;
                 fallback.save(file);
                 if (!Arrays.equals(bytes, Files.readAllBytes(file))) throw new AssertionError("Overwrote invalid file");
+            }
+            String oldMode = System.getProperty("voxy.upstreamConfig");
+            try {
+                System.setProperty("voxy.upstreamConfig", "true");
+                var previous = new HashSet<Path>();
+                for (var bytes : broken) {
+                    Files.write(file, bytes);
+                    var fallback = VoxyConfig.loadOrCreate(file);
+                    if (!fallback.enabled || fallback.sectionRenderDistance != 16)
+                        throw new AssertionError("Reset omitted defaults");
+                    try (var files = Files.list(folder)) {
+                        var saved = files.filter(f -> f.toString().endsWith(".bak") && !previous.contains(f)).toList();
+                        if (saved.size() != 1 || !Arrays.equals(bytes, Files.readAllBytes(saved.getFirst())))
+                            throw new AssertionError("Missing byte-exact malformed file backup");
+                        previous.add(saved.getFirst());
+                    }
+                    if (!Files.readString(file).contains("\"enabled\": true")) throw new AssertionError("No replacement");
+                    fallback.enabled = false;
+                    fallback.save(file);
+                    if (VoxyConfig.loadOrCreate(file).enabled) throw new AssertionError("Reset config read-only");
+                }
+                System.out.println("PASS 26.3 settings recovery with six byte-exact backups");
+            } finally {
+                if (oldMode == null) System.clearProperty("voxy.upstreamConfig");
+                else System.setProperty("voxy.upstreamConfig", oldMode);
             }
             var edited = "{\"service_threads\":-3,\"extra\":42}";
             Files.writeString(file, edited);

@@ -38,16 +38,12 @@ public abstract class AbstractDownloadStream {
 
     public abstract void free();
 
-    //Backend-selected global download stream; see AbstractUploadStream.INSTANCE() for
-    // why the holder lives on the abstract class (GL classload safety on Vulkan).
+    // Vulkan installs its own stream before rendering. The default GL object
+    // allocates only on use, so inspecting it cannot claim the backend slot.
     private static AbstractDownloadStream INSTANCE;
 
     public static AbstractDownloadStream INSTANCE() {
-        var instance = INSTANCE;
-        if (instance == null) {
-            instance = INSTANCE = new DownloadStream(1 << 25);//32 mb download buffer
-        }
-        return instance;
+        return INSTANCE != null ? INSTANCE : DownloadStream.INSTANCE;
     }
 
     public static void setInstance(AbstractDownloadStream instance) {

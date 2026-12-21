@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 
-public class ModelBakerySubsystem {
+public class ModelBakerySubsystem implements ModelStoreSource {
     //Redo to just make it request the block faces with the async texture download stream which
     // basicly solves all the render stutter due to the baking
 
@@ -125,8 +125,15 @@ public class ModelBakerySubsystem {
         debug.add(String.format("IF/MC: %03d, %04d", this.factory.getInflightCount(),  this.factory.getBakedCount()));//Model bake queue/in flight/model baked count
     }
 
-    public IModelStore getStore() {
+    public IModelStore getDeviceStore() {
         return this.storage;
+    }
+
+    /** Original OpenGL accessor. Portable consumers should call getDeviceStore(). */
+    @Override
+    public ModelStore getStore() {
+        if (this.storage instanceof ModelStore gl) return gl;
+        throw new UnsupportedOperationException("This bakery has no OpenGL model store. Use getDeviceStore().");
     }
 
     public boolean hasDeferredUploads() {
@@ -144,4 +151,9 @@ public class ModelBakerySubsystem {
     public int getProcessingCount() {
         return this.factory.getInflightCount();
     }
+}
+
+// Retain the port's wider JVM return descriptor as a covariant bridge.
+interface ModelStoreSource {
+    IModelStore getStore();
 }

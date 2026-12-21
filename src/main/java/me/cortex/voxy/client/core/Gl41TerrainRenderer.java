@@ -41,6 +41,15 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private final Set<Long> pending = new HashSet<>();
     private final Map<Long, Long> retryAfter = new HashMap<>();
     private final Map<Long, Mesh> meshes = new HashMap<>();
+    private final Gl41OuterRing outer = new Gl41OuterRing(
+            Gl41OuterRing.capacity(System.getProperty("voxy.geometryBufferSizeOverrideMB", "")),
+            key -> {
+                Mesh mesh = meshes.get(key);
+                return mesh == null ? 0 : mesh.bytes();
+            }, key -> {
+                Mesh mesh = meshes.remove(key);
+                if (mesh != null) free(key, mesh);
+            });
     private final Set<Long> visible = new LinkedHashSet<>();
     private final Set<Long> activeTerrain = new HashSet<>();
     private final Map<Long, Replacement> replacements = new HashMap<>();
@@ -87,10 +96,11 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         long bytes() { return (long) faces * Gl41TerrainMesh.WORDS * Integer.BYTES; }
     }
 
-    private void free(Mesh mesh) {
+    private void free(long key, Mesh mesh) {
         if (mesh.buffer != 0) {
             glDeleteBuffers(mesh.buffer);
             budget.deleted(mesh.bytes());
+            if (outer.outer(key)) outer.deleted(mesh.bytes());
         }
     }
 
@@ -135,6 +145,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         glGetIntegerv(GL_VIEWPORT, viewport);
         if (viewport[2] <= 0 || viewport[3] <= 0) return;
         budget.nextFrame();
+        outer.nextFrame(VoxyClient.isFrexActive());
         transition = !Boolean.getBoolean("voxy.disableTransition");
         updateSelection(camera, matrices, viewport[3]);
         int oldArray = glGetInteger(GL_ARRAY_BUFFER_BINDING);
@@ -305,14 +316,15 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         glUniform1f(glGetUniformLocation(id, "vxSeaLevel"), seaLevelFromCamera);
         glUniform1f(glGetUniformLocation(id, "depthSign"), reversed ? -1 : 1);
         glUniformMatrix4fv(glGetUniformLocation(id, "viewProjection"), false, matrix);
-        glUniform2f(glGetUniformLocation(id, "distanceRange"), innerRadius(), radius);
+        int drawRadius = outer.radius();
+        glUniform2f(glGetUniformLocation(id, "distanceRange"), innerRadius(), drawRadius);
         if (id == program) {
             glUniform1i(glGetUniformLocation(id, "vxLoadedDepth"), 2);
             glUniform1i(glGetUniformLocation(id, "vxMaskLoaded"), pack.active() ? 1 : 0);
             if (pack.active()) glUniform2f(glGetUniformLocation(id, "vxDepthExtent"), pack.width(), pack.height());
             var mode = VoxyConfig.CONFIG.getFogMode();
             float haze = !iris && mode.hasFog ? 1f : 0f;
-            float fadeEnd = Math.max(vanillaDistance, radius - 32);
+            float fadeEnd = Math.max(vanillaDistance, drawRadius - 32);
             float fadeStart = Math.max(vanillaDistance, fadeEnd * .9f);
             glUniform2f(glGetUniformLocation(id, "fadeRange"), fadeStart,
                     !iris && mode.hasFade ? fadeEnd : 0);
@@ -494,7 +506,6 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private void updateSelection(CameraTransform camera, ChunkRenderMatrices matrices, int viewportHeight) {
         int x = (int) Math.floor(camera.x / CELL) * CELL + CELL / 2;
         int z = (int) Math.floor(camera.z / CELL) * CELL + CELL / 2;
-        // Bound the cache on machines where CPU and GPU share memory.
         int distance = (int) (VoxyConfig.CONFIG.renderSections() * 512);
         // Project a section edge into pixels. CPU meshes cover the entire ring, so
         // keep the default budget near two section lengths at 960p and 70 degrees.
@@ -522,7 +533,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         detailed.clear();
         canopyCandidates.clear();
         extraChildren.clear();
-        List<Long> keys = new Selection(x, z, radius, vanilla, detail, minY, maxY).keys();
+        var selection = new Selection(x, z, radius, vanilla, detail, minY, maxY);
+        List<Long> keys = selection.keys();
         keys.sort(Comparator.comparingDouble(key -> {
             int size = 32 << WorldEngine.getLevel(key);
             return Math.hypot((WorldEngine.getX(key) + .5) * size - x, (WorldEngine.getZ(key) + .5) * size - z);
@@ -557,9 +569,10 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         planReplacements(keys);
         meshes.entrySet().removeIf(entry -> {
             if (visible.contains(entry.getKey()) || activeTerrain.contains(entry.getKey())) return false;
-            free(entry.getValue());
+            free(entry.getKey(), entry.getValue());
             return true;
         });
+        outer.select(selection, distant);
     }
 
     private void orderNearby(CameraTransform camera, ChunkRenderMatrices matrices) {
@@ -622,10 +635,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
 
     private void finishReplacements() {
         replacements.values().removeIf(swap -> {
-            for (long key : swap.next) if (!meshes.containsKey(key)) return false;
+            // A teleport can move old near geometry into a pressure-limited layer.
+            // The clipped replacement will never be scheduled there. Release the old children.
+            for (long key : swap.next) if (!meshes.containsKey(key) && !outer.excluded(key)) return false;
             for (long key : swap.previous) {
                 activeTerrain.remove(key);
-                free(meshes.remove(key));
+                free(key, meshes.remove(key));
             }
             activeTerrain.addAll(swap.next);
             return true;
@@ -647,8 +662,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             return keys;
         }
 
-        private void select(List<Long> keys, int level, int x, int z) {
-            int size = 32 << level;
+        long gapSquared(int size, int x, int z) {
             // Reject only if the closest points of the tile and camera cell are
             // too far apart. The fragment shader still clips to the actual camera.
             int dx = Math.abs(x * size + size / 2 - centerX);
@@ -656,12 +670,18 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             int halfSpan = (size + CELL) / 2;
             int gapX = Math.max(0, dx - halfSpan);
             int gapZ = Math.max(0, dz - halfSpan);
-            if ((long) gapX * gapX + (long) gapZ * gapZ > (long) radius * radius) return;
+            return (long) gapX * gapX + (long) gapZ * gapZ;
+        }
+
+        private void select(List<Long> keys, int level, int x, int z) {
+            int size = 32 << level;
+            long gap = gapSquared(size, x, z);
+            if (gap > (long) radius * radius) return;
             // Measure from the closest edge, including camera movement inside this cell.
             // Pad each coarser split radius by the entire next-smaller tile so
             // two face neighbours cannot skip a level at a quadtree boundary.
             double split = Math.max(refinementDistance * size, vanillaDistance + CANOPY_RANGE + size - 128);
-            if (level > 1 && (long) gapX * gapX + (long) gapZ * gapZ < split * split) {
+            if (level > 1 && gap < split * split) {
                 for (int i = 0; i < 4; i++) select(keys, level - 1, x * 2 + (i & 1), z * 2 + (i >> 1));
                 return;
             }
@@ -685,7 +705,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             if (selected.contains(key)) continue;
             visible.remove(key);
             Mesh mesh = meshes.remove(key);
-            if (mesh != null) free(mesh);
+            if (mesh != null) free(key, mesh);
         }
         extraChildren.clear();
         extraChildren.addAll(selected);
@@ -756,11 +776,20 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 continue;
             }
             var data = result.data;
+            boolean extended = outer.outer(result.key);
+            if (extended && !outer.admit(result.key, result.bytes(), scheduled != null)) {
+                if (outer.waiting()) dirty.add(result.key);
+                continue;
+            }
             int buffer = uploadFaces(data.faces());
             if (buffer == 0 && data.faces().length != 0) {
                 if (!warnedUpload) {
-                    Logger.warn("GL 4.1 terrain allocation failed. Keeping prior meshes and retrying later.");
+                    Logger.warn("GL 4.1 terrain allocation failed. Reducing outer coverage or retrying ordinary meshes later.");
                     warnedUpload = true;
+                }
+                if (extended) {
+                    outer.allocationFailed(result.key);
+                    continue;
                 }
                 retryAfter.put(result.key, System.nanoTime() + TimeUnit.SECONDS.toNanos(2));
                 dirty.add(result.key);
@@ -773,7 +802,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             if (WorldEngine.getLevel(result.key) == 1 && (mesh.needsDetail() || (old != null && old.needsDetail()))) {
                 canopyChanged = true;
             }
-            if (old != null) free(old);
+            if (extended) outer.uploaded(result.bytes(), old == null ? 0 : old.bytes());
+            if (old != null) free(result.key, old);
         }
         if (canopyChanged) updateCanopies();
         if (!replacements.isEmpty()) finishReplacements();
@@ -781,6 +811,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         schedule(nearby, scheduled);
         schedule(extraChildren, scheduled);
         schedule(distant, scheduled);
+        schedule(outer.work(), scheduled);
     }
 
     private void schedule(Collection<Long> keys, Set<Long> scheduled) {
@@ -825,6 +856,11 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         for (var mesh : meshes.values()) bytes += (long) mesh.faces * Gl41TerrainMesh.WORDS * Integer.BYTES;
         debug.add("GL 4.1 geometry " + bytes / 1024 + " KiB, models " + modelTable.gpuBytes() / 1024
                 + " KiB, pending " + pending.size() + ", ready " + ready.size() + ", retries " + retryAfter.size());
+        if (radius > Gl41OuterRing.BASE) {
+            debug.add("GL 4.1 outer geometry " + outer.resident() / 1024 + " KiB, retiring "
+                    + outer.retired() / 1024 + " KiB, radius " + outer.radius() / 16 + "/" + radius / 16
+                    + " chunks" + (outer.limited() ? " (memory limited)" : ""));
+        }
         if (!RenderStatistics.enabled) return;
         debug.add("GL 4.1 " + budget.report());
         int[] sections = new int[WorldEngine.MAX_LOD_LAYER + 1];
@@ -855,7 +891,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         if (hiZ != null) hiZ.close();
         pack.close();
         world.releaseRef();
-        meshes.values().forEach(this::free);
+        meshes.forEach(this::free);
+        outer.close();
         if (sampleQuery != 0) glDeleteQueries(sampleQuery);
         glDeleteTextures(loadedDepth);
         glDeleteSamplers(atlasFilter);

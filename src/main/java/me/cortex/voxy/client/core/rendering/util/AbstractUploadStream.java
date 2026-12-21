@@ -53,20 +53,12 @@ public abstract class AbstractUploadStream {
 
     public abstract void free();
 
-    //The render-thread upload stream, backend-selected. The VK path installs its
-    // implementation via setInstance BEFORE any render code runs; on the GL path
-    // first access lazily creates the GL UploadStream exactly as the old eager
-    // static did (there is always a GL context by then). Living HERE (not on
-    // UploadStream) matters: loading UploadStream runs GL capability queries,
-    // which must never happen when MC is on Vulkan.
+    // Vulkan installs its own stream before rendering. The default GL object
+    // allocates only on use, so inspecting it cannot claim the backend slot.
     private static AbstractUploadStream INSTANCE;
 
     public static AbstractUploadStream INSTANCE() {
-        var instance = INSTANCE;
-        if (instance == null) {
-            instance = INSTANCE = new UploadStream(1 << 26);//64 mb upload buffer
-        }
-        return instance;
+        return INSTANCE != null ? INSTANCE : UploadStream.INSTANCE;
     }
 
     public static void setInstance(AbstractUploadStream instance) {

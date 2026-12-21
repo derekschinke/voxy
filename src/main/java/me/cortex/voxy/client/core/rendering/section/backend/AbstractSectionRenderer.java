@@ -18,7 +18,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 
 //Takes in mesh ids from the hierachical traversal and may perform more culling then renders it
-public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends IGeometryData> {
+public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends IGeometryData> extends SectionRendererStorage {
     @FunctionalInterface
     public interface FactoryConstructor<VIEWPORT extends Viewport<VIEWPORT>, GEODATA extends IGeometryData> {
         AbstractSectionRenderer<VIEWPORT, GEODATA> create(AbstractRenderPipeline pipeline, IModelStore modelStore, GEODATA geometryData);
@@ -30,11 +30,13 @@ public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends 
 
     public record Factory<VIEWPORT extends Viewport<VIEWPORT>, GEODATA extends IGeometryData>(Class<? extends AbstractSectionRenderer<VIEWPORT, GEODATA>> clz, FactoryConstructor<VIEWPORT, GEODATA> constructor) {
         public AbstractSectionRenderer<VIEWPORT, GEODATA> create(AbstractRenderPipeline pipeline, IModelStore store, IGeometryData geometryData) {
+            if (store instanceof ModelStore gl) return create(pipeline, gl, geometryData);
             return this.constructor.create(pipeline, store, (GEODATA) geometryData);
         }
 
         public AbstractSectionRenderer<VIEWPORT, GEODATA> create(AbstractRenderPipeline pipeline, ModelStore store, IGeometryData geometryData) {
-            return create(pipeline, (IModelStore)store, geometryData);
+            // 26.3 factory implementations provide only the concrete GL overload.
+            return this.constructor.create(pipeline, store, (GEODATA) geometryData);
         }
 
         public static <VIEWPORT2 extends Viewport<VIEWPORT2>, GEODATA2 extends IGeometryData> Factory<VIEWPORT2, GEODATA2> create(Class<? extends AbstractSectionRenderer<VIEWPORT2, GEODATA2>> clz) {
@@ -68,16 +70,23 @@ public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends 
 
 
     protected final J geometryManager;
-    protected final IModelStore modelStore;
+    /** The GL store for legacy renderers. Non-GL subclasses use getDeviceModelStore(). */
+    @org.jetbrains.annotations.Nullable
+    protected final ModelStore modelStore;
     protected final RenderProperties properties;
     protected AbstractSectionRenderer(RenderProperties properties, ModelStore store, J geometryManager) {
         this(properties, (IModelStore)store, geometryManager);
     }
 
     protected AbstractSectionRenderer(RenderProperties properties, IModelStore modelStore, J geometryManager) {
+        super(modelStore);
         this.properties = properties;
         this.geometryManager = geometryManager;
-        this.modelStore = modelStore;
+        this.modelStore = modelStore instanceof ModelStore gl ? gl : null;
+    }
+
+    protected final IModelStore getDeviceModelStore() {
+        return super.modelStore;
     }
 
     public abstract void renderOpaque(T viewport);
@@ -133,5 +142,15 @@ public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends 
                 throw e;
             }
         }
+    }
+}
+
+// Fields lack covariant bridges. A getfield compiled for the port's IModelStore
+// descriptor resolves here, while the original GL descriptor resolves on the subclass.
+abstract class SectionRendererStorage {
+    protected final IModelStore modelStore;
+
+    SectionRendererStorage(IModelStore modelStore) {
+        this.modelStore = modelStore;
     }
 }

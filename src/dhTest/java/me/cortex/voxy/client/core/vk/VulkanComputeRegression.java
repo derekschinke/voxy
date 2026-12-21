@@ -814,7 +814,7 @@ public final class VulkanComputeRegression {
     // range. Both include a count bit above 16 to exercise packed metadata.
     private static void drawBatch(VkFrameCtx ctx, VkUploadStream upload, VkDownloadStream down, int sections) {
         int[] capacity = {8, 7, 5};
-        int cube = SharedIndexBuffer.CUBE_INDEX_OFFSET / Short.BYTES;
+        int cube = SharedIndexBuffer.TERRAIN_CUBE_INDEX_OFFSET / Short.BYTES;
         var prep = new VkShaderPipeline(ctx, "prep", VkShaderSource.load("voxy:lod/gl46/prep.comp",
                 VkShaderSource.defs().def("CUBE_FIRST_INDEX", cube).build()), 0,
                 List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2)));

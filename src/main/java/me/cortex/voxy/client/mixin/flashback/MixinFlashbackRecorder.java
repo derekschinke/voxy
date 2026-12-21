@@ -25,6 +25,7 @@ public class MixinFlashbackRecorder {
                 var meta = (IFlashbackMeta)this.metadata;
                 meta.setVoxyPath(ci.getStorageBasePath().toFile());
                 meta.setVoxyWorldId(ci.getSelectedWorldId());
+                meta.setVoxyReportScope(ci.getReportScope());
             }
         }
     }
