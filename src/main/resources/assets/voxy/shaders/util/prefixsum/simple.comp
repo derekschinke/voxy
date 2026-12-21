@@ -1,5 +1,9 @@
 #version 460
+#ifdef VOXY_SCAN_128
+#define WORK_SIZE 128
+#else
 #define WORK_SIZE 256
+#endif
 
 //Does inital parralel prefix sum on batches of WORK_SIZE
 layout(local_size_x=WORK_SIZE) in;
@@ -8,7 +12,7 @@ layout(binding = IO_BUFFER, std430) buffer InputBuffer {
     uvec4[] ioCount;
 };
 
-shared uint prefixSum[256];
+shared uint prefixSum[WORK_SIZE];
 
 #define STEP(i)  if ((I&(1u<<i))!=0) prefixSum[I] += prefixSum[(I&~((1u<<(i+1))-1))+((1u<<i)-1)];
 uint prefixSumExclusive(uint value) {
@@ -29,13 +33,25 @@ uint prefixSumExclusive(uint value) {
     barrier();
     STEP(6)
     barrier();
+#if WORK_SIZE == 256
     STEP(7)
     barrier();
+#endif
     return prefixSum[I]-value;
 }
 
 void main() {
     uint gid = gl_LocalInvocationID.x;
+#ifdef VOXY_SCAN_128
+    // Each lane owns two adjacent vectors on the smaller workgroup.
+    uvec4 first = ioCount[gid * 2u];
+    uvec4 second = ioCount[gid * 2u + 1u];
+    uvec4 a = uvec4(0u, first.x, first.x + first.y, first.x + first.y + first.z);
+    uvec4 b = uvec4(0u, second.x, second.x + second.y, second.x + second.y + second.z) + a.w + first.w;
+    uint base = prefixSumExclusive(b.w + second.w);
+    ioCount[gid * 2u] = a + base;
+    ioCount[gid * 2u + 1u] = b + base;
+#else
     prefixSum[gid] = 0;
     uvec4 count = uvec4(0);
     uint sum = 0;
@@ -49,4 +65,5 @@ void main() {
     barrier();
     count += prefixSumExclusive(sum);
     ioCount[gid] = count;
+#endif
 }

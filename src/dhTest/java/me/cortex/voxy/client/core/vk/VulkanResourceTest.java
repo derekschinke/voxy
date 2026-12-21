@@ -4,6 +4,8 @@ import java.util.function.Supplier;
 import java.util.stream.LongStream;
 
 import static org.lwjgl.vulkan.VK10.*;
+import static org.lwjgl.vulkan.VK11.VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
+import static org.lwjgl.vulkan.VK11.VK_SUBGROUP_FEATURE_BASIC_BIT;
 
 /** Stand-in descriptor handles exercise the actual ring without a Vulkan device. */
 public final class VulkanResourceTest {
@@ -55,7 +57,34 @@ public final class VulkanResourceTest {
         System.out.println("PASS Vulkan capture handoffs, 512-batch limit, shared deadline and interruption");
     }
 
+    private static void prefixScan() {
+        int basic = VK_SUBGROUP_FEATURE_BASIC_BIT, arithmetic = VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
+        int both = basic | arithmetic;
+        for (int width : new int[]{4, 8, 16, 32, 64, 128}) {
+            var scan = VkPrefixScan.supported(both, VK_SHADER_STAGE_COMPUTE_BIT, width, 256, 256, 1024);
+            if (scan.select(true) != VkPrefixScan.SUBGROUP || scan.select(false) != VkPrefixScan.SIMPLE)
+                throw new AssertionError("scan selection, width " + width);
+        }
+        for (int width : new int[]{-1, 0, 1, 2, 3, 12, 48, 96, 256}) {
+            if (VkPrefixScan.supported(both, VK_SHADER_STAGE_COMPUTE_BIT, width, 256, 256, 1024)
+                    .select(true) != VkPrefixScan.SIMPLE) throw new AssertionError("bad width " + width);
+        }
+        for (int ops : new int[]{0, basic, arithmetic}) {
+            if (VkPrefixScan.supported(ops, VK_SHADER_STAGE_COMPUTE_BIT, 32, 256, 256, 1024)
+                    .select(true) != VkPrefixScan.SIMPLE) throw new AssertionError("missing subgroup operation");
+        }
+        if (VkPrefixScan.supported(both, VK_SHADER_STAGE_FRAGMENT_BIT, 32, 256, 256, 1024)
+                .select(true) != VkPrefixScan.SIMPLE) throw new AssertionError("no compute subgroup support");
+        for (int[] limits : new int[][]{{128, 256, 1024}, {256, 255, 1024}, {256, 256, 1023}}) {
+            var scan = VkPrefixScan.supported(both, VK_SHADER_STAGE_COMPUTE_BIT, 32, limits[0], limits[1], limits[2]);
+            if (scan.select(true) != VkPrefixScan.COMPACT || scan.select(false) != VkPrefixScan.COMPACT)
+                throw new AssertionError("ignored workgroup limits");
+        }
+        System.out.println("PASS Vulkan bucket scan device limits, operation masks and opt-in");
+    }
+
     public static void verify() {
+        prefixScan();
         captureBudget();
         int[] allocations = {0};
         Supplier<long[]> allocate = () -> {

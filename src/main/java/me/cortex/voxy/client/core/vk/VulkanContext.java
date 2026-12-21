@@ -34,7 +34,8 @@ public final class VulkanContext {
     public final boolean hasDrawIndirectCount;
     public final int indirectBatchLimit;
     public final long maxStorageBufferRange;
-    //MASTER SWITCH for every subgroup-dependent VK path. Keep FALSE.
+    //Keep the combined Hi-Z and traversal switch off. The optional translucent
+    // scan now has its own capability check and never enables either path.
     //
     //querySubgroupProperties() used to chain a properties struct into
     // vkGetPhysicalDeviceFeatures2, which silently returned all-zeroes, so
@@ -62,6 +63,7 @@ public final class VulkanContext {
     // that turns on one subgroup path on its own reads it (see VkHiZ).
     public final boolean deviceSupportsSubgroups;
     public final int subgroupSize;
+    final VkPrefixScan supportedPrefixScan;
     public final String deviceName;
     /**
      * Older MoltenVK versions enable SPIRV-Cross' discarded-fragment store
@@ -104,6 +106,9 @@ public final class VulkanContext {
             var props = VkPhysicalDeviceProperties.calloc(stack);
             vkGetPhysicalDeviceProperties(this.physicalDevice, props);
             name = props.deviceNameString();
+            this.supportedPrefixScan = VkPrefixScan.supported(ops, stages, subgroupSize,
+                    props.limits().maxComputeWorkGroupSize(0), props.limits().maxComputeWorkGroupInvocations(),
+                    props.limits().maxComputeSharedMemorySize());
             this.maxStorageBufferRange = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
             this.indirectBatchLimit = indirectBatchLimit(VulkanDevicePatcher.multiDrawIndirect,
                     props.limits().maxDrawIndirectCount());
@@ -128,6 +133,7 @@ public final class VulkanContext {
                 + ", sampleMaskDiscard=" + this.needsSampleMaskDiscard
                 + ", subgroupArithmetic=" + this.subgroupArithmetic
                 + " (deviceCapable=" + this.deviceSupportsSubgroups + ", gate=" + ENABLE_SUBGROUP_PATHS + ")"
+                + ", supportedPrefixScan=" + this.supportedPrefixScan
                 + ", subgroupSize=" + this.subgroupSize + ")");
     }
 

@@ -273,6 +273,7 @@ public final class VulkanComputeRegression {
             sink.free();
             source.free();
             metadata.free();
+            if (batch == 0) bucketScans(ctx, upload, down);
             drawBatch(ctx, upload, down, new int[]{1, 4, 8, 128}[batch]);
             upload.free();
             down.free();
@@ -475,6 +476,58 @@ public final class VulkanComputeRegression {
         System.out.println("PASS dynamic rendering clear, depth-only, terrain and pack attachment loads");
     }
 
+    // Compare all buckets, including the last lane of every subgroup. The extra
+    // words share the production buffer and must survive the in-place scan.
+    private static void bucketScans(VkFrameCtx ctx, VkUploadStream upload, VkDownloadStream down) {
+        int count = 1024, guard = 8;
+        var buckets = new VkBuffer(ctx, (count + guard) * Integer.BYTES);
+        var best = ctx.vk().supportedPrefixScan;
+        var supported = java.util.EnumSet.of(VkPrefixScan.COMPACT, best.select(false), best.select(true));
+        for (var scan : VkPrefixScan.values()) {
+            if (!supported.contains(scan)) {
+                System.out.println("SKIP unsupported Vulkan scan " + scan);
+                continue;
+            }
+            var pipeline = scan.compile(ctx);
+            var random = new java.util.Random(0x196c);
+            int[] completed = {0};
+            for (int trial = 0; trial < 20; trial++) {
+                var words = MemoryUtil.memIntBuffer(upload.uploadTo(buckets), count + guard);
+                var expected = new int[count + guard];
+                int sum = 0;
+                for (int i = 0; i < count; i++) {
+                    int value = switch (trial) {
+                        case 0 -> 0;
+                        case 1 -> 1;
+                        case 2 -> (i & 15) == 15 ? i : 0;
+                        case 3 -> random.nextInt(); // include unsigned wrap
+                        default -> random.nextInt(512);
+                    };
+                    words.put(value);
+                    expected[i] = sum;
+                    sum += value;
+                }
+                for (int i = count; i < count + guard; i++) words.put(expected[i] = random.nextInt());
+                upload.tick();
+                dispatch(ctx, pipeline, buckets);
+                down.download(buckets, (ptr, size) -> {
+                    for (int i = 0; i < expected.length; i++) {
+                        int actual = MemoryUtil.memGetInt(ptr + i * 4L);
+                        if (actual != expected[i]) throw new AssertionError(scan + " trial " + completed[0]
+                                + " bucket " + i + " got " + actual + " expected " + expected[i]);
+                    }
+                    completed[0]++;
+                });
+                down.tick();
+                ctx.finishCaptureBatch();
+            }
+            if (completed[0] != 20) throw new AssertionError("Lost bucket readbacks");
+            pipeline.free();
+            System.out.println("PASS " + scan + " 20 x 1024 exclusive offsets and guard words");
+        }
+        buckets.free();
+    }
+
     // Use deliberately small adjacent slices, so even eight sections exercise
     // all three bounds. Each section has one double-sided and one translucent
     // range. Both include a count bit above 16 to exercise packed metadata.
@@ -491,8 +544,7 @@ public final class VulkanComputeRegression {
                 List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
                         VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5),
                         VkShaderPipeline.ssbo(6), VkShaderPipeline.ssbo(7), VkShaderPipeline.ssbo(8)));
-        var prefix = new VkShaderPipeline(ctx, "prefix", VkShaderSource.load("voxy:util/prefixsum/simple.comp",
-                VkShaderSource.defs().def("IO_BUFFER", 0).build()), 0, List.of(VkShaderPipeline.ssbo(0)));
+        var prefix = VkPrefixScan.create(ctx);
         var sorted = new VkShaderPipeline(ctx, "buildtranslucents",
                 VkShaderSource.load("voxy:lod/gl46/buildtranslucents.comp", VkShaderSource.defs()
                         .def("TRANSLUCENT_WRITE_BASE", 1024).def("TRANSLUCENT_OFFSET", 8)

@@ -13,17 +13,21 @@ def expand(path):
     return re.sub(r"^#import <voxy:([^>]+)>", lambda m: expand(m[1]), source, flags=re.M)
 
 
-def validate(target, path, **defines):
-    source = re.sub(r"printf\s*\([^;]*?\)\s*;", "", expand("lod/" + path), flags=re.S)
+def validate(target, path, *, folder="lod", **defines):
+    source = re.sub(r"printf\s*\([^;]*?\)\s*;", "", expand(folder + "/" + path), flags=re.S)
     if target == "vk":
         defines.update(VOXY_VULKAN=1, USE_ZERO_ONE_DEPTH=1, USE_REVERSE_Z=1)
     with tempfile.TemporaryDirectory() as scratch:
         shader = Path(scratch) / "test.comp"
         shader.write_text(source)
-        subprocess.run(["glslangValidator", "-V" if target == "vk" else "-G",
+        environment = ["--target-env", "vulkan1.2"] if target == "vk" and folder != "lod" else []
+        subprocess.run(["glslangValidator", "-V" if target == "vk" else "-G", *environment,
                         *[f"-D{k}={v}" for k, v in defines.items()], "test.comp"], cwd=scratch, check=True)
-        subprocess.run(["spirv-val", "comp.spv"], cwd=scratch, check=True)
-    print("PASS", target, path, "statistics", "on" if "HAS_STATISTICS" in defines else "off")
+        subprocess.run(["spirv-val", *environment, "comp.spv"], cwd=scratch, check=True)
+    if folder == "util/prefixsum":
+        print("PASS", target, folder + "/" + path, "threads", 128 if "VOXY_SCAN_128" in defines else 256)
+    else:
+        print("PASS", target, path, "statistics", "on" if "HAS_STATISTICS" in defines else "off")
 
 
 for backend in ("gl", "vk"):
@@ -39,3 +43,8 @@ for backend in ("gl", "vk"):
                  RENDER_QUEUE_BINDING=3, NODE_DATA_BINDING=4, NODE_QUEUE_INDEX_BINDING=0,
                  NODE_QUEUE_META_BINDING=5, NODE_QUEUE_SOURCE_BINDING=6, NODE_QUEUE_SINK_BINDING=7,
                  RENDER_TRACKER_BINDING=8, **(dict(HAS_STATISTICS=1, STATISTICS_BUFFER_BINDING=9) if stats else {}))
+
+for backend in ("gl", "vk"):
+    validate(backend, "simple.comp", folder="util/prefixsum", IO_BUFFER=0)
+validate("vk", "simple.comp", folder="util/prefixsum", IO_BUFFER=0, VOXY_SCAN_128=1)
+validate("vk", "inital3_vk.comp", folder="util/prefixsum", IO_BUFFER=0)

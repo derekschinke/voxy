@@ -17,6 +17,7 @@ import me.cortex.voxy.client.core.vk.VkCmd;
 import me.cortex.voxy.client.core.vk.VkDownloadStream;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkImage2D;
+import me.cortex.voxy.client.core.vk.VkPrefixScan;
 import me.cortex.voxy.client.core.vk.VkRenderPasses;
 import me.cortex.voxy.client.core.vk.VkShaderPipeline;
 import me.cortex.voxy.client.core.vk.VkShaderSource;
@@ -242,14 +243,7 @@ public class VkTerrainRenderer {
                         VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5),
                         VkShaderPipeline.ssbo(6), VkShaderPipeline.ssbo(7))));
 
-        //Subgroup prefix sum on VK when the device advertises subgroup arithmetic
-        // (MoltenVK/Metal simdgroups, NVIDIA, AMD, Intel — virtually every VK 1.1+
-        // device). Falls back to the shared-memory Hillis-Steele scan otherwise.
-        boolean useSubgroup = ctx.vk().subgroupArithmetic;
-        this.prefixSum = new VkShaderPipeline(ctx, "prefixsum.comp",
-                VkShaderSource.load(useSubgroup ? "voxy:util/prefixsum/inital3_vk.comp" : "voxy:util/prefixsum/simple.comp",
-                        VkShaderSource.defs().def("IO_BUFFER", 0).build()),
-                0, List.of(VkShaderPipeline.ssbo(0)));
+        this.prefixSum = VkPrefixScan.create(ctx);
 
         if (geometry.flatWater() != null) {
             this.flatWaterBuffer = new VkBuffer(this.ctx, FlatWaterQuads.MAX_BYTES);
