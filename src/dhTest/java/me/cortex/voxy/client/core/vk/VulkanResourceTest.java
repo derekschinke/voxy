@@ -82,6 +82,16 @@ public final class VulkanResourceTest {
         }
         int shuffle = basic | org.lwjgl.vulkan.VK11.VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
         int compute = VK_SHADER_STAGE_COMPUTE_BIT;
+        for (int width : new int[]{4, 8, 16, 32, 64, 128}) {
+            int bits = width == 32 || width == 64 ? 6 : 5;
+            if (VulkanContext.traversalBits(true, basic, compute, width, 64, 64) != bits
+                    || VulkanContext.traversalBits(false, basic, compute, width, 64, 64) != 5
+                    || VulkanContext.traversalBits(true, basic, compute, width, 32, 64) != 5
+                    || VulkanContext.traversalBits(true, basic, compute, width, 64, 32) != 5
+                    || VulkanContext.traversalBits(true, basic, 0, width, 64, 64) != 5
+                    || VulkanContext.traversalBits(true, 0, compute, width, 64, 64) != 5)
+                throw new AssertionError("traversal width " + width);
+        }
         if (!VulkanContext.supportsHiZ(shuffle, compute, 4, 256, 256, 1024, 6, 6)
                 || VulkanContext.supportsHiZ(both, compute, 32, 256, 256, 1024, 6, 6)
                 || VulkanContext.supportsHiZ(shuffle, compute, 32, 256, 256, 1024, 5, 6)
@@ -90,7 +100,7 @@ public final class VulkanResourceTest {
                 || VulkanContext.supportsHiZ(shuffle, compute, 32, 256, 128, 1024, 6, 6)
                 || VulkanContext.supportsHiZ(shuffle, compute, 32, 256, 256, 512, 6, 6))
             throw new AssertionError("Hi-Z subgroup requirements");
-        System.out.println("PASS Vulkan Hi-Z and bucket scan device limits, operation masks and opt-in");
+        System.out.println("PASS Vulkan traversal, Hi-Z and bucket scan device limits, operation masks and opt-in");
     }
 
     public static void verify() {

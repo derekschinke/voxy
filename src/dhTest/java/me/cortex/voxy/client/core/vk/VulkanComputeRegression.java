@@ -211,16 +211,18 @@ public final class VulkanComputeRegression {
                     "/assets/voxy/shaders/lod/hierarchical/queue.glsl")) {
                 include = new String(Objects.requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
             }
+            // Test both queue layouts even on drivers with narrower subgroups.
+            int threads = (batch & 1) == 0 ? 32 : 64;
             String shader = """
                     #version 460 core
                     #define NODE_QUEUE_META_BINDING 0
                     #define NODE_QUEUE_SOURCE_BINDING 1
                     #define NODE_QUEUE_SINK_BINDING 2
                     #define MAX_ITERATIONS 2
-                    #define LOCAL_SIZE_BITS 5
-                    #define LOCAL_SIZE_MSK 31
-                    layout(local_size_x=32) in;
-                    """ + include + """
+                    #define LOCAL_SIZE_BITS %d
+                    #define LOCAL_SIZE_MSK ((1 << LOCAL_SIZE_BITS) - 1)
+                    layout(local_size_x=(1 << LOCAL_SIZE_BITS)) in;
+                    """.formatted(Integer.numberOfTrailingZeros(threads)) + include + """
 
                     void main() {
                         if (getCurrentNode() == SENTINAL_OUT_OF_BOUNDS || !pushNodesInit(4u)) return;
@@ -249,10 +251,10 @@ public final class VulkanComputeRegression {
                     binder.ssbo(0, metadata).ssbo(1, source).ssbo(2, sink).push(cmd);
                     pipeline.pushConstants(cmd, stack.calloc(4));
                 }
-                vkCmdDispatch(cmd, 8, 1, 1);
+                vkCmdDispatch(cmd, 256 / threads, 1, 1);
                 down.download(metadata, (p, n) -> {
                     int groups = MemoryUtil.memGetInt(p + 16), nodes = MemoryUtil.memGetInt(p + 28);
-                    if (nodes != expected || groups != (expected + 31) / 32)
+                    if (nodes != expected || groups != (expected + threads - 1) / threads)
                         throw new AssertionError("Parents " + parents + ", nodes " + nodes + ", groups " + groups);
                     results[0]++;
                 });
@@ -269,6 +271,7 @@ public final class VulkanComputeRegression {
                 ctx.finishCaptureBatch();
             }
             if (results[0] != 256) throw new AssertionError("Lost readbacks");
+            System.out.println("PASS 128 traversal queue dispatches with " + threads + " threads");
             pipeline.free();
             sink.free();
             source.free();

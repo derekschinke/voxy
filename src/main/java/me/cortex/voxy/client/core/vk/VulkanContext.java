@@ -43,6 +43,7 @@ public final class VulkanContext {
     public final boolean deviceSupportsSubgroups;
     public final int subgroupSize;
     final VkPrefixScan supportedPrefixScan;
+    public final int traversalWorkSizeBits;
     public final String deviceName;
     /**
      * Older MoltenVK versions enable SPIRV-Cross' discarded-fragment store
@@ -88,6 +89,8 @@ public final class VulkanContext {
                     props.limits().maxComputeSharedMemorySize(), props.limits().maxPerStageDescriptorStorageImages(),
                     props.limits().maxDescriptorSetStorageImages());
             this.subgroupArithmetic = ENABLE_SUBGROUP_PATHS && this.deviceSupportsSubgroups;
+            this.traversalWorkSizeBits = traversalBits(Boolean.getBoolean("voxy.vkTraversal64"), ops, stages,
+                    subgroupSize, props.limits().maxComputeWorkGroupSize(0), props.limits().maxComputeWorkGroupInvocations());
             this.maxStorageBufferRange = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
             this.indirectBatchLimit = indirectBatchLimit(VulkanDevicePatcher.multiDrawIndirect,
                     props.limits().maxDrawIndirectCount());
@@ -112,8 +115,15 @@ public final class VulkanContext {
                 + ", sampleMaskDiscard=" + this.needsSampleMaskDiscard
                 + ", subgroupArithmetic=" + this.subgroupArithmetic
                 + " (deviceCapable=" + this.deviceSupportsSubgroups + ", gate=" + ENABLE_SUBGROUP_PATHS + ")"
+                + ", traversalThreads=" + (1 << this.traversalWorkSizeBits)
                 + ", supportedPrefixScan=" + this.supportedPrefixScan
                 + ", subgroupSize=" + this.subgroupSize + ")");
+    }
+
+    static int traversalBits(boolean requested, int ops, int stages, int width, int maxX, int maxInvocations) {
+        // Try one 64-lane or two 32-lane subgroups independently of the Hi-Z and scan options.
+        return requested && (ops & VK_SUBGROUP_FEATURE_BASIC_BIT) != 0 && (stages & VK_SHADER_STAGE_COMPUTE_BIT) != 0
+                && (width == 32 || width == 64) && maxX >= 64 && maxInvocations >= 64 ? 6 : 5;
     }
 
     static boolean supportsHiZ(int ops, int stages, int width, int maxX, int maxInvocations,

@@ -35,19 +35,8 @@ public class VkTraversal {
     public static final int MAX_REQUEST_QUEUE_SIZE = HierarchicalOcclusionTraverser.MAX_REQUEST_QUEUE_SIZE;
     public static final int MAX_QUEUE_SIZE = HierarchicalOcclusionTraverser.MAX_QUEUE_SIZE;
     private static final int MAX_ITERATIONS = WorldEngine.MAX_LOD_LAYER + 1;
-    //Traversal workgroup size: 64 threads (2 subgroups on 32-wide devices, 1 on
-    // 64-wide AMD) improves HiZ texture cache locality and amortises dispatch
-    // overhead over the 32-thread default. Falls back to 32 (one subgroup) when
-    // subgroup support is unavailable. The shader's LOCAL_SIZE is driven by this
-    // define, and queue.glsl's push math is LOCAL_SIZE-parametric, so no shader
-    // change is needed.
+    // Share the same workgroup size between the first CPU dispatch and subsequent GPU queues.
     private final int localWorkSizeBits;
-
-    private static int resolveLocalWorkSizeBits(VkFrameCtx ctx) {
-        //subgroupSize >= 32 on every conformant Vulkan 1.1+ device; bump to 64
-        // (2 subgroups) when subgroupSize >= 32. Conservative 32 fallback otherwise.
-        return ctx.vk().subgroupArithmetic && ctx.vk().subgroupSize >= 32 ? 6 : 5;
-    }
 
     //Bindings (single Vulkan namespace: HiZ sampler at 0, UBO at 1, SSBOs from 2)
     private static final int HIZ_BINDING = 0;
@@ -91,7 +80,7 @@ public class VkTraversal {
         this.nodeManager = nodeManager;
         this.nodeCleaner = nodeCleaner;
         this.meshGen = meshGen;
-        this.localWorkSizeBits = resolveLocalWorkSizeBits(ctx);
+        this.localWorkSizeBits = ctx.vk().traversalWorkSizeBits;
         this.statistics = new VkLodStatistics(ctx, STATISTICS_BINDING,
                 RenderStatistics.hierarchicalTraversalCounts, RenderStatistics.hierarchicalRenderSections, true);
 
