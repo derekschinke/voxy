@@ -10,26 +10,80 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL;
 
+import java.util.IdentityHashMap;
+import java.util.Map;
+
 import static org.lwjgl.opengl.GL41C.*;
 import static org.lwjgl.opengl.GL45C.GL_CLIP_DEPTH_MODE;
 import static org.lwjgl.opengl.GL45C.GL_ZERO_TO_ONE;
 
 /** Render thread only. The terrain renderer owns the published depth textures. */
 public final class Gl41VoxyFrame {
-    private static final Matrix4f projection = new Matrix4f();
-    private static final Matrix4f modelView = new Matrix4f();
-    private static Matrix4fc captured;
-    private static int opaque, translucent, width, height;
-    private static int blankDepth, blankWidth, blankHeight, packedDepth;
-    private static float blankClear;
-    private static float farPlane = 48000;
+    private static final class View {
+        final Matrix4f projection = new Matrix4f();
+        final Matrix4f modelView = new Matrix4f();
+        Matrix4fc captured;
+        int opaque, translucent, width, height;
+        int blankDepth, blankWidth, blankHeight, packedDepth, blankPacked;
+        float blankClear;
+        float farPlane = 48000;
+
+        void clear() {
+            if (blankDepth != 0) glDeleteTextures(blankDepth);
+            if (blankPacked != 0) glDeleteTextures(blankPacked);
+            opaque = translucent = blankDepth = packedDepth = blankPacked = 0;
+            width = height = blankWidth = blankHeight = 0;
+            captured = null;
+        }
+    }
+
+    // The optional VR API returns a bounded enum. GL framebuffer IDs are not stable
+    // view identities because one eye may switch render targets several times per frame.
+    private static final Map<Object, View> views = new IdentityHashMap<>();
+    private static Object eye;
+    private static View frame = views.computeIfAbsent(null, ignored -> new View());
+
+    static void selectView(Object pass) {
+        eye = pass;
+        frame = views.computeIfAbsent(pass, ignored -> new View());
+    }
+
+    public static Object currentEye() {
+        return eye;
+    }
+
+    public static void beginView() {
+        selectView(me.cortex.voxy.client.core.rendering.ViewportSelector.currentEye());
+        frame.captured = null;
+        resetDepth();
+    }
 
     static void setPackedDepth(int texture) {
-        packedDepth = texture;
+        frame.packedDepth = texture;
     }
 
     public static long packedDepthView() {
-        return packedDepth != 0 ? packedDepth : blankDepth;
+        if (frame.packedDepth != 0) return frame.packedDepth;
+        if (frame.blankDepth == 0 || frame.blankClear == 0) return frame.blankDepth;
+        // The packed sampler always decodes 1 - rg, even in a forward-Z world.
+        // Keep both sampled components zero without changing the native blank depth.
+        if (frame.blankPacked == 0) {
+            int texture = glGetInteger(GL_TEXTURE_BINDING_2D);
+            int unpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+            try {
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+                frame.blankPacked = glGenTextures();
+                glBindTexture(GL_TEXTURE_2D, frame.blankPacked);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, frame.blankWidth, frame.blankHeight, 0, GL_RED, GL_UNSIGNED_BYTE, 0L);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_ZERO);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_ZERO);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+            } finally {
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack);
+            }
+        }
+        return frame.blankPacked;
     }
 
     private Gl41VoxyFrame() {}
@@ -47,9 +101,9 @@ public final class Gl41VoxyFrame {
     }
 
     public static void beginFrame(int w, int h, IrisShaderPatch patch) {
-        farPlane = VoxyRenderSystem.getFarPlane(patch != null && patch.useDynamicFarPlane());
+        frame.farPlane = VoxyRenderSystem.getFarPlane(patch != null && patch.useDynamicFarPlane());
         if (patch == null || w <= 0 || h <= 0) {
-            clear();
+            frame.clear();
             return;
         }
         float[] scale = patch.getRenderScale();
@@ -62,14 +116,14 @@ public final class Gl41VoxyFrame {
 
     static void beginDepth(int w, int h, float clearDepth) {
         resetDepth();
-        if (blankDepth != 0 && blankWidth == w && blankHeight == h && blankClear == clearDepth) return;
+        if (frame.blankDepth != 0 && frame.blankWidth == w && frame.blankHeight == h && frame.blankClear == clearDepth) return;
 
         // Iris may sample depth before CUTOUT, or in a frame with no visible LODs.
         // Use a full viewport because texelFetch does not clamp out-of-range coordinates.
-        clear();
-        width = blankWidth = w;
-        height = blankHeight = h;
-        blankClear = clearDepth;
+        frame.clear();
+        frame.width = frame.blankWidth = w;
+        frame.height = frame.blankHeight = h;
+        frame.blankClear = clearDepth;
         int previous = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         int texture = glGetInteger(GL_TEXTURE_BINDING_2D);
         int unpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
@@ -78,10 +132,10 @@ public final class Gl41VoxyFrame {
         int framebuffer = glGenFramebuffers();
         try {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-            blankDepth = Gl41PackTargets.allocate(w, h);
+            frame.blankDepth = Gl41PackTargets.allocate(w, h);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
             glDrawBuffer(GL_NONE);
-            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, blankDepth, 0);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, frame.blankDepth, 0);
             glDisable(GL_SCISSOR_TEST);
             glDepthMask(true);
             glClearBufferfv(GL_DEPTH, 0, new float[]{clearDepth});
@@ -96,61 +150,69 @@ public final class Gl41VoxyFrame {
     }
 
     public static void clear() {
-        resetDepth();
-        if (blankDepth != 0) glDeleteTextures(blankDepth);
-        blankDepth = 0;
-        width = height = blankWidth = blankHeight = 0;
-        captured = null;
+        views.values().forEach(View::clear);
+        views.clear();
+        selectView(null);
+    }
+
+    static void releaseDepth(int texture) {
+        for (var view : views.values()) {
+            if (view.opaque == texture) {
+                view.opaque = view.translucent = view.packedDepth = 0;
+                view.width = view.blankWidth;
+                view.height = view.blankHeight;
+            }
+        }
     }
 
     static void resetDepth() {
-        opaque = translucent = packedDepth = 0;
+        frame.opaque = frame.translucent = frame.packedDepth = 0;
         // The terrain pass may have published a smaller viewport than Iris requested.
-        width = blankWidth;
-        height = blankHeight;
+        frame.width = frame.blankWidth;
+        frame.height = frame.blankHeight;
     }
 
     static void setMatrices(Matrix4fc clip, Matrix4fc view) {
-        captured = CapturedRenderingState.INSTANCE.getGbufferProjection();
-        projection.set(clip);
-        modelView.set(view);
+        frame.captured = CapturedRenderingState.INSTANCE.getGbufferProjection();
+        frame.projection.set(clip);
+        frame.modelView.set(view);
     }
 
     static void setDepth(int solid, int water, int w, int h) {
-        opaque = solid;
-        translucent = water;
-        width = w;
-        height = h;
+        frame.opaque = solid;
+        frame.translucent = water;
+        frame.width = w;
+        frame.height = h;
     }
 
-    public static int width(int fallback) { return width == 0 ? fallback : width; }
-    public static int height(int fallback) { return height == 0 ? fallback : height; }
+    public static int width(int fallback) { return frame.width == 0 ? fallback : frame.width; }
+    public static int height(int fallback) { return frame.height == 0 ? fallback : frame.height; }
 
     public static long depthView(boolean includeWater, int w, int h) {
-        if (w != width || h != height) return 0;
-        if (opaque == 0) return blankDepth;
-        return includeWater ? translucent : opaque;
+        if (w != frame.width || h != frame.height) return 0;
+        if (frame.opaque == 0) return frame.blankDepth;
+        return includeWater ? frame.translucent : frame.opaque;
     }
 
     // Iris can evaluate frame uniforms before Sodium reaches the terrain pass.
     private static void updateMatrices() {
         var state = CapturedRenderingState.INSTANCE;
         var current = state.getGbufferProjection();
-        if (current == null || current == captured || state.getGbufferModelView() == null) return;
+        if (current == null || current == frame.captured || state.getGbufferModelView() == null) return;
         var base = ((GameRendererStorage) Minecraft.getInstance().gameRenderer).sodium$getProjectionMatrix();
         if (base != null) setMatrices(VoxyRenderSystem.computeProjectionMat(
-                new RenderProperties(false, false, false), base, nearPlane(), farPlane), state.getGbufferModelView());
+                new RenderProperties(false, false, false), base, nearPlane(), frame.farPlane), state.getGbufferModelView());
     }
 
     public static Matrix4fc projection() {
         updateMatrices();
-        return projection;
+        return frame.projection;
     }
     public static Matrix4fc modelView() {
         updateMatrices();
-        return modelView;
+        return frame.modelView;
     }
 
     public static float nearPlane() { return VoxyRenderSystem.getNearPlane(); }
-    public static float farPlane() { return farPlane; }
+    public static float farPlane() { return frame.farPlane; }
 }

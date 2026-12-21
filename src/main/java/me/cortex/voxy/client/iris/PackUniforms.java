@@ -61,7 +61,10 @@ public final class PackUniforms {
     private int frame;
     private float nearPlane;
     private float farPlane;
-    private boolean glInitialized;
+    private record History(Matrix4f projection, Matrix4f view, Matrix4f combined) {
+        History() { this(new Matrix4f(), new Matrix4f(), new Matrix4f()); }
+    }
+    private final java.util.IdentityHashMap<Object, History> glHistory = new java.util.IdentityHashMap<>();
 
     // Includes can declare uniforms that the pack did not repeat in voxy.json.
     private static Set<String> requestedUniforms(IrisShaderPatch patch) {
@@ -175,14 +178,23 @@ public final class PackUniforms {
 
     /** Call once per frame with the same forward projection Iris receives. */
     public void updateGl41(long address, Matrix4fc forwardProjection, Matrix4fc modelView) {
-        if (glInitialized) savePrevious();
+        Object eye = Gl41VoxyFrame.currentEye();
+        History history = glHistory.get(eye);
+        if (history != null) {
+            previousProjection.set(history.projection);
+            previousModelView.set(history.view);
+            previousViewProjection.set(history.combined);
+        }
         this.projection.set(forwardProjection);
         // Match the planes used to build this projection. Reconstructing a distant
         // far plane from the rounded float matrix loses precision.
         nearPlane = Gl41VoxyFrame.nearPlane();
         farPlane = Gl41VoxyFrame.farPlane();
-        write(address, modelView, !glInitialized);
-        glInitialized = true;
+        write(address, modelView, history == null);
+        if (history == null) glHistory.put(eye, history = new History());
+        history.projection.set(projection);
+        history.view.set(modelView);
+        history.combined.set(viewProjection);
     }
 
     private void write(long address, Matrix4fc view, boolean firstFrame) {

@@ -26,20 +26,23 @@ public class ViewportSelector <T extends Viewport<?>> {
         return this.extraViewports.computeIfAbsent(holder, a->this.creator.get());
     }
 
-    private T getVivecraftViewport() {
+    // The GL 4.1 renderer uses the same pass identity without creating a compute viewport.
+    public static Object currentEye() {
+        return VIVECRAFT_INSTALLED ? vivecraftPass() : null;
+    }
+
+    private static Object vivecraftPass() {
         var pass = VRRenderingAPI.instance().getCurrentRenderPass();
         if (pass == null || pass == VANILLA) {
             return null;
         }
-        return this.getOrCreate(pass);
+        return pass;
     }
 
     private static final Object IRIS_SHADOW_OBJECT = new Object();
     public T getViewport() {
-        T viewport = null;
-        if (viewport == null && VIVECRAFT_INSTALLED) {
-            viewport = getVivecraftViewport();
-        }
+        Object pass = currentEye();
+        T viewport = pass == null ? null : getOrCreate(pass);
 
         if (viewport == null && IrisUtil.irisShadowActive()) {
             viewport = this.getOrCreate(IRIS_SHADOW_OBJECT);

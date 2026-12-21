@@ -135,17 +135,21 @@ public class VoxyUniforms {
 
     static final class PreviousMat implements Supplier<Matrix4fc> {
         private final Supplier<Matrix4fc> parent;
-        private Matrix4f previous;
+        private final java.util.IdentityHashMap<Object, Matrix4f> previous = new java.util.IdentityHashMap<>();
 
         PreviousMat(Supplier<Matrix4fc> parent) {
             this.parent = parent;
         }
 
         public Matrix4fc get() {
-            Matrix4f previous = this.previous;
-            this.previous = new Matrix4f(this.parent.get());
+            return get(Gl41VoxyFrame.currentEye());
+        }
+
+        Matrix4fc get(Object eye) {
+            var current = new Matrix4f(this.parent.get());
+            var old = previous.put(eye, current);
             // A new pipeline has no camera history. Identity would create a false first-frame motion vector.
-            return previous == null ? new Matrix4f(this.previous) : previous;
+            return old == null ? new Matrix4f(current) : old;
         }
     }
 }

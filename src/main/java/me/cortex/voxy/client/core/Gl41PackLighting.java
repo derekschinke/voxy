@@ -28,7 +28,8 @@ final class Gl41PackLighting implements AutoCloseable {
     // The renderer reserves texture units 0 and 1 for the lightmap and block atlas.
     private static final int BLOCK = 3;
     private static final int FIRST_UNIT = 2;
-    private final Gl41PackTargets targets = new Gl41PackTargets();
+    private final Map<Object, Gl41PackTargets> viewTargets = new java.util.IdentityHashMap<>();
+    private Gl41PackTargets targets;
     private final Map<String, String> samplerTypes = new LinkedHashMap<>();
     private final Map<Integer, List<String>> bindings = new LinkedHashMap<>();
     private int[] oldTextures, oldSamplers, textureTargets;
@@ -137,6 +138,7 @@ final class Gl41PackLighting implements AutoCloseable {
                     + ", water=" + (water != 0) + ", opaque targets=" + java.util.Arrays.toString(patch.getOpqaueTargets())
                     + ", translucent targets=" + java.util.Arrays.toString(patch.getTranslucentTargets()));
         }
+        targets = viewTargets.computeIfAbsent(Gl41VoxyFrame.currentEye(), ignored -> new Gl41PackTargets());
         var shadowFrame = shadows.update(camera.x, camera.y, camera.z);
         if (shadowFrame != null && shadowFrame != uploaded) {
             uploadTerrainDepth(shadowFrame.depth());
@@ -373,7 +375,7 @@ final class Gl41PackLighting implements AutoCloseable {
             """;
 
     void end() {
-        targets.end();
+        if (targets != null) targets.end();
     }
 
     // Before deferred shading the pre-translucent and pre-hand copies still
@@ -462,7 +464,9 @@ final class Gl41PackLighting implements AutoCloseable {
 
     private void releasePrograms() {
         unbind();
-        targets.close();
+        viewTargets.values().forEach(Gl41PackTargets::close);
+        viewTargets.clear();
+        targets = null;
         samplerTypes.clear();
         bindings.clear();
         patch = null;

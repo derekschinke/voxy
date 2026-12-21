@@ -49,6 +49,12 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
         }
     }
 
+    // Iris can ask for previous matrices before its first composite pass.
+    @Inject(method = "beginLevelRendering", at = @At("HEAD"))
+    private void voxy$beginGl41View(CallbackInfo ci) {
+        if (Gl41VoxyFrame.enabled()) Gl41VoxyFrame.beginView();
+    }
+
     @Inject(method = "beginLevelRendering", at = @At(value = "INVOKE",
             target = "Lnet/irisshaders/iris/pipeline/CompositeRenderer;renderAll()V", ordinal = 0))
     private void voxy$beginVulkanFrame(CallbackInfo ci) {

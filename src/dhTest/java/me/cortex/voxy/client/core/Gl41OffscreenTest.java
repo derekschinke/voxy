@@ -56,6 +56,7 @@ public final class Gl41OffscreenTest {
                 checkBlendRules();
                 checkPackDepth();
                 checkDepthViews();
+                checkStereoViews();
                 System.out.println(glGetString(GL_VERSION) + ", " + glGetString(GL_RENDERER));
                 for (int i = 0; i < 3; i++) checkFrame();
                 GL.setCapabilities(null);
@@ -140,6 +141,45 @@ public final class Gl41OffscreenTest {
         }
     }
 
+    private static void checkStereoViews() {
+        var left = new Object();
+        var right = new Object();
+        int solid = Gl41PackTargets.allocate(19, 11);
+        int water = Gl41PackTargets.allocate(19, 11);
+        int packed = glGenTextures();
+        int firstBlank, secondBlank;
+        try {
+            Gl41VoxyFrame.selectView(left);
+            Gl41VoxyFrame.beginDepth(19, 11, 0);
+            firstBlank = (int) Gl41VoxyFrame.depthView(false, 19, 11);
+            Gl41VoxyFrame.setDepth(solid, water, 19, 11);
+            Gl41VoxyFrame.setPackedDepth(packed);
+            Gl41VoxyFrame.selectView(right);
+            check(Gl41VoxyFrame.packedDepthView() == 0, "right inherited left packed attachment");
+            Gl41VoxyFrame.beginDepth(19, 11, 1);
+            secondBlank = (int) Gl41VoxyFrame.depthView(false, 19, 11);
+            check(firstBlank != secondBlank && glIsTexture(firstBlank), "right invalidated left blank");
+            Gl41VoxyFrame.beginDepth(9, 17, 1);
+            check(!glIsTexture(secondBlank) && glIsTexture(firstBlank), "resize affected both views");
+            Gl41VoxyFrame.selectView(left);
+            check(Gl41VoxyFrame.depthView(false, 19, 11) == solid && Gl41VoxyFrame.depthView(true, 19, 11) == water
+                    && Gl41VoxyFrame.packedDepthView() == packed, "left attachments overwritten");
+            Gl41VoxyFrame.selectView(right);
+            Gl41VoxyFrame.releaseDepth(solid);
+            check(Gl41VoxyFrame.width(0) == 9 && Gl41VoxyFrame.height(0) == 17, "unrelated depth reset");
+            Gl41VoxyFrame.selectView(left);
+            check(Gl41VoxyFrame.packedDepthView() == firstBlank, "dangling retired packed attachment");
+            Gl41VoxyFrame.clear();
+            check(!glIsTexture(firstBlank) && glGetError() == GL_NO_ERROR, "unreleased blank depth");
+            System.out.println("PASS independent stereo depth, blank allocation, asymmetric resize and retirement");
+        } finally {
+            Gl41VoxyFrame.clear();
+            glDeleteTextures(solid);
+            glDeleteTextures(water);
+            glDeleteTextures(packed);
+        }
+    }
+
     private static void checkDepthViews() throws Exception {
         int vao = glGenVertexArrays();
         int framebuffer = glGenFramebuffers();
@@ -165,7 +205,13 @@ public final class Gl41OffscreenTest {
                 for (int i = 0; i < 4; i++) {
                     Gl41VoxyFrame.beginDepth(w, h, clear);
                     int blank = (int) Gl41VoxyFrame.depthView(true, w, h);
-                    check(blank != 0 && blank == Gl41VoxyFrame.packedDepthView(), "missing blank depth");
+                    int packed = (int) Gl41VoxyFrame.packedDepthView();
+                    check(blank != 0 && packed != 0, "missing blank depth");
+                    if (!reversed) {
+                        glBindTexture(GL_TEXTURE_2D, packed);
+                        check(packed != blank && glGetTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R) == GL_ZERO
+                                && glGetTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G) == GL_ZERO, "packed far depth");
+                    } else check(blank == packed, "reverse depth should reuse blank");
                     glBindTexture(GL_TEXTURE_2D, blank);
                     check(glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) == w
                             && glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT) == h, "blank resize");

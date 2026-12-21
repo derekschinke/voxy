@@ -86,6 +86,13 @@ final class Gl41PackTargets implements AutoCloseable {
                     || view.isClosed()) {
                 throw new Unavailable("Missing or incompatible Voxy target colortex" + index);
             }
+            // Our independent depth attachments start at (0,0). A larger shared color
+            // atlas with an offset view would instead overwrite another view at (0,0).
+            // Fall back to the host framebuffer until the pipeline supplies local colors.
+            if ((previousViewport[0] != 0 || previousViewport[1] != 0)
+                    && (target.getWidth() != width || target.getHeight() != height)) {
+                throw new Unavailable("Offset viewport needs view-local Iris color targets");
+            }
             outputs[i] = GL_COLOR_ATTACHMENT0 + i;
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, outputs[i], GL_TEXTURE_2D, view.glId(), 0);
         }
@@ -160,7 +167,7 @@ final class Gl41PackTargets implements AutoCloseable {
     public void close() {
         end();
         if (solid == 0) return;
-        Gl41VoxyFrame.resetDepth();
+        Gl41VoxyFrame.releaseDepth(solidDepth);
         packed.close();
         glDeleteFramebuffers(solid);
         glDeleteFramebuffers(water);

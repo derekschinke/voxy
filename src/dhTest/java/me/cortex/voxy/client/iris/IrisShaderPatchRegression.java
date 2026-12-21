@@ -116,6 +116,18 @@ public final class IrisShaderPatchRegression {
         check(history.get().equals(new Matrix4f().translation(8, 9, 10)), "previous frame motion");
         check(history.get().equals(camera), "camera history copy");
 
+        var left = new Object();
+        var right = new Object();
+        camera.translation(-1, 0, 0);
+        check(history.get(left).equals(camera), "left first frame");
+        camera.translation(1, 0, 0);
+        check(history.get(right).equals(camera), "right first frame");
+        camera.translation(-1, 0, 1);
+        check(history.get(left).equals(new Matrix4f().translation(-1, 0, 0)), "left previous frame");
+        camera.translation(1, 0, 1);
+        check(history.get(right).equals(new Matrix4f().translation(1, 0, 0)), "right previous frame");
+        check(history.get().equals(new Matrix4f().translation(18, 19, 20)), "main history after stereo");
+
         long[] offsets = new long[3];
         var block = IrisVoxyRenderPipelineData.createUniformLayoutStructAndUpdater(List.of(
                 new IrisVoxyRenderPipelineData.UniformWritingHolder("projection", UniformType.MAT3, n -> ptr -> offsets[0] = n),
