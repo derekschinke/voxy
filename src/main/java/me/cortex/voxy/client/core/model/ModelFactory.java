@@ -42,7 +42,6 @@ import net.minecraft.world.level.material.FluidState;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
-import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -210,7 +209,12 @@ public class ModelFactory {
         this.customBlockStateIdMapping = mapping;
     }
 
-    private static final record BlockBake(int blockId, BlockState state) {
+    static record BlockBake(int blockId, BlockState state) {
+        // Called under the in-flight lock. A bake may have completed while
+        // addEntry resolved the fluid, so recheck before reserving a slot.
+        static boolean reserve(int blockId, int[] mappings, IntOpenHashSet inFlight) {
+            return mappings[blockId] == -1 && inFlight.add(blockId);
+        }
     }
 
     public boolean addEntry(int blockId) {
@@ -251,23 +255,10 @@ public class ModelFactory {
             }
         }
 
-        //We are (probably) going to be baking the block id
-        // check that it is currently not inflight, if it is, return as its already being baked
-        // else add it to the flight as it is going to be baked
+        // Reserve and enqueue together to keep fluid bakes ahead of dependent blocks.
         this.blockStatesInFlightLock.lock();
         try {
-            if (!this.blockStatesInFlight.add(blockId)) {
-                //Block baking is already in-flight
-                return false;
-            }
-
-            VarHandle.loadLoadFence();
-
-            //We must do this in here as otherwise there is a race condition, the order in which blocks are added to the
-            // blockStatesInFlight must be the the oder they are added to the bake queue
-
-            //We need to get it twice cause of threading
-            if (this.idMappings[blockId] != -1) {
+            if (!BlockBake.reserve(blockId, this.idMappings, this.blockStatesInFlight)) {
                 return false;
             }
             this.bakeQueue.add(new BlockBake(blockId, blockState));
@@ -403,7 +394,7 @@ public class ModelFactory {
         }
 
         while (this.processModelResult());
-        return (this.blockStatesInFlight.size()!=0)||(!this.bakeQueue.isEmpty())||!this.biomeQueue.isEmpty();
+        return this.pendingBakes() != 0 || !this.bakeQueue.isEmpty() || !this.biomeQueue.isEmpty();
     }
 
     public void processUploads() {
@@ -1306,9 +1297,17 @@ public class ModelFactory {
         return this.modelTexture2id.size();
     }
 
+    private int pendingBakes() {
+        this.blockStatesInFlightLock.lock();
+        try {
+            return this.blockStatesInFlight.size();
+        } finally {
+            this.blockStatesInFlightLock.unlock();
+        }
+    }
+
     public int getInflightCount() {
-        //TODO replace all of this with an atomic?
-        int size = this.blockStatesInFlight.size();
+        int size = this.pendingBakes();
         size += this.uploadResults.size();
         size += this.biomeQueue.size();
         size += this.bakeQueue.size();

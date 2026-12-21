@@ -1,7 +1,10 @@
 package me.cortex.voxy.client.core.model;
 
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+
+import static org.lwjgl.opengl.GL33C.*;
 
 /** Feed identical face images to the real bakery's deduplication key. */
 public final class ModelIdentityTest {
@@ -23,7 +26,51 @@ public final class ModelIdentityTest {
         if (!condition) throw new AssertionError();
     }
 
+    /** Run from Gl41OffscreenTest while a real Mesa context is current. */
+    public static void checkTextureUnpack() {
+        int buffer = glGenBuffers();
+        try {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 512);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 7);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 13);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+            var state = ModelStore.UnpackState.begin();
+            try {
+                check(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) == 0);
+                check(glGetInteger(GL_UNPACK_ROW_LENGTH) == 0);
+                check(glGetInteger(GL_UNPACK_SKIP_PIXELS) == 0);
+                check(glGetInteger(GL_UNPACK_SKIP_ROWS) == 0);
+                check(glGetInteger(GL_UNPACK_ALIGNMENT) == 4);
+            } finally {
+                state.restore();
+            }
+            check(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) == buffer);
+            check(glGetInteger(GL_UNPACK_ROW_LENGTH) == 512);
+            check(glGetInteger(GL_UNPACK_SKIP_PIXELS) == 7);
+            check(glGetInteger(GL_UNPACK_SKIP_ROWS) == 13);
+            check(glGetInteger(GL_UNPACK_ALIGNMENT) == 8);
+            check(glGetError() == GL_NO_ERROR);
+            System.out.println("PASS model texture unpack buffer, row, pixel skip and alignment isolation");
+        } finally {
+            glDeleteBuffers(buffer);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        }
+    }
+
     public static void main(String[] args) {
+        int[] mappings = {-1};
+        var inFlight = new IntOpenHashSet();
+        check(ModelFactory.BlockBake.reserve(0, mappings, inFlight));
+        check(!ModelFactory.BlockBake.reserve(0, mappings, inFlight));
+        // Simulate a duplicate request reaching the lock just after completion.
+        mappings[0] = 42;
+        check(inFlight.remove(0));
+        check(!ModelFactory.BlockBake.reserve(0, mappings, inFlight));
+        check(inFlight.isEmpty());
         var map = new Object2IntOpenHashMap<ModelFactory.ModelEntry>();
         for (int flags = 0; flags < 8192; flags++) {
             map.put(key(0, 0, flags, 0, -1), flags);
@@ -46,6 +93,6 @@ public final class ModelIdentityTest {
                 check(expected.getMessage().contains("Model colour table"));
             }
         }
-        System.out.println("PASS 8192 material variants, equal projections, distinct pack IDs, light, tint and culling, biome table bounds");
+        System.out.println("PASS pending and completed bake deduplication, 8192 material variants, equal projections, distinct pack IDs, light, tint and culling, biome table bounds");
     }
 }

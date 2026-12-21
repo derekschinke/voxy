@@ -69,12 +69,35 @@ public class ModelStore implements IModelStore {
         return this.modelColourBuffer;
     }
 
+    // An unpack PBO changes the meaning of every texture upload pointer to
+    // a byte offset. Our model mip chain is a tightly packed CPU allocation.
+    record UnpackState(int buffer, int rowLength, int skipPixels, int skipRows, int alignment) {
+        static UnpackState begin() {
+            var previous = new UnpackState(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING),
+                    glGetInteger(GL_UNPACK_ROW_LENGTH), glGetInteger(GL_UNPACK_SKIP_PIXELS),
+                    glGetInteger(GL_UNPACK_SKIP_ROWS), glGetInteger(GL_UNPACK_ALIGNMENT));
+            if (previous.buffer != 0) glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            return previous;
+        }
+
+        void restore() {
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, skipPixels);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, skipRows);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+        }
+    }
+
+    private UnpackState unpackState;
+
     @Override
     public void beginTextureUploads() {
-        org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_ROW_LENGTH, 0);
-        org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_PIXELS, 0);
-        org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_SKIP_ROWS, 0);
-        org.lwjgl.opengl.GL11.glPixelStorei(org.lwjgl.opengl.GL11.GL_UNPACK_ALIGNMENT, 4);
+        this.unpackState = UnpackState.begin();
     }
 
     @Override
@@ -95,6 +118,8 @@ public class ModelStore implements IModelStore {
 
     @Override
     public void endTextureUploads() {
+        this.unpackState.restore();
+        this.unpackState = null;
     }
 
     public void bind(int modelBindingIndex, int colourBindingIndex, int textureBindingIndex) {

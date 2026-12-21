@@ -50,6 +50,7 @@ public final class Gl41OffscreenTest {
                     }
                 });
                 GL.createCapabilities();
+                me.cortex.voxy.client.core.model.ModelIdentityTest.checkTextureUnpack();
                 System.out.println(glGetString(GL_VERSION) + ", " + glGetString(GL_RENDERER));
                 for (int i = 0; i < 3; i++) checkFrame();
                 GL.setCapabilities(null);
