@@ -33,7 +33,7 @@ public final class TraversalDiagnosticsTest {
                 stats.bindings(List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1),
                         VkShaderPipeline.ssbo(2), VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4),
                         VkShaderPipeline.ssbo(5), VkShaderPipeline.ssbo(6), VkShaderPipeline.ssbo(7),
-                        VkShaderPipeline.ssbo(8))));
+                        VkShaderPipeline.ssbo(8), VkShaderPipeline.ubo(VkViewJitter.BINDING))));
         if (traversal.hasBinding(9) != debug) throw new AssertionError("Unexpected counter binding");
         var hiz = new VkImage2D(ctx, 8, 8, 1, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, false);
@@ -41,6 +41,7 @@ public final class TraversalDiagnosticsTest {
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         var sampler = VkImage2D.createSampler(ctx.vk(), true, false);
         var data = new VkBuffer[9];
+        var jitter = new VkViewJitter(ctx);
         for (int i = 1; i < 9; i++) data[i] = new VkBuffer(ctx, 1024).zero();
         long scene = upload.uploadTo(data[1]);
         MemoryUtil.memSet(scene, 0, 1024);
@@ -61,6 +62,7 @@ public final class TraversalDiagnosticsTest {
             traversal.bind(cmd);
             try (var stack = MemoryStack.stackPush(); var b = traversal.binder()) {
                 stats.bind(b);
+                jitter.bind(b);
                 b.sampler(0, hiz.view, sampler, VK_IMAGE_LAYOUT_GENERAL).ubo(1, data[1]);
                 for (int i = 2; i < 9; i++) b.ssbo(i, data[i]);
                 b.push(cmd);
@@ -77,6 +79,7 @@ public final class TraversalDiagnosticsTest {
                 throw new AssertionError("Debug controls changed traversal results");
         }
         traversal.free();
+        jitter.free();
         stats.free();
         hiz.free();
         for (int i = 1; i < 9; i++) data[i].free();
