@@ -219,17 +219,15 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
     //The texture remains cropped to the pixels baked by FluidRenderer. Fluid
     //geometry itself uses exact cell boundaries; its top vertices are dropped to
     //the vanilla surface height in getQuadCornerPos.
-    //Two water quads meet on a shared edge. Rounding on that edge, and the height
-    //step between two LOD levels, leave a sub-pixel crack that shows the dark
-    //water wall or the sea bed as a thin line. Each water quad grows on its four
-    //sides; neighbours then overlap instead of touching, and the crack has nothing
-    //to show through. On Vulkan the translucent fluid pass blends one of the
-    //overlapping fragments per pixel, so the overlap does not blend twice
-    //(docs/WATER_CONTRACT.md).
-    //Only a translucent fluid grows. Lava is opaque and writes depth, so the growth
-    //drew a lava fall 3 blocks wide as 7 blocks wide, and a lava pool reached 2
-    //cells past its rim; it keeps its exact cells, as on the OpenGL port.
+    // The dedicated Vulkan fluid pass uses depth and stencil to blend once per
+    // pixel. Only that path can overlap surfaces to fill cracks between LODs.
+    // In a combined translucent draw, those 2-cell overlaps blend a second time
+    // and produce a visible grid over open water. Keep exact cell boundaries there.
+    #if defined(VOXY_VULKAN) && defined(TRANSLUCENT_FLUID_QUADS_ONLY)
     float fluidGrowth = (isFluid && modelIsTranslucent(model)) ? FLUID_EDGE_EPSILON : 0.0;
+    #else
+    const float fluidGrowth = 0.0;
+    #endif
     if (isFluid) {
         geometryFaceSize = vec4(-fluidGrowth, 1.0 + 2.0*fluidGrowth,
                                 -fluidGrowth, 1.0 + 2.0*fluidGrowth);
