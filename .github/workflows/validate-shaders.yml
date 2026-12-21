@@ -1,0 +1,19 @@
+name: Validate terrain shaders
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  shaders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GLSL and SPIR-V tools
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools spirv-tools
+      - name: Compile and validate OpenGL and Vulkan variants
+        run: |
+          bash tools/check-sodium-coverage.sh
+          bash tools/check-iris-vulkan.sh
+          python3 tools/check-lod-compute.py
