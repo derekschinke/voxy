@@ -13,6 +13,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Map;
 
 import static java.lang.foreign.ValueLayout.*;
 import static org.lwjgl.opengl.GL41C.*;
@@ -93,6 +94,124 @@ public final class Gl41OffscreenTest {
         return id;
     }
 
+    // Mimic a host with linear filtering and non-default unpack state. A leaked
+    // sampler makes an integer texture incomplete even with correct texture filters.
+    private static final class Host implements AutoCloseable {
+        final int models = glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 1;
+        final int coverage = models - 1;
+        final int modelTexture = texture(models, 0);
+        final int coverageTexture = texture(coverage, 0);
+        final int sampler = glGenSamplers();
+        final int pbo = glGenBuffers();
+
+        Host() {
+            glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glBindSampler(models, sampler);
+            glBindSampler(coverage, sampler);
+            glActiveTexture(GL_TEXTURE2);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 1089);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 1);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 5);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_TRUE);
+        }
+
+        void checkState() {
+            check(glGetInteger(GL_ACTIVE_TEXTURE) == GL_TEXTURE2, "active texture leaked");
+            check(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) == pbo, "unpack PBO leaked");
+            check(glGetInteger(GL_UNPACK_ROW_LENGTH) == 1089 && glGetInteger(GL_UNPACK_SKIP_ROWS) == 1
+                    && glGetInteger(GL_UNPACK_SKIP_PIXELS) == 5 && glGetInteger(GL_UNPACK_ALIGNMENT) == 8
+                    && glGetInteger(GL_UNPACK_SWAP_BYTES) == GL_TRUE, "unpack parameters leaked");
+            check(glGetError() == GL_NO_ERROR, "integer texture GL error");
+        }
+
+        void restored(int unit) {
+            checkState();
+            glActiveTexture(GL_TEXTURE0 + unit);
+            check(glGetInteger(GL_TEXTURE_BINDING_2D) == (unit == models ? modelTexture : coverageTexture),
+                    "host 2D texture not restored");
+            check(glGetInteger(GL_SAMPLER_BINDING) == sampler, "host sampler not restored");
+            glActiveTexture(GL_TEXTURE2);
+        }
+
+        int[] read(int unit, int format) {
+            checkState();
+            glActiveTexture(GL_TEXTURE0 + unit);
+            try {
+                check(glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == format, "integer format");
+                int width = glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH);
+                int height = glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT);
+                check(width == 1024 && height > 0, "integer texture dimensions");
+                int boundSampler = glGetInteger(GL_SAMPLER_BINDING);
+                for (int param : new int[]{GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) {
+                    int filter = boundSampler == 0 ? glGetTexParameteri(GL_TEXTURE_2D, param)
+                            : glGetSamplerParameteri(boundSampler, param);
+                    check(filter == GL_NEAREST, "integer texture must use nearest filtering");
+                }
+                int[] words = new int[width * height * (format == GL_R32UI ? 1 : 4)];
+                glGetTexImage(GL_TEXTURE_2D, 0, format == GL_R32UI ? GL_RED_INTEGER : GL_RGBA_INTEGER,
+                        GL_UNSIGNED_INT, words);
+                check(glGetError() == GL_NO_ERROR, "integer readback");
+                return words;
+            } finally {
+                glActiveTexture(GL_TEXTURE2);
+            }
+        }
+
+        public void close() {
+            glDeleteBuffers(pbo);
+            glDeleteTextures(modelTexture);
+            glDeleteTextures(coverageTexture);
+            glDeleteSamplers(sampler);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+        }
+    }
+
+    private static int checkModelUploads(Gl41ModelTable table, Host host) {
+        table.append(773, false, null);
+        table.bind();
+        check(table.unit() == host.models && host.read(host.models, GL_RGBA32UI)[0] == 773, "first model");
+        long initial = table.gpuBytes();
+        table.unbind();
+        host.restored(host.models);
+
+        // Fill three rows minus one texel. Growth must retain the first model.
+        for (int i = 1; i < 3071; i++) table.append(i, false, null);
+        table.bind();
+        long grown = table.gpuBytes();
+        var before = host.read(host.models, GL_RGBA32UI);
+        check(grown > initial && before[0] == 773 && before[3070 * 4] == 3070, "growth lost model prefix");
+        table.unbind();
+        host.restored(host.models);
+
+        // The append starts on the last texel of row 2. Both shape and UVs
+        // must land on row 3 without reallocating or replacing the prefix.
+        int slot = table.append(351, true, Gl41TerrainTest.slab());
+        int base = slot * 4;
+        int[] delta = table.pendingWords();
+        check(slot == 3071 && delta.length == (1023 + 3) * 4, "expected row-aligned dirty suffix");
+        table.bind();
+        var words = host.read(host.models, GL_RGBA32UI);
+        check(table.gpuBytes() == grown && Arrays.equals(before, 0, base, words, 0, base), "delta altered prefix");
+        check(Arrays.equals(delta, delta.length - 12, delta.length, words, base, base + 12), "append spanning texture rows");
+        table.unbind();
+        host.restored(host.models);
+
+        table.remap(id -> id + 7);
+        table.bind();
+        var remapped = host.read(host.models, GL_RGBA32UI);
+        check(table.gpuBytes() == grown && remapped[1] == 780 && remapped[base + 1] == 358,
+                "material remap across rows");
+        check(Arrays.equals(words, base + 4, base + 12, remapped, base + 4, base + 12), "remap corrupted shape");
+        return slot;
+    }
+
     private static void checkFrame() throws Exception {
         int vao = glGenVertexArrays();
         int buffer = glGenBuffers();
@@ -110,20 +229,8 @@ public final class Gl41OffscreenTest {
         int depth = texture(2, 0x7f0000ff);
         glViewport(0, 0, SIZE, SIZE);
         glClearColor(0, 0, 0, 0);
-        try (var table = new Gl41ModelTable(glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE))) {
-            int priorBinding = glGenBuffers();
-            glBindBuffer(GL_TEXTURE_BUFFER, priorBinding);
-            int slot = table.append(351, true, Gl41TerrainTest.slab());
-            table.bind();
-            check(glGetInteger(GL_TEXTURE_BUFFER) == priorBinding, "buffer state leaked");
-            table.unbind();
-            for (int i = 0; i < 1500; i++) table.append(i, false, null);
-            table.bind();
-            check(table.gpuBytes() == 32768, "model table growth");
-            table.unbind();
-            table.remap(id -> id + 7);
-            table.bind();
-            check(table.gpuBytes() == 32768, "remap reused allocated table");
+        try (var host = new Host(); var table = new Gl41ModelTable(1 << 20)) {
+            int slot = checkModelUploads(table, host);
             int[] face = {(5 << 15) | (16 << 19), 0xffffffff, slot, 0x80008000, 0xffffffff};
             glBufferData(GL_ARRAY_BUFFER, face, GL_STATIC_DRAW);
             int program = Gl41TerrainRenderer.createProgram(Gl41TerrainTest.source(Gl41TerrainRenderer.class, "FRAGMENT"));
@@ -150,31 +257,51 @@ public final class Gl41OffscreenTest {
             try (var coverage = new Gl41Coverage()) {
                 coverage.put(SectionPos.asLong(-1, -2, 3));
                 coverage.bind(-15.5, -31.5, 51, true);
-                coverage.uniforms(program);
-                draw();
-                check(pixel(16) == 0, "owning visible section");
+                check(host.read(host.coverage, GL_R32UI)[0] == 1, "initial coverage");
                 coverage.unbind();
-                coverage.removeColumn(-1, 3);
-                coverage.bind(-15.5, -31.5, 51, true);
-                coverage.uniforms(program);
-                draw();
-                check(pixel(16) > 200, "section visible after column unload");
-                coverage.unbind();
+                host.restored(host.coverage);
+
+                // Keep the grid extents fixed when removing the owning column.
+                // A 33 x 32 x 32 grid puts its last bit on the second texture row.
+                coverage.put(SectionPos.asLong(-33, -33, -28));
+                coverage.put(SectionPos.asLong(-1, -3, -28));
+                coverage.put(SectionPos.asLong(-33, -2, 3));
+                for (boolean visible : new boolean[]{true, false, true}) {
+                    if (visible) coverage.put(SectionPos.asLong(-1, -2, 3));
+                    else coverage.removeColumn(-1, 3);
+                    coverage.bind(-15.5, -31.5, 51, true);
+                    int[] bits = host.read(host.coverage, GL_R32UI);
+                    check(bits[0] == 1 && (bits[1055] < 0) == visible, "coverage bit on second row");
+                    coverage.uniforms(program);
+                    draw();
+                    check(visible ? pixel(16) == 0 : pixel(16) > 200, "owning section visible=" + visible);
+                    coverage.unbind();
+                    host.restored(host.coverage);
+                }
             }
             glDeleteProgram(program);
+            String probe = """
+                    layout(location = 0) out vec4 testOutput;
+                    void voxy_emitFragment(VoxyFragmentParameters p) {
+                        testOutput = vec4(vec2(p.modelId, p.customId) / 512., p.uv);
+                    }
+                    """;
             for (boolean water : new boolean[]{false, true}) {
-                int pack = Gl41TerrainRenderer.createProgram(Gl41TerrainTest.fragment(water));
+                int pack = Gl41TerrainRenderer.createProgram(Gl41PackShader.fragment(
+                        probe, "{ mat4 vxModelView; }", water, false, Map.of()));
                 uniforms(pack, table);
                 glUniform1i(glGetUniformLocation(pack, "vxLoadedDepth"), 0);
                 glUniform2f(glGetUniformLocation(pack, "vxDepthExtent"), SIZE, SIZE);
                 draw();
-                check(Math.abs(pixel(16) - 175) <= 1 && pixel(48) == 0, "model ID or pack silhouette");
+                int rgba = readColor(16);
+                check(Math.abs((rgba >>> 24) - 175) <= 1 && pixel(48) == 0, "model ID or pack silhouette");
+                check(Math.abs(((rgba >>> 16) & 255) - 178) <= 1, "remapped Iris material ID");
                 glDeleteProgram(pack);
             }
             table.unbind();
-            glDeleteBuffers(priorBinding);
+            host.restored(host.models);
             glUseProgram(0);
-            System.out.println("PASS model growth, slab alpha " + red + "/255, loaded mask, section coverage/unload, opaque and translucent Iris model IDs");
+            System.out.println("PASS integer 2D growth, row crossing, remap, host state, slab alpha " + red + "/255, loaded mask, section coverage/unload, opaque and translucent Iris model IDs");
         } finally {
             glDeleteTextures(light);
             glDeleteTextures(atlas);
@@ -206,9 +333,13 @@ public final class Gl41OffscreenTest {
     }
 
     private static int pixel(int y) {
+        return readColor(y) >>> 24;
+    }
+
+    private static int readColor(int y) {
         int[] rgba = new int[1];
         glReadPixels(SIZE / 2, y, 1, 1, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, rgba);
-        return rgba[0] >>> 24;
+        return rgba[0];
     }
 
     private static void check(boolean ok, String message) {
