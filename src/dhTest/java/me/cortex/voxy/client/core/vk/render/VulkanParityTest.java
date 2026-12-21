@@ -174,6 +174,7 @@ public final class VulkanParityTest {
     }
 
     public static void main(String[] args) throws Exception {
+        me.cortex.voxy.client.iris.VulkanFrameDepthTest.verify();
         me.cortex.voxy.client.core.rendering.hierachical.CaptureWorkTest.verify();
         blends();
         partialPipelines();

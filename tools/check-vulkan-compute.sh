@@ -13,6 +13,7 @@ echo src/dhTest/java/me/cortex/voxy/client/core/model/ModelUploadQueueTest.java 
 echo src/dhTest/java/me/cortex/voxy/client/core/vk/VulkanComputeRegression.java >> "$out/sources"
 echo src/dhTest/java/me/cortex/voxy/client/core/vk/render/TraversalDiagnosticsTest.java >> "$out/sources"
 echo src/dhTest/java/me/cortex/voxy/client/core/vk/render/VkTerrainRegression.java >> "$out/sources"
+echo src/dhTest/java/me/cortex/voxy/client/iris/VulkanFrameDepthTest.java >> "$out/sources"
 echo src/dhTest/java/me/cortex/voxy/client/core/vk/VulkanDepthRegression.java >> "$out/sources"
 javac -J-Xmx2g --release 25 -encoding UTF-8 -proc:none -cp "$VOXY_TEST_CP" -d "$out" @"$out/sources"
 args=(--enable-native-access=ALL-UNNAMED -Dvoxy.standaloneTest=true)
