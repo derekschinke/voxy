@@ -31,7 +31,9 @@ public class VoxyClientInstance extends VoxyInstance {
                 path = getBasePath();
             }
             var basePath = this.basePath = path.normalize();
-            Config config = this.config = StorageConfigUtil.getCreateStorageConfig(Config.class, c->c.version==1&&c.sectionStorageConfig!=null, ()->DEFAULT_STORAGE_CONFIG, basePath);
+            Config config = this.config = StorageConfigUtil.getCreateStorageConfig(Config.class,
+                    c -> StorageConfigUtil.validateStorageConfig(c.version, c.sectionStorageConfig),
+                    () -> DEFAULT_STORAGE_CONFIG, basePath);
             String recorded = replay ? FlashbackCompat.getReplayWorldId() : null;
             String selected = recorded == null || recorded.isBlank() ? config.worldId : recorded;
             if (!replay && !config.disabled && config.worldIdsByServerName != null) {
