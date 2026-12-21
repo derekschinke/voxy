@@ -148,7 +148,10 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             glDisablei(GL_BLEND, 0);
             glEnable(GL_DEPTH_TEST);
             glDepthMask(true);
-            boolean reversed = compare == GL_GREATER || compare == GL_GEQUAL;
+            // If Sodium has no cutouts, the previous pass can leave GL_LESS or
+            // GL_LEQUAL set while Minecraft's scene depth still uses reverse Z.
+            // The saved function is only for restoring the caller's state.
+            boolean reversed = RenderProperties.getRenderProperties().isReverseZ();
             glDepthFunc(reversed ? GL_GREATER : GL_LESS);
             boolean iris = IrisUtil.irisPipelineActive();
             pack.refresh(matrices, camera);
