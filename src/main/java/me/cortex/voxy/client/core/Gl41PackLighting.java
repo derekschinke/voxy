@@ -261,7 +261,9 @@ final class Gl41PackLighting implements AutoCloseable {
             bindTexture(textures.depth0());
             bindTexture(textures.depth1());
             bindTexture(textures.shadowColor());
-            bindTexture(new Gl41PackTextures.Texture(terrainDepth, 0));
+            // The driver validates active samplers even while the zero transform skips terrain shadows.
+            // Pack lighting always has a noise texture. Borrow it until the first shadow atlas arrives.
+            bindTexture(terrainDepth == 0 ? textures.noise() : new Gl41PackTextures.Texture(terrainDepth, 0));
             if (translucent) {
                 bindTexture(new Gl41PackTextures.Texture(opaqueDepth, 0));
                 bindTexture(textures.water());

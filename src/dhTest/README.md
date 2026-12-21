@@ -29,9 +29,11 @@ The test mod stays out of the regular Voxy JAR.
    Stay in the Overworld. The test alternates A, B, A, B and changes Minecraft’s
    and Voxy’s render distances during each import. It compares the blocks, biome
    IDs and light across the 64 by 64 area at the origin after both B imports.
-5. Wait for `[ImportTest] PASS`, quit the game normally and copy
-   `logs/latest.log` to `import.log`. Add `-Dvoxy.testReload=true` to the same
-   launch arguments and reopen the world. Quit after `[ImportTest] Reloaded terrain hash`.
-6. Run `bash tools/check-import-regression.sh /path/to/import.log /path/to/logs/latest.log`
+5. Wait for `[ImportTest] PASS`, quit the game normally and save the console
+   output as `import.log`. Capture standard output and standard error because
+   macOS OpenGL texture warnings can be missing from `logs/latest.log`.
+   Add `-Dvoxy.testReload=true` to the same launch arguments and reopen the world.
+   Quit after `[ImportTest] Reloaded terrain hash` and save the output as `reload.log`.
+6. Run `bash tools/check-import-regression.sh /path/to/import.log /path/to/reload.log`
    from the repository. The check fails on renderer or save warnings covered by
    these tests, missing results or a different terrain hash after restart.

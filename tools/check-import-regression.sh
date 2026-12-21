@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare a clean test run with the same world reopened after Minecraft has quit.
+# Use combined stdout and stderr to include macOS driver diagnostics.
 set -euo pipefail
 if [[ $# != 2 || ! -r "$1" || ! -r "$2" ]]; then
     echo "Usage: $0 import.log reload.log" >&2
@@ -10,6 +10,7 @@ awk '
     /Got child change for pos|Watched section has no active node|Inner node child existence is changing to 0|section raced to (into )?save queue/ ||
     /already has a request in flight|Stalled terrain request|Inconsistent terrain request/ ||
     /WARN.*Duplicate terrain request/ ||
+    /GLD_TEXTURE_INDEX_2D is unloadable/ ||
     /Critical error occurred in async processor|AssertionError|Voxy saver had an exception|Cannot save unloaded dirty section/ ||
     /DH import wrote .* [1-9][0-9]* sections failed/ {
         print $0
