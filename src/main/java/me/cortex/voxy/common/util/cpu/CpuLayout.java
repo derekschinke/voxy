@@ -94,8 +94,8 @@ public class CpuLayout {
             var mask = masks.get(key);
             if (mask == null) {
                 mask = new long[1];
-                masks.put(Integer.valueOf(key), mask);
-                groups.put(Integer.valueOf(key), Integer.valueOf(pkg));
+                masks.put(key, mask);
+                groups.put(key, Integer.valueOf(pkg));
             }
             mask[0] |= 1L << id;
         }

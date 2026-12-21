@@ -24,7 +24,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -36,6 +36,7 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
@@ -70,6 +71,9 @@ import static org.lwjgl.opengl.GL11.*;
 public class ModelFactory {
     public static final int MODEL_TEXTURE_SIZE = 16;
     public static final int LAYERS = Integer.numberOfTrailingZeros(MODEL_TEXTURE_SIZE);
+
+    // Keep modded fluids in the minecraft:water tag eligible for water rendering.
+    private static final TagKey<Fluid> WATER_TAG = TagKey.create(Registries.FLUID, Identifier.withDefaultNamespace("water"));
 
     //TODO: replace the fluid BlockState with a client model id integer of the fluidState, requires looking up
     // the fluid state in the mipper
@@ -718,7 +722,7 @@ public class ModelFactory {
         // with its flag 32. The SSAO pass reads the flag (quad_util.glsl), so dense bar fields are not darkened by an
         // occlusion that loaded chunks never draw; water is translucent and never reaches that pass. The shade of the
         // block in front (computeAdjacentBlockShade) also applies only to models with the flag
-        boolean usesSmoothLighting = isFluid?blockState.getFluidState().is(FluidTags.WATER)
+        boolean usesSmoothLighting = isFluid?blockState.getFluidState().is(WATER_TAG)
                 :(usesAmbientOcclusion && blockState.getLightEmission() == 0);
         modelFlags |= usesSmoothLighting?64:0;
         modelFlags |= cutoutLeaves ? 128 : 0;
@@ -1006,7 +1010,7 @@ public class ModelFactory {
 
     private void writeBiomeColours(long address, int modelId, List<BlockTintSource> sources, BlockState state) {
         boolean water = this.waterBlendRadius > 0 && state.getBlock() instanceof LiquidBlock
-                && state.getFluidState().is(FluidTags.WATER);
+                && state.getFluidState().is(WATER_TAG);
         int[] row = water ? new int[this.biomes.size()] : null;
         for (int i = 0; i < this.biomes.size(); i++) {
             int colour = this.biomeTintColour(sources, state, this.biomes.get(i));
