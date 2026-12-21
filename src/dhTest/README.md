@@ -1,8 +1,9 @@
 # Distant Horizons regression tests
 
-Run `./gradlew check` for the parser, renderer and save tests. They run without
-a Minecraft window. The standalone Voxy startup message `Running voxy without minecraft`
-is expected in these tests.
+Run `./gradlew check` for the parser, renderer and save tests. Gradle enables
+native access for libraries on the test classpath and sets `voxy.standaloneTest=true`
+in each test JVM. Voxy logs `Running Voxy tests without Minecraft` at INFO level
+when these tests start outside Minecraft.
 
 `./gradlew checkDuplicateRequests` uses a simulated clock to check that repeated
 requests share one set of mesh builds. Duplicates log at debug level. Voxy warns

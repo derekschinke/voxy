@@ -16,7 +16,11 @@ public class VoxyCommon implements ModInitializer {
         ModContainer mod = (ModContainer) FabricLoader.getInstance().getModContainer("voxy").orElse(null);
         if (mod == null) {
             IS_IN_MINECRAFT = false;
-            Logger.error("Running voxy without minecraft");
+            if (isVerificationFlagOn("standaloneTest")) {
+                Logger.info("Running Voxy tests without Minecraft");
+            } else {
+                Logger.error("Running voxy without minecraft");
+            }
             MOD_VERSION = "<UNKNOWN>";
             IS_DEDICATED_SERVER = false;
         } else {
