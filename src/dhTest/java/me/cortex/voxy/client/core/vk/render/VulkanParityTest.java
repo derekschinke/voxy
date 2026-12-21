@@ -46,8 +46,61 @@ public final class VulkanParityTest {
         rejects(() -> VkIrisTerrain.validateBlends(new Blend[]{null, standard}, false, 0), "independent");
     }
 
+    private static void partialPipelines() {
+        var released = new java.util.HashSet<Integer>();
+        var group = new VkTerrainPipelines<Integer>(id -> require(released.add(id), "double release " + id));
+        int color = VK10.VK_FORMAT_R8G8B8A8_UNORM, depth = VK10.VK_FORMAT_D32_SFLOAT_S8_UINT;
+        var key = new VkTerrainPipelines.Key(color, depth, "none", false);
+
+        // First activation of an opaque-only pack. The built-in water shader
+        // inherits a dual-source blend unsupported on the selected device.
+        rejects(() -> group.rebuild(key, () -> {
+            group.opaque = 1;
+            var rule = new Blend(VK10.VK_BLEND_FACTOR_SRC1_COLOR, 0, 1, 0);
+            VkIrisTerrain.validateBlends(new Blend[]{rule}, true, 0);
+        }), "dual-source");
+        require(released.equals(java.util.Set.of(1)) && group.opaque == null
+                && !group.matches(color, depth, "none", false), "incomplete Iris pipelines escaped");
+
+        // The late composite reuses the format key. Every default pass is independent.
+        group.rebuild(key, () -> {
+            group.opaque = 2;
+            group.temporal = 3;
+            group.fluidDepth = 4;
+            group.otherBehindWater = 5;
+            group.fluidNearest = 6;
+            group.other = 7;
+            group.otherDepth = 8;
+            group.fluid = 9;
+            group.depth = 10;
+            group.fluidWritingDepth = 11;
+            group.otherWritingDepth = 12;
+            group.flatWater = 13;
+        });
+        require(group.matches(color, depth, "none", false) && !group.matches(color, depth, "water", false)
+                && !group.matches(color, depth, "none", true), "fallback cache key");
+
+        rejects(() -> group.rebuild(key, () -> {
+            group.opaque = 14;
+            group.fluid = 15;
+            throw new IllegalStateException("failed pipeline creation");
+        }), "failed pipeline creation");
+        require(released.size() == 15 && group.opaque == null && group.flatWater == null && group.fluid == null
+                && !group.matches(color, depth, "none", false), "partial reload retained state");
+        group.clear();
+        group.rebuild(key, () -> {
+            group.opaque = 16;
+            group.irisTranslucent = 17;
+        });
+        group.clear();
+        group.clear();
+        require(released.size() == 17 && group.irisTranslucent == null
+                && !group.matches(color, depth, "none", false), "shutdown retained pipelines");
+    }
+
     public static void main(String[] args) throws ReflectiveOperationException {
         blends();
+        partialPipelines();
         // There must be no borrowed views to clean up after a skipped Iris frame,
         // including returns before VkFrameCtx.beginFrame and failures during resize.
         for (var field : VkTerrainRenderer.class.getDeclaredFields()) {

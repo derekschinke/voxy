@@ -102,39 +102,12 @@ public class VkTerrainRenderer {
     private final VkShaderPipeline prefixSum;
     private final VkShaderPipeline translucentGen;
     private final VkShaderPipeline cullRaster;
-    private VkShaderPipeline terrainOpaque;
+    private final VkTerrainPipelines<VkShaderPipeline> terrain = new VkTerrainPipelines<>(VkShaderPipeline::free);
     private final VkPackLighting packLighting;
-    private VkShaderPipeline terrainTemporal;//only built when the temporal tint is asked for
-    //The translucent quads are drawn five times over the same draws, see renderTranslucent: the nearest water depth,
-    // the other translucent quads behind that water, the nearest water colour, the other translucent quads in front
-    // of it, and the depth of the other translucent quads.
-    private VkShaderPipeline terrainTranslucentFluidDepth;
-    private VkShaderPipeline terrainTranslucentOtherBehindWater;
-    private VkShaderPipeline terrainTranslucentFluidNearest;
-    private VkShaderPipeline terrainTranslucentOther;
-    private VkShaderPipeline terrainTranslucentOtherDepth;
-    //-Dvoxy.translucentBehindWater=false, the order before it, for comparison: fluid quads, then the other
-    // translucent quads, both blending without depth writes, then every translucent quad again for depth only. Read
-    // every frame, so a test can switch it while the game runs.
-    private VkShaderPipeline terrainTranslucentFluid;
-    private VkShaderPipeline terrainTranslucentDepth;
-    private boolean lastTranslucentBehindWater = true;
-    //Copies the opaque LOD depth before the translucent passes; the pass that draws behind the water reads the copy.
     private final VkShaderPipeline copyOpaqueDepth;
-    //-Dvoxy.translucentDepthPass=false, for comparison: the fluid and other passes write depth as they blend, and the
-    // depth-only pass is left out. Read every frame, so a test can switch it while the game runs.
-    private VkShaderPipeline terrainTranslucentFluidWritingDepth;
-    private VkShaderPipeline terrainTranslucentOtherWritingDepth;
+    private boolean lastTranslucentBehindWater = true;
     private boolean lastTranslucentDepthPass = true;
-    //False when a debug switch takes the depth test that splits the other translucent quads between the passes behind
-    // and in front of the water (see ensureTerrainPipelines); the earlier order is drawn then.
     private boolean behindWaterOrderAllowed = true;
-    private int pipelineColorFormat = -1, pipelineDepthFormat = -1;
-    //The -Dvoxy.translucentSkipBound value the terrain pipelines were built with; a new value rebuilds them.
-    private String pipelineTranslucentSkipBound;
-    //Whether the terrain pipelines were built with smooth lighting on (see addAdjacentBlockShade); a change rebuilds them.
-    // Changing the option also re-creates the whole render system (MixinLevelExtractor), so this is a second guard
-    private boolean pipelineSmoothLighting;
     private static final boolean DEBUG_WATER_NO_BLEND = Boolean.getBoolean("voxy.debugWaterNoBlend");
     //Water side faces at LOD range are walls standing in the sea: the mesher emits one
     //far from any bank and it shows as a vertical rectangle in open water. Only the
@@ -325,18 +298,12 @@ public class VkTerrainRenderer {
         int df = viewport.depthStencil.format;
         String translucentSkipBound = translucentSkipBound();
         boolean smoothLighting = smoothLightingIsOn();
-        if (!reload && this.terrainOpaque != null && cf == this.pipelineColorFormat && df == this.pipelineDepthFormat
-                && translucentSkipBound.equals(this.pipelineTranslucentSkipBound)
-                && smoothLighting == this.pipelineSmoothLighting) return;
-        if (this.terrainOpaque != null) {
-            this.terrainOpaque.free();
-            this.freeTranslucentPipelines();
-        }
-        if (this.flatWaterPipeline != null) {
-            //Built for the old formats too; the clone below builds it again.
-            this.flatWaterPipeline.free();
-            this.flatWaterPipeline = null;
-        }
+        if (!reload && terrain.matches(cf, df, translucentSkipBound, smoothLighting)) return;
+        terrain.rebuild(new VkTerrainPipelines.Key(cf, df, translucentSkipBound, smoothLighting),
+                () -> buildTerrainPipelines(cf, df, translucentSkipBound, smoothLighting));
+    }
+
+    private void buildTerrainPipelines(int cf, int df, String translucentSkipBound, boolean smoothLighting) {
         var cardinalLight = net.minecraft.client.Minecraft.getInstance().level.cardinalLighting();
         String vert = VkShaderSource.load("voxy:lod/gl46/quads3.vert", addAdjacentBlockShade(VkShaderSource.defs().props(this.properties)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
@@ -394,15 +361,11 @@ public class VkTerrainRenderer {
         if (Boolean.getBoolean("voxy.opaqueNoDepth")) {
             opaque.depthCompare = VK_COMPARE_OP_ALWAYS;
         }
-        this.terrainOpaque = this.packLighting.opaque(this.ctx, opaque);
+        this.terrain.opaque = this.packLighting.opaque(this.ctx, opaque);
         VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.OPAQUE);
 
         //The temporal pass reuses the opaque shader, so it needs its own pipeline
         // to be able to carry its own tint.
-        if (this.terrainTemporal != null) {
-            this.terrainTemporal.free();
-            this.terrainTemporal = null;
-        }
         if (VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.TEMPORAL)) {
             var temporal = new VkShaderPipeline.GfxDesc();
             temporal.name = "terrain-temporal";
@@ -421,7 +384,7 @@ public class VkTerrainRenderer {
             temporal.blend = false;
             temporal.stencilTestEqual1 = true;
             temporal.bindings = bindings;
-            this.terrainTemporal = new VkShaderPipeline(this.ctx, temporal);
+            this.terrain.temporal = new VkShaderPipeline(this.ctx, temporal);
             VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.TEMPORAL);
         }
 
@@ -590,19 +553,15 @@ public class VkTerrainRenderer {
         }
         fluidPass.bindings = bindings;
         // Match desktop Voxy. The pack handles all translucent materials in one draw.
-        if (this.terrainOpaque.packOutputs) {
+        if (this.terrain.opaque.packOutputs) {
             fluidPass.vertGlsl = this.translucentVertexSource(cardinalLight, null, false, smoothLighting);
             fluidPass.depthWrite = true;
             fluidPass.stencilConsumeOnce = false;
             fluidPass.stencilTestEqual1 = !noStencil;
-            this.irisTranslucent = this.packLighting.translucent(this.ctx, fluidPass);
-            this.pipelineColorFormat = cf;
-            this.pipelineDepthFormat = df;
-            this.pipelineTranslucentSkipBound = translucentSkipBound;
-            this.pipelineSmoothLighting = smoothLighting;
+            this.terrain.irisTranslucent = this.packLighting.translucent(this.ctx, fluidPass);
             return;
         }
-        this.terrainTranslucentFluid = this.packLighting.translucent(this.ctx, fluidPass);
+        this.terrain.fluid = this.packLighting.translucent(this.ctx, fluidPass);
 
         //The other translucent quads (ice, glass, slime and the rest) blend on every layer, as
         //in loaded chunks: RenderDataFactory sorts them far to near. Their stencil test passes on
@@ -613,7 +572,7 @@ public class VkTerrainRenderer {
         otherPass.stencilConsumeOnce = false;
         otherPass.stencilTestEqual1 = false;
         otherPass.stencilTestAtLeast1 = !noStencil;
-        this.terrainTranslucentOther = this.packLighting.translucent(this.ctx, otherPass);
+        this.terrain.other = this.packLighting.translucent(this.ctx, otherPass);
 
         //Depth only, after both colour passes: every translucent quad again, so the depth buffer ends with the nearest
         //translucent depth. The vertex module has no quad-kind define, so it keeps fluid and other quads alike; the
@@ -628,17 +587,17 @@ public class VkTerrainRenderer {
         depthPass.blend = false;
         depthPass.depthWrite = !DEBUG_WATER_NO_CULL;
         depthPass.depthCompare = VkCmd.closerEqual(this.properties);
-        this.terrainTranslucentDepth = new VkShaderPipeline(this.ctx, depthPass);
+        this.terrain.depth = new VkShaderPipeline(this.ctx, depthPass);
 
         //-Dvoxy.translucentDepthPass=false: the same two colour passes, each writing depth as it blends.
         var fluidPassWritingDepth = fluidPass.copy();
         fluidPassWritingDepth.name = "terrain-translucent-fluid-writing-depth";
         fluidPassWritingDepth.depthWrite = !DEBUG_WATER_NO_CULL;
-        this.terrainTranslucentFluidWritingDepth = this.packLighting.translucent(this.ctx, fluidPassWritingDepth);
+        this.terrain.fluidWritingDepth = this.packLighting.translucent(this.ctx, fluidPassWritingDepth);
         var otherPassWritingDepth = otherPass.copy();
         otherPassWritingDepth.name = "terrain-translucent-other-writing-depth";
         otherPassWritingDepth.depthWrite = !DEBUG_WATER_NO_CULL;
-        this.terrainTranslucentOtherWritingDepth = this.packLighting.translucent(this.ctx, otherPassWritingDepth);
+        this.terrain.otherWritingDepth = this.packLighting.translucent(this.ctx, otherPassWritingDepth);
         //The fluid depth pass of the default order draws the same water quads as the nearest water pass, so only the
         // nearest water pass counts them
         String fluidVertexWithoutCount = this.translucentVertexSource(cardinalLight, "TRANSLUCENT_FLUID_QUADS_ONLY",
@@ -651,7 +610,7 @@ public class VkTerrainRenderer {
                 + " of both)");
 
         // Compile the optional overlay only for a renderer that owns the matching store.
-        if (this.flatWaterBuffer != null && this.flatWaterPipeline == null) {
+        if (this.flatWaterBuffer != null) {
             var flat = new VkShaderPipeline.GfxDesc();
             flat.name = "flatwater";
             flat.vertGlsl = VkShaderSource.load("voxy:flatwater/flatwater.vert",
@@ -674,7 +633,7 @@ public class VkTerrainRenderer {
             flat.topology = fluidPass.topology;
             flat.colorWrite = true;
             flat.bindings = java.util.List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1));
-            this.flatWaterPipeline = new VkShaderPipeline(this.ctx, flat);
+            this.terrain.flatWater = new VkShaderPipeline(this.ctx, flat);
             me.cortex.voxy.common.Logger.info("Voxy flatwater clone: colourFormat=" + flat.colorFormat
                     + " depthFormat=" + flat.depthFormat + " topology=" + flat.topology
                     + " blend=" + flat.blend + " depthTest=" + flat.depthTest
@@ -685,10 +644,6 @@ public class VkTerrainRenderer {
             VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.TRANSLUCENT);
         }
 
-        this.pipelineColorFormat = cf;
-        this.pipelineDepthFormat = df;
-        this.pipelineTranslucentSkipBound = translucentSkipBound;
-        this.pipelineSmoothLighting = smoothLighting;
     }
 
     //The Smooth Lighting video option (Options.ambientOcclusion). Only smooth lighting darkens a face by the block in front
@@ -748,7 +703,7 @@ public class VkTerrainRenderer {
         fluidDepth.stencilRule = noStencil ? null : new VkShaderPipeline.StencilRule(VK_COMPARE_OP_EQUAL,
                 STENCIL_LOD_ALLOWED | STENCIL_WATER_IN_FRONT, STENCIL_LOD_ALLOWED, STENCIL_WATER_IN_FRONT,
                 VK_STENCIL_OP_REPLACE);
-        this.terrainTranslucentFluidDepth = new VkShaderPipeline(this.ctx, fluidDepth);
+        this.terrain.fluidDepth = new VkShaderPipeline(this.ctx, fluidDepth);
 
         //2. The other translucent quads behind that water, blended before it. The depth test keeps the faces at or
         // behind the water depth; the fragment shader drops those the opaque terrain hides, from the copy of the opaque
@@ -763,7 +718,7 @@ public class VkTerrainRenderer {
         otherBehindWater.stencilRule = noStencil ? null : new VkShaderPipeline.StencilRule(VK_COMPARE_OP_EQUAL,
                 STENCIL_WATER_IN_FRONT, STENCIL_WATER_IN_FRONT, 0, VK_STENCIL_OP_KEEP);
         otherBehindWater.bindings = bindingsBehindWater;
-        this.terrainTranslucentOtherBehindWater = this.packLighting.translucent(this.ctx, otherBehindWater);
+        this.terrain.otherBehindWater = this.packLighting.translucent(this.ctx, otherBehindWater);
 
         //3. The nearest water, blended once per pixel. Only its fragments reach the stored depth, so a deeper water
         // layer drawn first cannot take the pixel's one blend. The first fragment sets STENCIL_WATER_BLENDED and every
@@ -784,7 +739,7 @@ public class VkTerrainRenderer {
         // the passes for the other translucent quads, stay exact.
         fluidNearest.depthBiasConstant = WATER_DEPTH_BIAS * VkCmd.closerBiasSign(this.properties);
         fluidNearest.depthBiasSlope = WATER_DEPTH_BIAS_SLOPE * VkCmd.closerBiasSign(this.properties);
-        this.terrainTranslucentFluidNearest = this.packLighting.translucent(this.ctx, fluidNearest);
+        this.terrain.fluidNearest = this.packLighting.translucent(this.ctx, fluidNearest);
 
         //4 is the earlier pass for the other translucent quads: its strict depth test now keeps the faces in front of
         // the water. 5. Their depth, with no colour; pass 1 already wrote the water depth.
@@ -794,7 +749,7 @@ public class VkTerrainRenderer {
         otherDepth.blend = false;
         otherDepth.depthWrite = !DEBUG_WATER_NO_CULL;
         otherDepth.depthCompare = VkCmd.closerEqual(this.properties);
-        this.terrainTranslucentOtherDepth = new VkShaderPipeline(this.ctx, otherDepth);
+        this.terrain.otherDepth = new VkShaderPipeline(this.ctx, otherDepth);
     }
 
     /**
@@ -1045,7 +1000,6 @@ public class VkTerrainRenderer {
     private static final boolean DEBUG_DIRECT_DRAW = Boolean.getBoolean("voxy.directDrawTest");
     private int flatWaterCalls;
     private int pathCalls;
-    private VkShaderPipeline flatWaterPipeline;
     private VkBuffer flatWaterBuffer;
 
     private int fixedCountBudget(int lastKnownCount, int headroom, int cap) {
@@ -1056,15 +1010,15 @@ public class VkTerrainRenderer {
     }
 
     public boolean hasPackLighting() {
-        return this.terrainOpaque != null && this.terrainOpaque.hasBinding(13);
+        return this.terrain.opaque != null && this.terrain.opaque.hasBinding(13);
     }
-
-    private VkShaderPipeline irisTranslucent;
 
     boolean prepareIris(VkViewport viewport, VkIrisTerrain.Targets targets) {
         this.ensureTerrainPipelines(viewport, this.packLighting.refresh(true));
-        if (!this.terrainOpaque.packOutputs) return false;
-        return targets.blended().length == 0 || (irisTranslucent != null && irisTranslucent.packOutputs);
+        boolean ready = terrain.opaque.packOutputs && (targets.blended().length == 0
+                || (terrain.irisTranslucent != null && terrain.irisTranslucent.packOutputs));
+        if (!ready) terrain.clear();
+        return ready;
     }
 
     void renderOpaque(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
@@ -1080,7 +1034,7 @@ public class VkTerrainRenderer {
         this.uploadUniform(viewport);
         int cap = VkViewport.OPAQUE_DRAW_COUNT;
         int maxDraw = this.fixedCountBudget(this.fbOpaqueDraws, 1024, cap);
-        this.renderTerrain(viewport, frameTargets, viewport.colour, 0, 4 * 3, maxDraw, this.terrainOpaque);
+        this.renderTerrain(viewport, frameTargets, viewport.colour, 0, 4 * 3, maxDraw, this.terrain.opaque);
     }
 
     void renderTemporal(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
@@ -1089,7 +1043,7 @@ public class VkTerrainRenderer {
         if (this.geometry.getSectionCount() == 0) return;
         int cap = VkViewport.TEMPORAL_DRAW_COUNT;
         int maxDraw = this.fixedCountBudget(this.fbTemporalDraws, 256, cap);
-        var pipeline = this.terrainTemporal != null ? this.terrainTemporal : this.terrainOpaque;
+        var pipeline = this.terrain.temporal != null ? this.terrain.temporal : this.terrain.opaque;
         this.renderTerrain(viewport, frameTargets, viewport.colour, TEMPORAL_OFFSET * 5L * 4, 4 * 5, maxDraw, pipeline);
     }
 
@@ -1160,7 +1114,7 @@ public class VkTerrainRenderer {
         //-Dvoxy.directDrawOpaque=true: same six indices, opaque pipeline, to tell a broken
         //pipeline apart from empty geometry.
         VkShaderPipeline[] passPipelines = Boolean.getBoolean("voxy.directDrawOpaque")
-                ? new VkShaderPipeline[] {this.terrainOpaque}
+                ? new VkShaderPipeline[] {this.terrain.opaque}
                 : this.translucentPassPipelines(frameTargets);
         this.gpuTimer.mark(VkGpuTimer.Mark.TRANSLUCENT_START);
         for (var pipeline : passPipelines) {
@@ -1267,7 +1221,7 @@ public class VkTerrainRenderer {
      * timer's log.
      */
     private VkShaderPipeline[] translucentPassPipelines(VkIrisTerrain.DrawTargets frameTargets) {
-        if (frameTargets != null) return new VkShaderPipeline[] {this.irisTranslucent};
+        if (frameTargets != null) return new VkShaderPipeline[] {this.terrain.irisTranslucent};
         boolean depthPass = Boolean.parseBoolean(System.getProperty("voxy.translucentDepthPass", "true"));
         boolean behindWater = this.behindWaterOrderAllowed
                 && Boolean.parseBoolean(System.getProperty("voxy.translucentBehindWater", "true"));
@@ -1283,17 +1237,17 @@ public class VkTerrainRenderer {
         if (!depthPass) {
             this.gpuTimer.translucentOrder("translucentDepthPass=false");
             return new VkShaderPipeline[] {
-                    this.terrainTranslucentFluidWritingDepth, this.terrainTranslucentOtherWritingDepth};
+                    this.terrain.fluidWritingDepth, this.terrain.otherWritingDepth};
         }
         if (!behindWater) {
             this.gpuTimer.translucentOrder("translucentBehindWater=false");
             return new VkShaderPipeline[] {
-                    this.terrainTranslucentFluid, this.terrainTranslucentOther, this.terrainTranslucentDepth};
+                    this.terrain.fluid, this.terrain.other, this.terrain.depth};
         }
         this.gpuTimer.translucentOrder("translucentBehindWater=true");
         return new VkShaderPipeline[] {
-                this.terrainTranslucentFluidDepth, this.terrainTranslucentOtherBehindWater,
-                this.terrainTranslucentFluidNearest, this.terrainTranslucentOther, this.terrainTranslucentOtherDepth};
+                this.terrain.fluidDepth, this.terrain.otherBehindWater,
+                this.terrain.fluidNearest, this.terrain.other, this.terrain.otherDepth};
     }
 
     /**
@@ -1328,23 +1282,6 @@ public class VkTerrainRenderer {
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
                         | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
-    }
-
-    private void freeTranslucentPipelines() {
-        if (this.irisTranslucent != null) {
-            this.irisTranslucent.free();
-            this.irisTranslucent = null;
-            return;
-        }
-        this.terrainTranslucentFluidDepth.free();
-        this.terrainTranslucentOtherBehindWater.free();
-        this.terrainTranslucentFluidNearest.free();
-        this.terrainTranslucentOther.free();
-        this.terrainTranslucentOtherDepth.free();
-        this.terrainTranslucentFluid.free();
-        this.terrainTranslucentDepth.free();
-        this.terrainTranslucentFluidWritingDepth.free();
-        this.terrainTranslucentOtherWritingDepth.free();
     }
 
     /**
@@ -1401,7 +1338,7 @@ public class VkTerrainRenderer {
 
     /** Draw the current world's ocean quads after translucency and before composition. */
     public void renderFlatWaterFinal(VkViewport viewport) {
-        if (this.flatWaterPipeline == null || this.flatWaterBuffer == null) return;
+        if (this.terrain.flatWater == null || this.flatWaterBuffer == null) return;
         var camera = viewport.section;
         int quads = this.geometry.flatWater().writeTo(camera.x, camera.y, camera.z,
                 bytes -> MemoryUtil.memByteBuffer(this.uploadStream.upload(this.flatWaterBuffer, 0, bytes), bytes));
@@ -1429,9 +1366,9 @@ public class VkTerrainRenderer {
                     + viewport.colourSSAO.height + " colour=" + viewport.colour.width + "x"
                     + viewport.colour.height);
         }
-        this.flatWaterPipeline.bind(cmd);
+        this.terrain.flatWater.bind(cmd);
         VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
-        try (var b = this.flatWaterPipeline.binder()) {
+        try (var b = this.terrain.flatWater.binder()) {
             b.ubo(0, this.uniform)
                     .ssbo(1, this.flatWaterBuffer)
                     .push(cmd);
@@ -1536,12 +1473,7 @@ public class VkTerrainRenderer {
         this.translucentGen.free();
         this.cullRaster.free();
         this.copyOpaqueDepth.free();
-        if (this.terrainOpaque != null) {
-            this.terrainOpaque.free();
-            this.freeTranslucentPipelines();
-            if (this.terrainTemporal != null) this.terrainTemporal.free();
-        }
-        if (this.flatWaterPipeline != null) this.flatWaterPipeline.free();
+        this.terrain.clear();
         if (this.flatWaterBuffer != null) this.flatWaterBuffer.free();
         //depthBoundSampler/lightmapSampler come from VkImage2D.createSampler's
         // device-lifetime cache (shared handles); never destroy them per-object

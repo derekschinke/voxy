@@ -4,7 +4,7 @@ The shared Vulkan path passed isolated compute and reverse-Z drawing tests on Sw
 
 ## Results and scope
 
-Logs are under `../verification-26.4/parity-implementation` relative to the repository root. The tests cover changes from fork commit `dfcd3742` through `c879a00a`.
+Logs are under `../verification-26.4/parity-implementation` relative to the repository root. The tests cover changes from fork commit `dfcd3742`, including the follow-up for partial pipeline creation.
 
 | Feature IDs | Changes and evidence |
 | --- | --- |
@@ -14,7 +14,9 @@ Logs are under `../verification-26.4/parity-implementation` relative to the repo
 | co33–34, re47–48 | `40fb311e` adds asynchronous per-level counters and frame and translucency timing. Tests check generated counters, array decoding and pending or missing timing labels. The overlay and timestamp accuracy need a live session. |
 | re03, re09–10, re22 | `d74d937b`, `b164115d` and `c879a00a` protect in-flight descriptors, stage transfers, roll back partial image groups, and keep borrowed Iris targets local to a draw. Java exercises 800,000 descriptor acquisitions with simulated handles and rejects reuse of 1,024 outstanding sets. The native run cycles real allocations and copies. It does not simulate a stalled Minecraft submission or force a driver allocation failure. |
 
-The final run in `vulkan-attachment-validation.log` used an isolated Vulkan 1.2 device and the Khronos synchronization validation layer. Four contexts completed 512 queue dispatches and image lifecycles, four draw-generation batches and 24 dynamic rendering scopes. Each context cleared an 8×8 target, drew a near triangle, ran a depth-only scope and attempted farther triangles in terrain and Iris-style layouts. RGBA8 stayed green and D32 stayed at 0.5. The run ended with zero tracked buffers and zero validation errors.
+A valid opaque-only patch can request a translucent blend the device rejects after the opaque pipeline already exists. The renderer used to release the absent default water pipelines during fallback. `VkTerrainPipelines` now disposes only created handles and invalidates the cache key before a rebuild. `VulkanParityTest` exercised the real blend rejection with simulated handles, a same-format late rebuild, a second partial failure, retry and repeated shutdown. All 17 handles were released once. See `vulkan-fallback.log`.
+
+The runs in `vulkan-attachment-validation.log` and `vulkan-fallback-validation.log` used an isolated Vulkan 1.2 device and the Khronos synchronization validation layer. Four contexts completed 512 queue dispatches and image lifecycles, four draw-generation batches and 24 dynamic rendering scopes. Each context cleared an 8×8 target, drew a near triangle, ran a depth-only scope and attempted farther triangles in terrain and Iris-style layouts. RGBA8 stayed green and D32 stayed at 0.5. The run ended with zero tracked buffers and zero validation errors.
 
 The same attachment fixture passed before the explicit region barriers. Treat the barriers as preventive. A temporary negative control inserted consecutive unsynchronized writes to one buffer. The callback caught the conflict and failed the run in `vulkan-attachment-negative-control.log`. The injected writes are absent from the committed test.
 
