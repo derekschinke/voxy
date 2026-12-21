@@ -17,6 +17,24 @@ public class ModelBakerySubsystem {
     public final ModelFactory factory;
     private final Mapper mapper;
 
+    // A bake can leave the input queue before its upload is published. The
+    // processor is the only writer of these two counters. Sample completion
+    // first and start last so that crossing a whole batch also counts as busy.
+    static final class BakeActivity {
+        private volatile long started, finished;
+        private volatile boolean animationRequested;
+
+        void requestAnimation() { animationRequested = true; }
+        void begin() { started++; animationRequested = false; }
+        void end() { finished++; }
+
+        boolean pending(java.util.function.BooleanSupplier queued) {
+            long done = finished;
+            return queued.getAsBoolean() || animationRequested || started != done;
+        }
+    }
+
+    private final BakeActivity activity = new BakeActivity();
     private final Thread processingThread;
     private volatile boolean isRunning = true;
     private volatile Throwable processingThreadException;
@@ -30,7 +48,9 @@ public class ModelBakerySubsystem {
         this.factory = new ModelFactory(mapper, this.storage);
         this.processingThread = new Thread(()->{//TODO replace this with something good/integrate it into the async processor so that we just have less threads overall
             while (this.isRunning) {
+                this.activity.begin();
                 while (this.factory.processAllThings());
+                this.activity.end();
                 LockSupport.park();
             }
         }, "Model factory processor");
@@ -45,6 +65,10 @@ public class ModelBakerySubsystem {
     }
 
     public void tick() {
+        this.tick(null);
+    }
+
+    public void tick(java.util.function.BooleanSupplier allowUpload) {
         if (this.processingThreadException != null) {
             throw new RuntimeException(this.processingThreadException);
         }
@@ -52,9 +76,10 @@ public class ModelBakerySubsystem {
         //changes needs the bake thread awake to re-bake that fluid's texture.
         var level = net.minecraft.client.Minecraft.getInstance().level;
         if (level != null && this.factory.setClientTick(level.getGameTime())) {
+            this.activity.requestAnimation();
             LockSupport.unpark(this.processingThread);
         }
-        this.factory.processUploads();
+        this.factory.processUploads(allowUpload);
     }
 
     public void shutdown() {
@@ -106,6 +131,10 @@ public class ModelBakerySubsystem {
 
     public boolean areQueuesEmpty() {
         return this.factory.getInflightCount() == 0;
+    }
+
+    public boolean hasCaptureWork() {
+        return this.activity.pending(() -> !this.areQueuesEmpty());
     }
 
     public int getProcessingCount() {

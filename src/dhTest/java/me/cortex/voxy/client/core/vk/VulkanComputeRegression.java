@@ -23,9 +23,11 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 public final class VulkanComputeRegression {
     private record Host(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device, VkQueue graphicsQueue,
-                        int graphicsQueueFamily) implements IVkHost {
+                        int graphicsQueueFamily, GpuFence submitFence) implements IVkHost {
         @Override public VkCommandBuffer frameCommandBuffer() { throw new AssertionError("No Minecraft frame"); }
-        @Override public GpuFence fenceForCurrentSubmit() { throw new AssertionError("Unexpected host submit"); }
+        @Override public GpuFence fenceForCurrentSubmit() {
+            return Objects.requireNonNull(submitFence, "Unexpected host submit");
+        }
     }
 
     public static void main(String[] args) throws IOException {
@@ -82,7 +84,7 @@ public final class VulkanComputeRegression {
                 var device = new VkDevice(address.get(0), gpu, create);
                 try {
                     vkGetDeviceQueue(device, family, 0, address);
-                    var host = new Host(instance, gpu, device, new VkQueue(address.get(0), device), family);
+                    var host = new Host(instance, gpu, device, new VkQueue(address.get(0), device), family, null);
                     long start = System.nanoTime();
                     for (int i = 0; i < 4; i++) exercise(host, i);
                     System.out.printf("PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, %d live buffers, %.1f ms%n",
@@ -102,12 +104,99 @@ public final class VulkanComputeRegression {
     }
 
     private static void exercise(Host host, int batch) throws IOException {
-        var vk = VulkanContext.adopt(host);
+        var gate = new GpuFence() {
+            int polls;
+            boolean closed;
+            long handle;
+
+            @Override public boolean awaitCompletion(long timeout) {
+                if (timeout != 0 || closed) throw new AssertionError("Blocked or stale host fence");
+                polls++;
+                int status = vkGetFenceStatus(host.device, handle);
+                if (status == VK_NOT_READY) return false;
+                check(status, "probe fence poll");
+                return true;
+            }
+
+            @Override public void close() {
+                if (closed || vkGetFenceStatus(host.device, handle) != VK_SUCCESS)
+                    throw new AssertionError("Early or repeated host release");
+                vkDestroyFence(host.device, handle, null);
+                closed = true;
+            }
+        };
+        var vk = VulkanContext.adopt(new Host(host.instance, host.physicalDevice, host.device,
+                host.graphicsQueue, host.graphicsQueueFamily, gate));
         var ctx = new VkFrameCtx(vk);
         try {
             var upload = new VkUploadStream(ctx, 65536);
             var down = new VkDownloadStream(ctx, 65536);
             if (batch == 0) viewJitter(ctx, upload, down);
+
+            // Hold an actual command buffer open, as a second face in the same
+            // Minecraft submit would. Only a zero-time fence poll is permitted.
+            try (var stack = MemoryStack.stackPush()) {
+                var fence = stack.mallocLong(1);
+                check(vkCreateFence(vk.device, VkFenceCreateInfo.calloc(stack).sType$Default(), null, fence), "probe fence");
+                gate.handle = fence.get(0);
+                var allocation = VkCommandBufferAllocateInfo.calloc(stack).sType$Default()
+                        .commandPool(vk.commandPool).level(VK_COMMAND_BUFFER_LEVEL_PRIMARY).commandBufferCount(1);
+                var pointer = stack.mallocPointer(1);
+                check(vkAllocateCommandBuffers(vk.device, allocation, pointer), "probe command buffer");
+                var open = new VkCommandBuffer(pointer.get(0), vk.device);
+                check(vkBeginCommandBuffer(open, VkCommandBufferBeginInfo.calloc(stack).sType$Default()), "probe begin");
+                ctx.beginFrame(open);
+                var payload = new VkBuffer(ctx, 4).fill(123);
+                int[] deliveries = {0};
+                down.download(payload, (ptr, n) -> {
+                    if (MemoryUtil.memGetInt(ptr) != 123) throw new AssertionError("Missing host copy");
+                    deliveries[0]++;
+                });
+                if (ctx.canPrepareCapture()) throw new AssertionError("Reentered active frame");
+                ctx.endFrame();
+                // Test both late registration and normal registration of host copies.
+                if (batch % 2 == 0) down.tick();
+                for (int i = 0; i < 3; i++) {
+                    if (ctx.canPrepareCapture() || gate.closed || deliveries[0] != 0)
+                        throw new AssertionError("Reused an unsubmitted frame");
+                }
+                if (gate.polls == 0) throw new AssertionError("Missing host check");
+                check(vkEndCommandBuffer(open), "probe end");
+                var submit = VkSubmitInfo.calloc(stack).sType$Default().pCommandBuffers(stack.pointers(open));
+                check(vkQueueSubmit(vk.queue, submit, gate.handle), "probe submit");
+                check(vkWaitForFences(vk.device, gate.handle, true, 3_000_000_000L), "probe completion");
+                if (!ctx.canPrepareCapture() || !gate.closed) throw new AssertionError("Host never retired");
+                down.tick();
+                if (deliveries[0] != 1) throw new AssertionError("Missing or repeated host callback");
+                vkFreeCommandBuffers(vk.device, vk.commandPool, open);
+
+                // Expire the same budget immediately after queue submission.
+                // Staging and pending destroys must survive until a later poll.
+                var clock = new java.util.concurrent.atomic.AtomicLong();
+                var budget = new VkCaptureBudget(clock::get);
+                payload.fill(456);
+                down.download(payload, (ptr, n) -> {
+                    if (MemoryUtil.memGetInt(ptr) != 456 || deliveries[0] != 1)
+                        throw new AssertionError("Incorrect capture callback order");
+                    deliveries[0]++;
+                });
+                down.tick();
+                payload.free();
+                ctx.deferDestroy(() -> {
+                    if (deliveries[0] != 2) throw new AssertionError("Destruction before readback");
+                    deliveries[0]++;
+                });
+                clock.set(3_000_000_000L);
+                if (ctx.finishCaptureBatch(budget) || deliveries[0] != 1 || !ctx.capturePending())
+                    throw new AssertionError("Expired batch retired early");
+                check(vkQueueWaitIdle(vk.queue), "late capture completion");
+                if (!ctx.flushImmediateAtFrameStart(new VkCaptureBudget()) || ctx.capturePending()
+                        || deliveries[0] != 3 || !ctx.canPrepareCapture())
+                    throw new AssertionError("Pending capture leaked");
+                ctx.pollRetired();
+                if (deliveries[0] != 3) throw new AssertionError("Duplicate callback");
+                System.out.println("PASS open host submission, callback ordering and deferred capture retirement");
+            }
             if (VulkanDevicePatcher.dynamicRenderingFeatureEnabled() && VkDynamicRendering.available(vk.device)) {
                 attachmentLoads(ctx, down);
             } else if (batch == 0) {

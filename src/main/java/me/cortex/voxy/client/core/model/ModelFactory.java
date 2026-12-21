@@ -398,6 +398,11 @@ public class ModelFactory {
     }
 
     public void processUploads() {
+        this.processUploads(null);
+    }
+
+    void processUploads(java.util.function.BooleanSupplier allowUpload) {
+        if (allowUpload != null && !allowUpload.getAsBoolean()) return;
         var upload = this.uploadResults.poll();
         if (upload==null) return;
 
@@ -414,6 +419,9 @@ public class ModelFactory {
                 } finally {
                     upload.free();
                 }
+                // A producer can keep refilling the queue during capture. End the
+                // texture batch cleanly and leave unconsumed uploads queued.
+                if (allowUpload != null && !allowUpload.getAsBoolean()) break;
                 upload = this.uploadResults.poll();
             } while (upload != null);
         } finally {

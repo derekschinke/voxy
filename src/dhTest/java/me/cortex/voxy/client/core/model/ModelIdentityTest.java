@@ -62,6 +62,20 @@ public final class ModelIdentityTest {
     }
 
     public static void main(String[] args) {
+        var activity = new ModelBakerySubsystem.BakeActivity();
+        check(!activity.pending(() -> false));
+        activity.requestAnimation();
+        check(activity.pending(() -> false));
+        activity.begin();
+        check(activity.pending(() -> false)); // dequeued but not yet published
+        activity.end();
+        check(activity.pending(() -> true)); // upload waiting on render thread
+        check(activity.pending(() -> {
+            activity.begin();
+            activity.end();
+            return false;
+        }));
+        check(!activity.pending(() -> false));
         int[] mappings = {-1};
         var inFlight = new IntOpenHashSet();
         check(ModelFactory.BlockBake.reserve(0, mappings, inFlight));

@@ -7,7 +7,56 @@ import static org.lwjgl.vulkan.VK10.*;
 
 /** Stand-in descriptor handles exercise the actual ring without a Vulkan device. */
 public final class VulkanResourceTest {
+    private static void captureBudget() {
+        var clock = new java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE - 100);
+        var capture = new VkCaptureBudget(clock::get);
+        int[] columns = {0};
+        if (!capture.drainColumns(() -> {
+            clock.addAndGet(500_000_000L);
+            return ++columns[0] < 3;
+        }) || capture.remainingNanos() != 1_500_000_000L)
+            throw new AssertionError("column budget or nanoTime overflow");
+        int batches = 0;
+        while (capture.nextBatch(() -> false)) {
+            // The first readback is quiet, the second queues meshes. Require
+            // two subsequent quiet readbacks before accepting the draw list.
+            capture.afterCallbacks(++batches == 2);
+        }
+        if (batches != 4 || !capture.settled()) throw new AssertionError("early quiet capture");
+        clock.addAndGet(1_500_000_000L);
+        if (capture.settled() || capture.remainingNanos() != 0 ||
+                capture.drainColumns(() -> { throw new AssertionError("late column work"); }))
+            throw new AssertionError("accepted results past deadline");
+
+        var saturated = new VkCaptureBudget(clock::get);
+        int retries = 0;
+        while (saturated.nextBatch(() -> false)) {
+            if (++retries > 512) throw new AssertionError("unbounded batches");
+            saturated.afterCallbacks(true);
+        }
+        if (retries != 512 || saturated.settled() || !saturated.limit().contains("512"))
+            throw new AssertionError("busy worker limit");
+        if (saturated.nextBatch(() -> { throw new AssertionError("late mesh wait"); }))
+            throw new AssertionError("late traversal");
+
+        var timeout = new VkCaptureBudget(clock::get);
+        if (timeout.nextBatch(() -> { clock.addAndGet(3_000_000_000L); return true; }))
+            throw new AssertionError("deadline exceeded in worker wait");
+
+        var interrupted = new VkCaptureBudget(clock::get);
+        Thread.currentThread().interrupt();
+        try {
+            if (interrupted.nextBatch(() -> false) || interrupted.drainColumns(() -> true)
+                    || !Thread.currentThread().isInterrupted())
+                throw new AssertionError("capture did not preserve interruption");
+        } finally {
+            Thread.interrupted();
+        }
+        System.out.println("PASS Vulkan capture handoffs, 512-batch limit, shared deadline and interruption");
+    }
+
     public static void verify() {
+        captureBudget();
         int[] allocations = {0};
         Supplier<long[]> allocate = () -> {
             int start = ++allocations[0] * 32;

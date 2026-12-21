@@ -812,6 +812,7 @@ public class VkTerrainRenderer {
     /** Mirrors MDIC buildDrawCalls: prep -> raster cull -> cmdgen -> translucency sort. */
     public void buildDrawCalls(VkViewport viewport) {
         if (this.geometry.getSectionCount() == 0) return;
+        viewport.captureDrawsInvalid = false;
         var cmd = this.ctx.cmd();
         this.uploadUniform(viewport);
 
@@ -1034,7 +1035,7 @@ public class VkTerrainRenderer {
 
     void renderOpaque(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
         if ((this.pathCalls++ % 120) == 0) me.cortex.voxy.common.Logger.info("Voxy path: opaque");
-        if (this.geometry.getSectionCount() == 0) return;
+        if (viewport.captureDrawsInvalid || this.geometry.getSectionCount() == 0) return;
         this.uploadUniform(viewport);
         int cap = VkViewport.OPAQUE_DRAW_COUNT;
         int maxDraw = this.fixedCountBudget(this.fbOpaqueDraws, 1024, cap);

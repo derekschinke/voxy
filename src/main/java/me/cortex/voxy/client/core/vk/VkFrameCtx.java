@@ -117,6 +117,7 @@ public final class VkFrameCtx {
     /** Enter the render hook: record into MC's frame command buffer. */
     public void beginFrame(VkCommandBuffer mcFrameCommandBuffer) {
         if (this.frameCmd != null) throw new IllegalStateException("Frame already begun");
+        if (this.capturePending()) throw new IllegalStateException("A capture submission is still pending");
         this.frameCmd = mcFrameCommandBuffer;
     }
 
@@ -163,10 +164,20 @@ public final class VkFrameCtx {
      * so a run of stalls cannot flood the log.
      */
     public void flushImmediateAtFrameStart() {
-        if (this.flushImmediate()) {
+        this.flushImmediateAtFrameStart(null);
+    }
+
+    public boolean flushImmediateAtFrameStart(VkCaptureBudget budget) {
+        if (this.capturePending()) {
+            this.pollRetired();
+            if (this.capturePending()) return false;
+        }
+        if (this.immediateCmd != null) {
             this.frameStartStalls++;
+            if (!this.submitAndWait(budget)) return false;
         }
         this.logUnreportedFrameStartStalls();
+        return true;
     }
 
     //Runs on every frame, stall or not: stalls held back by the interval are logged on the first
@@ -190,6 +201,38 @@ public final class VkFrameCtx {
      */
     public boolean flushImmediate() {
         if (this.immediateCmd == null) return false;
+        this.submitAndWait(null);
+        return true;
+    }
+
+    // Only capture submits are allowed to time out. A timed-out command buffer is
+    // still owned by the GPU. The normal retirement queue keeps its staging,
+    // callbacks, descriptors and deferred destroys alive until the fence signals.
+    private final class ImmediateFence implements GpuFence {
+        private final VkCommandBuffer cmd;
+        private final long handle;
+
+        ImmediateFence(VkCommandBuffer cmd, long handle) {
+            this.cmd = cmd;
+            this.handle = handle;
+        }
+
+        @Override public boolean awaitCompletion(long nanos) {
+            int status = vkWaitForFences(ctx.device, handle, true, nanos);
+            if (status == VK_TIMEOUT) return false;
+            check(status, "vkWaitForFences(immediate)");
+            return true;
+        }
+
+        @Override public void close() {
+            vkDestroyFence(ctx.device, handle, null);
+            vkFreeCommandBuffers(ctx.device, ctx.commandPool, cmd);
+        }
+    }
+
+    /** Returns false only when an immediate submission could not retire in the capture budget. */
+    private boolean submitAndWait(VkCaptureBudget budget) {
+        if (this.immediateCmd == null) return true;
         var cmd = this.immediateCmd;
         this.immediateCmd = null;
         try (MemoryStack stack = stackPush()) {
@@ -197,15 +240,28 @@ public final class VkFrameCtx {
             var fci = VkFenceCreateInfo.calloc(stack).sType$Default();
             var pFence = stack.mallocLong(1);
             check(vkCreateFence(this.ctx.device, fci, null, pFence), "vkCreateFence(immediate)");
-            long fence = pFence.get(0);
+            var fence = new ImmediateFence(cmd, pFence.get(0));
             var submit = VkSubmitInfo.calloc(stack).sType$Default()
                     .pCommandBuffers(stack.pointers(cmd));
-            check(vkQueueSubmit(this.ctx.queue, submit, fence), "vkQueueSubmit(immediate)");
-            check(vkWaitForFences(this.ctx.device, fence, true, Long.MAX_VALUE), "vkWaitForFences(immediate)");
-            vkDestroyFence(this.ctx.device, fence, null);
-            vkFreeCommandBuffers(this.ctx.device, this.ctx.commandPool, cmd);
+            int result = vkQueueSubmit(this.ctx.queue, submit, fence.handle);
+            if (result != VK_SUCCESS) {
+                fence.close();
+                check(result, "vkQueueSubmit(immediate)");
+            }
+            long timeout = budget == null ? Long.MAX_VALUE : budget.remainingNanos();
+            if (timeout == 0 || !fence.awaitCompletion(timeout)) {
+                this.inFlight.add(new InFlightFrame(this.frameCounter++, fence));
+                this.anyWorkThisFrame = false;
+                return false;
+            }
+            fence.close();
         }
         return true;
+    }
+
+    /** A timeout skips rendering until the previous Voxy-only submission has retired. */
+    public boolean capturePending() {
+        return !this.inFlight.isEmpty() && this.inFlight.getLast().submitFence instanceof ImmediateFence;
     }
 
     //==================================================================================
@@ -241,26 +297,37 @@ public final class VkFrameCtx {
 
     /** A capture can reuse Voxy buffers only after all previous host submissions have retired. */
     public boolean canPrepareCapture() {
+        return this.canPrepareCapture(new VkCaptureBudget());
+    }
+
+    public boolean canPrepareCapture(VkCaptureBudget budget) {
         if (this.frameCmd != null) return false;
+        this.pollRetired();
+        if (this.capturePending() || budget.remainingNanos() == 0) return false;
         if (!this.inFlight.isEmpty()) {
             // Wait for our own queue marker only. A previous face may still be in a host
             // command buffer that has not been submitted. Never wait for that host fence.
             this.cmd();
-            this.flushImmediate();
+            if (!this.submitAndWait(budget)) return false;
             this.pollRetired();
         }
-        return this.inFlight.isEmpty();
+        return this.inFlight.isEmpty() && budget.remainingNanos() != 0;
     }
 
     /** Deliver readbacks and recycle staging for a completed, Voxy-only capture batch. */
     public void finishCaptureBatch() {
+        this.finishCaptureBatch(null);
+    }
+
+    public boolean finishCaptureBatch(VkCaptureBudget budget) {
         if (this.frameCmd != null || !this.inFlight.isEmpty()) {
             throw new IllegalStateException("A host frame still owns the capture buffers");
         }
-        this.flushImmediate();
+        if (!this.submitAndWait(budget)) return false;
         this.anyWorkThisFrame = false;
         this.retiredCounter = this.frameCounter++;
         this.runRetirement();
+        return true;
     }
 
     /** Hard sync: device idle, then retire EVERYTHING (shutdown / teardown). */

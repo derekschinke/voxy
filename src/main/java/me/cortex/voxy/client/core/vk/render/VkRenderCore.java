@@ -23,6 +23,7 @@ import me.cortex.voxy.client.core.vk.MinecraftVkHost;
 import me.cortex.voxy.client.core.vk.MinecraftVkHostAdapter;
 import me.cortex.voxy.client.core.vk.VkAtlasTextureReader;
 import me.cortex.voxy.client.core.vk.VkBuffer;
+import me.cortex.voxy.client.core.vk.VkCaptureBudget;
 import me.cortex.voxy.client.core.vk.VkDownloadStream;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
@@ -316,7 +317,12 @@ public class VkRenderCore {
         if (FRAME_LOGS.getAndDecrement() > 0) {
             me.cortex.voxy.common.Logger.info("Voxy VK frame cmd=0x" + Long.toHexString(frameCmd.address()));
         }
-        this.frameCtx.flushImmediateAtFrameStart();
+        boolean capture = VoxyClient.isFrexActive();
+        var budget = capture ? new VkCaptureBudget() : null;
+        if (!this.frameCtx.flushImmediateAtFrameStart(budget)) {
+            warnIncompleteCapture("a Voxy GPU submission is still in flight");
+            return;
+        }
         if (me.cortex.voxy.commonImpl.VoxyCommon.IS_MINE_IN_ABYSS) {//same camera trickery as the GL setupViewport
             int sector = (((int) Math.floor(camX) >> 4) + 512) >> 10;
             camX -= sector << 14;//10+4
@@ -342,7 +348,6 @@ public class VkRenderCore {
         viewport.frameId++;
         if (viewport.width <= 0 || viewport.height <= 0) return;
         viewport.ensureTargets();
-        boolean capture = VoxyClient.isFrexActive();
         if (capture && captureBounds == null) {
             captureBounds = new ColumnStreamedBoundStore(size -> new VkBuffer(frameCtx, size));
         } else if (!capture && captureBounds != null) {
@@ -350,16 +355,31 @@ public class VkRenderCore {
             captureBounds = null;
             warnedCaptureLimit = false;
         }
-        boolean prepared = capture && frameCtx.canPrepareCapture();
-        if (prepared) {
-            this.terrainRenderer.prepareView(viewport, targets != null);
-            prepareCapture(viewport);
-        } else if (capture) warnIncompleteCapture("the previous host submission is still open");
+        boolean prepared = false;
+        boolean viewPrepared = false;
+        if (capture) {
+            // Queue copies left by the last host frame before polling its fence.
+            downloadStream.tick();
+            if (frameCtx.canPrepareCapture(budget) && budget.drainColumns(() ->
+                    renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ))) {
+                // Use the same view offset in every capture traversal and draw,
+                // even when a late timeout forces the normal rendering path.
+                this.terrainRenderer.prepareView(viewport, targets != null);
+                viewPrepared = true;
+                prepared = prepareCapture(viewport, budget);
+            } else {
+                warnIncompleteCapture(budget.remainingNanos() == 0 ? budget.limit()
+                        : "the previous host submission is still open");
+            }
+            // On GPU timeout, leave staging and callbacks with the submission.
+            // A later frame polls its fence before touching any of these resources.
+            if (frameCtx.capturePending()) return;
+        }
 
         this.frameCtx.beginFrame(frameCmd);
         try {
             this.gpuTimer.beginFrame();
-            if (!prepared) this.terrainRenderer.prepareView(viewport, targets != null);
+            if (!viewPrepared) this.terrainRenderer.prepareView(viewport, targets != null);
 
             var rt = new VkCompositor.VkViewportRT(viewport,
                     target.getColorTextureView(), target.getDepthTextureView(), target.width, target.height);
@@ -425,8 +445,10 @@ public class VkRenderCore {
 
             //7. dynamic CPU work (uploads recycled, model baking, render distance tracking)
             this.uploadStream.tick();
-            this.renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ);
-            this.modelService.tick();
+            if (!capture || budget.remainingNanos() != 0) {
+                this.renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ);
+                this.modelService.tick(capture ? () -> budget.remainingNanos() != 0 : null);
+            }
             me.cortex.voxy.client.core.rendering.building.VoxyDebugFluidStats.tick();
 
             //8. Minecraft's encoder records a full barrier after each of its own render passes,
@@ -460,8 +482,7 @@ public class VkRenderCore {
 
     // Run before adopting Minecraft's recording buffer. Only Voxy-owned images and buffers
     // participate. The empty depth conservatively includes terrain behind Minecraft geometry.
-    private void prepareCapture(VkViewport viewport) {
-        long start = System.nanoTime();
+    private boolean prepareCapture(VkViewport viewport, VkCaptureBudget budget) {
         var cmd = frameCtx.cmd();
         compositor.offscreenToAttachment(viewport);
         frameCtx.passes().begin(cmd, VkRenderPasses.DEPTH_CLEAR, 0, VK_FORMAT_UNDEFINED,
@@ -471,49 +492,53 @@ public class VkRenderCore {
         compositor.offscreenToSampled(viewport);
         viewport.hiZ.buildMipChain(viewport.depthSampleView, viewport.width, viewport.height);
         viewport.hiZ.pollReferenceCheck(downloadStream);
-        compositor.offscreenToAttachment(viewport);
         boundRenderer.render(viewport, captureBounds);
 
-        // Require a second quiet traversal so the worker can publish results from the first.
-        // Bound retries for worlds still being generated or a worker waiting on the game thread.
-        int quiet = 0;
-        boolean moreColumns;
-        do {
-            moreColumns = renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ);
-        } while (moreColumns && System.nanoTime() - start < 3_000_000_000L);
-        for (int batch = 0; batch < 512; batch++) {
-            // Let the CPU finish the current mesh batch before issuing another GPU
-            // request list. A model upload may unblock those workers, so keep ticking.
-            for (int i = 0; i < 8 && renderGen.hasPendingWork() && modelService.areQueuesEmpty(); i++) {
-                java.util.concurrent.locks.LockSupport.parkNanos(500_000L);
-            }
-            modelService.tick();
+        // Keep the depth image sampleable until command generation. A timeout
+        // during traversal then leaves it in the same state as a normal frame.
+        while (budget.nextBatch(() -> renderGen.hasPendingWork() && modelService.areQueuesEmpty())) {
+            modelService.tick(() -> budget.remainingNanos() != 0);
+            if (budget.remainingNanos() == 0) break;
+            viewport.captureDrawsInvalid = true;
             traverse(viewport);
-            finishCaptureBatch();
-            if (moreColumns || renderGen.hasPendingWork() || nodeManager.hasWork() || !modelService.areQueuesEmpty()) {
-                quiet = 0;
-            } else if (++quiet == 2) {
-                break;
+            if (!finishCaptureBatch(budget)) {
+                warnIncompleteCapture("the traversal fence exceeded the capture deadline");
+                return false;
             }
-            if (System.nanoTime() - start >= 3_000_000_000L || Thread.currentThread().isInterrupted()) break;
+            budget.afterCallbacks(renderGen.hasPendingWork() || nodeManager.hasWork() || modelService.hasCaptureWork());
         }
-        if (quiet < 2) {
-            warnIncompleteCapture("terrain work is still pending (columns=" + moreColumns
-                    + ", nodes=" + nodeManager.hasWork() + ", meshes pending=" + renderGen.hasPendingWork()
+        if (budget.remainingNanos() == 0) {
+            // A model upload or initial depth pass can already have been recorded.
+            // Submit it without waiting, and never reuse invalidated draw offsets.
+            finishCaptureBatch(budget);
+            warnIncompleteCapture(budget.limit());
+            return false;
+        }
+        if (!budget.settled()) {
+            warnIncompleteCapture(budget.limit() + " (nodes=" + nodeManager.hasWork()
+                    + ", meshes pending=" + renderGen.hasPendingWork()
                     + ", models=" + modelService.getProcessingCount() + ")");
         }
 
-        // Updating geometry invalidates last frame's offsets. Generate the replacement commands
-        // before drawing anything, including the current draw counts on MoltenVK.
+        // Updating geometry invalidates last frame's offsets. Obtain the current
+        // draw counts on MoltenVK before issuing any terrain draws.
+        compositor.offscreenToAttachment(viewport);
         terrainRenderer.buildDrawCalls(viewport);
         compositor.offscreenToSampled(viewport);
-        finishCaptureBatch();
+        if (!finishCaptureBatch(budget)) {
+            warnIncompleteCapture("the draw-count fence exceeded the capture deadline");
+            return false;
+        }
+        if (budget.remainingNanos() == 0) warnIncompleteCapture(budget.limit());
+        else if (renderGen.hasPendingWork() || nodeManager.hasWork() || modelService.hasCaptureWork())
+            warnIncompleteCapture("more terrain arrived while the draw list was being built");
+        return true;
     }
 
-    private void finishCaptureBatch() {
+    private boolean finishCaptureBatch(VkCaptureBudget budget) {
         uploadStream.tick();
         downloadStream.tick();
-        frameCtx.finishCaptureBatch();
+        return frameCtx.finishCaptureBatch(budget);
     }
 
     private void warnIncompleteCapture(String reason) {

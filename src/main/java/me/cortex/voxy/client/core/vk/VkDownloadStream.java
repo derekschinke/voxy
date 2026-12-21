@@ -116,6 +116,11 @@ public class VkDownloadStream extends AbstractDownloadStream {
                     new LongArrayList(this.thisFrameAllocations), new ArrayList<>(this.thisFrameDownloadList)));
             this.thisFrameAllocations.clear();
             this.thisFrameDownloadList.clear();
+            // A host submit can have retired between commit() and this tick. In
+            // that case its listener ran before the callbacks entered the queue.
+            if (this.recordFrame < this.ctx.currentFrame() && this.recordFrame <= this.ctx.lastRetiredFrame()) {
+                this.retireUpTo(this.ctx.lastRetiredFrame());
+            }
         }
         //pollRetired() is called once at the end of each frame by VkRenderCore;
         // polling here too was redundant (3x/frame).

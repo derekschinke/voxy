@@ -21,6 +21,9 @@ public class VkViewport extends Viewport<VkViewport> {
 
     private final VkFrameCtx ctx;
 
+    // A capture traversal can replace geometry before its draw list is rebuilt.
+    // Never reuse those old offsets if the batch exceeded its deadline.
+    boolean captureDrawsInvalid;
     public final VkBuffer drawCountCallBuffer;
     public final VkBuffer drawCallBuffer;
     public final VkBuffer positionScratchBuffer;
