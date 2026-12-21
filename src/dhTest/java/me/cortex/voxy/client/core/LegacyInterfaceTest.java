@@ -14,6 +14,12 @@ import me.cortex.voxy.common.util.MemoryBuffer;
 import me.cortex.voxy.common.util.UnsafeUtil;
 import me.cortex.voxy.commonImpl.IWorldGetIdentifier;
 
+import me.cortex.voxy.client.core.model.ModelStore;
+import me.cortex.voxy.client.core.rendering.section.backend.AbstractSectionRenderer;
+import me.cortex.voxy.client.core.rendering.section.backend.mdic.MDICSectionRenderer;
+import me.cortex.voxy.client.core.rendering.section.geometry.BasicSectionGeometryData;
+import me.cortex.voxy.client.core.rendering.section.geometry.IGeometryData;
+
 import java.util.Arrays;
 import java.util.function.Consumer;
 
@@ -24,6 +30,12 @@ public final class LegacyInterfaceTest {
         StreamedBoundStore.class.getConstructor();
         AsyncNodeManager.class.getMethod("tick", GlBuffer.class, NodeCleaner.class);
         NodeCleaner.class.getMethod("tick", GlBuffer.class);
+        MDICSectionRenderer.class.getConstructor(AbstractRenderPipeline.class, ModelStore.class, BasicSectionGeometryData.class);
+        AbstractSectionRenderer.class.getDeclaredConstructor(RenderProperties.class, ModelStore.class, IGeometryData.class);
+        AbstractSectionRenderer.Factory.class.getMethod("create", AbstractRenderPipeline.class, ModelStore.class, IGeometryData.class);
+        AbstractSectionRenderer.FactoryConstructor.class.getMethod("create", AbstractRenderPipeline.class, ModelStore.class, IGeometryData.class);
+        var factory = AbstractSectionRenderer.Factory.create(MDICSectionRenderer.class);
+        if (factory.clz() != MDICSectionRenderer.class) throw new AssertionError("Legacy overload broke factory lookup");
         SoftwareModelTextureBakery.class.getMethod("setupTexture");
         for (Class<?> callback : new Class<?>[]{DownloadStream.DownloadResultConsumer.class, Consumer.class}) {
             DownloadStream.class.getMethod("download", GlBuffer.class, callback);

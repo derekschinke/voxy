@@ -112,6 +112,10 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
     private final GlBuffer statisticsBuffer = new GlBuffer(1024).zero();
 
     private final AbstractRenderPipeline pipeline;
+    public MDICSectionRenderer(AbstractRenderPipeline pipeline, ModelStore store, BasicSectionGeometryData geometryData) {
+        this(pipeline, (IModelStore)store, geometryData);
+    }
+
     public MDICSectionRenderer(AbstractRenderPipeline pipeline, IModelStore modelStore, BasicSectionGeometryData geometryData) {
         super(pipeline.properties, modelStore, geometryData);
         this.pipeline = pipeline;

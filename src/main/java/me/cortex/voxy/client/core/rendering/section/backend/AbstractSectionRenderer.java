@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core.rendering.section.backend;
 
+import me.cortex.voxy.common.Logger;
 
 import me.cortex.voxy.client.core.AbstractRenderPipeline;
 import me.cortex.voxy.client.core.RenderProperties;
@@ -11,7 +12,6 @@ import me.cortex.voxy.client.core.model.ModelStore;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.rendering.section.geometry.IGeometryData;
 import me.cortex.voxy.client.core.util.IrisUtil;
-import me.cortex.voxy.common.Logger;
 import net.minecraft.client.multiplayer.ClientLevel;
 
 import java.lang.reflect.InvocationTargetException;
@@ -19,8 +19,13 @@ import java.util.List;
 
 //Takes in mesh ids from the hierachical traversal and may perform more culling then renders it
 public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends IGeometryData> {
+    @FunctionalInterface
     public interface FactoryConstructor<VIEWPORT extends Viewport<VIEWPORT>, GEODATA extends IGeometryData> {
         AbstractSectionRenderer<VIEWPORT, GEODATA> create(AbstractRenderPipeline pipeline, IModelStore modelStore, GEODATA geometryData);
+
+        default AbstractSectionRenderer<VIEWPORT, GEODATA> create(AbstractRenderPipeline pipeline, ModelStore store, GEODATA geometryData) {
+            return create(pipeline, (IModelStore)store, geometryData);
+        }
     }
 
     public record Factory<VIEWPORT extends Viewport<VIEWPORT>, GEODATA extends IGeometryData>(Class<? extends AbstractSectionRenderer<VIEWPORT, GEODATA>> clz, FactoryConstructor<VIEWPORT, GEODATA> constructor) {
@@ -28,18 +33,29 @@ public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends 
             return this.constructor.create(pipeline, store, (GEODATA) geometryData);
         }
 
+        public AbstractSectionRenderer<VIEWPORT, GEODATA> create(AbstractRenderPipeline pipeline, ModelStore store, IGeometryData geometryData) {
+            return create(pipeline, (IModelStore)store, geometryData);
+        }
+
         public static <VIEWPORT2 extends Viewport<VIEWPORT2>, GEODATA2 extends IGeometryData> Factory<VIEWPORT2, GEODATA2> create(Class<? extends AbstractSectionRenderer<VIEWPORT2, GEODATA2>> clz) {
-            var constructors = clz.getConstructors();
-            if (constructors.length != 1) {
-                Logger.error("Render backend " + clz.getCanonicalName() + " had more then 1 constructor");
-                return null;
+            // Prefer the portable signature when a GL backend also exposes its legacy overload.
+            java.lang.reflect.Constructor<?> selected = null;
+            for (var candidate : clz.getConstructors()) {
+                var params = candidate.getParameterTypes();
+                if (params.length != 3 || params[0] != AbstractRenderPipeline.class
+                        || (params[1] != IModelStore.class && params[1] != ModelStore.class)
+                        || !IGeometryData.class.isAssignableFrom(params[2])) continue;
+                if (selected != null) {
+                    var previous = selected.getParameterTypes();
+                    if (previous[2] != params[2] || previous[1] == params[1]) {
+                        throw new IllegalArgumentException("Ambiguous renderer constructors in " + clz.getName());
+                    }
+                    if (params[1] == ModelStore.class) continue;
+                }
+                selected = candidate;
             }
-            var constructor = constructors[0];
-            var params = constructor.getParameterTypes();
-            if (params.length != 3 || params[0] != AbstractRenderPipeline.class || params[1] != IModelStore.class || !IGeometryData.class.isAssignableFrom(params[2])) {
-                Logger.error("Render backend " + clz.getCanonicalName() + " had invalid constructor");
-                return null;
-            }
+            if (selected == null) throw new IllegalArgumentException("Missing renderer constructor in " + clz.getName());
+            var constructor = selected;
             return new Factory<>(clz, (a,b,c)-> {
                 try {
                     return (AbstractSectionRenderer<VIEWPORT2, GEODATA2>) constructor.newInstance(a,b,c);
@@ -54,6 +70,10 @@ public abstract class AbstractSectionRenderer <T extends Viewport<T>, J extends 
     protected final J geometryManager;
     protected final IModelStore modelStore;
     protected final RenderProperties properties;
+    protected AbstractSectionRenderer(RenderProperties properties, ModelStore store, J geometryManager) {
+        this(properties, (IModelStore)store, geometryManager);
+    }
+
     protected AbstractSectionRenderer(RenderProperties properties, IModelStore modelStore, J geometryManager) {
         this.properties = properties;
         this.geometryManager = geometryManager;
