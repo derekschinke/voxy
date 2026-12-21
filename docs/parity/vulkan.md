@@ -32,7 +32,7 @@ Use JDK 25 and the matching cached 26.4 dependencies. The registered Gradle task
 kit=../verification-26.4/parity-implementation/Voxy-evidence
 out=$(mktemp -d)
 cp=$(python3 "$kit/classpath.py")
-find src/main/java src/dhTest/java/me/cortex/voxy/client/core/vk -name '*.java' > "$out/sources"
+find src/main/java src/dhTest/java -name '*.java' > "$out/sources"
 javac --release 25 -encoding UTF-8 -proc:none -cp "$cp" -d "$out" @"$out/sources"
 java --enable-native-access=ALL-UNNAMED -Dvoxy.standaloneTest=true \
   -cp "$out:$PWD/src/main/resources:$cp" me.cortex.voxy.client.core.vk.render.VulkanParityTest
