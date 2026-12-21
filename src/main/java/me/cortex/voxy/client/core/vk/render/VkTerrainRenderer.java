@@ -665,11 +665,11 @@ public class VkTerrainRenderer {
             flat.colorFormat = fluidPass.colorFormat;
             flat.depthFormat = fluidPass.depthFormat;
             flat.stencilFormat = fluidPass.stencilFormat;
-            flat.depthTest = Boolean.parseBoolean(System.getProperty("voxy.flatWaterDepth", "false"));
+            flat.depthTest = Boolean.parseBoolean(System.getProperty("voxy.flatWaterDepth", Boolean.toString(fluidPass.depthTest)));
             flat.depthWrite = false;
             flat.depthCompare = fluidPass.depthCompare;
             flat.blend = false;
-            flat.stencilTestEqual1 = Boolean.parseBoolean(System.getProperty("voxy.flatWaterStencil", "true"));
+            flat.stencilTestEqual1 = Boolean.parseBoolean(System.getProperty("voxy.flatWaterStencil", Boolean.toString(fluidPass.stencilTestEqual1)));
             flat.stencilWriteAlways1 = false;
             flat.topology = fluidPass.topology;
             flat.colorWrite = true;
