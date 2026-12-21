@@ -801,7 +801,7 @@ public class VkCompositor {
         float mode = FADE_OFF, offset = 0, scale = 0;
         if (hasFade) {
             //OpenGL subtracts sqrt(32*32) = 32 blocks for the horizontal mode.
-            float voxyDistance = VoxyConfig.CONFIG.sectionRenderDistance * 16 * 32 - 32;
+            float voxyDistance = VoxyConfig.CONFIG.renderSections() * 16 * 32 - 32;
             float vanillaDistance = VoxyRenderSystem.getVanillaRenderDistance();
             float start = Math.max(vanillaDistance, voxyDistance * 0.9f);
             float end = Math.max(vanillaDistance, voxyDistance);

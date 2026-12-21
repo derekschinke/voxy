@@ -35,8 +35,8 @@ public class VkSectionGeometryData implements IBasicGeometryData {
                     buffer = new VkBuffer(ctx, capacity);
                 } catch (RuntimeException e) {
                     if (capacity <= (256L << 20)) throw e;
-                    capacity /= 2;
-                    Logger.warn("VK geometry allocation failed, retrying with " + (capacity / (1024 * 1024)) + "MB");
+                    capacity = Math.max(256L << 20, capacity / 2);
+                    Logger.warn("VK geometry allocation failed, retrying with " + (capacity / (1024 * 1024)) + "MB", e);
                 }
             }
             this.geometryBuffer = buffer;

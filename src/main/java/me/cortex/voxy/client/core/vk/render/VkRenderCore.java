@@ -126,7 +126,8 @@ public class VkRenderCore {
             this.renderGen = new RenderGenerationService(world, this.modelService, sm, false);
             cpuRollback.addFirst(this.renderGen::shutdown);
 
-            this.geometryData = new VkSectionGeometryData(this.frameCtx, 1 << 20, geometryCapacity());
+            this.geometryData = new VkSectionGeometryData(this.frameCtx, 1 << 20,
+                    geometryCapacity(System.getProperty("voxy.geometryBufferSizeOverrideMB", ""), vctx.maxStorageBufferRange));
             gpuRollback.addFirst(this.geometryData::free);
             var nodeGpuOps = new VkNodeGpuOps(this.frameCtx, this.uploadStream);
             Runnable releaseNodeOps = nodeGpuOps::free;
@@ -180,7 +181,7 @@ public class VkRenderCore {
             int maxSec = (Minecraft.getInstance().level.getMaxSectionY() - 1) >> 5;
             this.renderDistanceTracker = new RenderDistanceTracker(40, minSec, maxSec,
                     this.nodeManager::addTopLevel, this.nodeManager::removeTopLevel);
-            this.setRenderDistance(VoxyConfig.CONFIG.sectionRenderDistance);
+            this.setRenderDistance(VoxyConfig.CONFIG.renderSections());
 
             this.frameCtx.flushImmediate();
             Logger.info("Voxy pure-Vulkan render core created with " + this.geometryData.getMaxCapacity() + " geometry capacity");
@@ -213,9 +214,27 @@ public class VkRenderCore {
         }
     }
 
-    private static long geometryCapacity() {
-        //Conservative fixed allocation (no sparse residency tricks on VK): 2GB, halved on failure inside VkSectionGeometryData
-        return 2048L << 20;
+    static long geometryCapacity(String override, long maxStorageBufferRange) {
+        // Both the terrain and upload shaders bind the entire allocation as one storage buffer.
+        // The draw command also has a signed 32-bit vertex offset (four vertices per 8-byte quad).
+        long maxMiB = Math.min(4095L, maxStorageBufferRange >>> 20);
+        if (maxMiB < 128) throw new IllegalStateException("Vulkan storage buffer range below 128 MiB");
+        long requested = 2048;
+        if (!override.isBlank()) {
+            try {
+                requested = Long.parseLong(override.trim());
+                if (requested <= 0) throw new NumberFormatException("Expected positive MiB");
+            } catch (NumberFormatException invalid) {
+                Logger.warn("Invalid voxy.geometryBufferSizeOverrideMB '" + override + "', using the Vulkan default", invalid);
+                requested = 2048;
+            }
+        }
+        long capacity = Math.min(maxMiB, Math.max(256, requested));
+        if (capacity != requested) {
+            Logger.warn("Vulkan geometry capacity adjusted from " + requested + " to " + capacity
+                    + " MiB for the device's storage range and the renderer's allocation limits");
+        }
+        return capacity << 20;
     }
 
     //Renders one Voxy frame into MC's frame command buffer. Called from the
@@ -533,7 +552,7 @@ public class VkRenderCore {
         if (Boolean.getBoolean("voxy.debugFogUnstretched")) return 1.0f;
         //sectionRenderDistance counts top-level LOD sections, each 16 * 32 blocks wide. The
         // traversal stops at the same distance.
-        float voxyDistance = VoxyConfig.CONFIG.sectionRenderDistance * 16 * 32;
+        float voxyDistance = VoxyConfig.CONFIG.renderSections() * 16 * 32;
         float minecraftDistance = VoxyRenderSystem.getVanillaRenderDistance();
         if (minecraftDistance <= 1.0f || voxyDistance <= minecraftDistance) return 1.0f;
         return voxyDistance / minecraftDistance;

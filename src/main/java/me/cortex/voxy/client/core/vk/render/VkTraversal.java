@@ -173,7 +173,7 @@ public class VkTraversal {
             final int requestSize = (int) Math.ceil(iFillness * MAX_REQUEST_QUEUE_SIZE);
             MemoryUtil.memPutInt(ptr, Math.max(0, Math.min(MAX_REQUEST_QUEUE_SIZE, requestSize))); ptr += 4;
         }
-        MemoryUtil.memPutFloat(ptr, (float) Math.pow(VoxyConfig.CONFIG.sectionRenderDistance * 16 * 32, 2)); ptr += 4;
+        MemoryUtil.memPutFloat(ptr, (float) Math.pow(VoxyConfig.CONFIG.renderSections() * 16 * 32, 2)); ptr += 4;
         // Keep one-block canopies for up to eight chunks beyond the vanilla boundary.
         // Cap the extra work at 24 chunks even when Minecraft draws farther.
         float detailRadius = Math.min(VoxyRenderSystem.getVanillaRenderDistance() + 8 * 16, 24 * 16);

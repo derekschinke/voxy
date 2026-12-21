@@ -47,6 +47,15 @@ public final class VulkanParityTest {
 
     public static void main(String[] args) throws ReflectiveOperationException {
         blends();
+        long mib = 1L << 20;
+        require(VkRenderCore.geometryCapacity("", 0xffff_ffffL) == 2048 * mib, "default");
+        require(VkRenderCore.geometryCapacity("768", 0xffff_ffffL) == 768 * mib, "override");
+        require(VkRenderCore.geometryCapacity("2048", 512 * mib) == 512 * mib, "SSBO limit");
+        require(VkRenderCore.geometryCapacity("9223372036854775807", 0xffff_ffffL) == 4095 * mib, "overflow");
+        require(VkRenderCore.geometryCapacity("8", 2048 * mib) == 256 * mib, "allocation floor");
+        require(VkRenderCore.geometryCapacity("-1", 0xffff_ffffL) == 2048 * mib, "negative");
+        require(VkRenderCore.geometryCapacity("nan", 0xffff_ffffL) == 2048 * mib, "invalid");
+        rejects(() -> VkRenderCore.geometryCapacity("", 32 * mib), "storage buffer range");
         require(VkIrisTerrain.covers(1024, 768, 1024, 768), "exact target");
         require(VkIrisTerrain.covers(1024, 768, 512, 576), "nonuniform render scale");
         require(!VkIrisTerrain.covers(1024, 768, 1025, 576), "short width");

@@ -32,6 +32,7 @@ public final class VulkanContext {
     public final VkQueue queue;
     public final int queueFamily;
     public final boolean hasDrawIndirectCount;
+    public final long maxStorageBufferRange;
     //MASTER SWITCH for every subgroup-dependent VK path. Keep FALSE.
     //
     //querySubgroupProperties() used to chain a properties struct into
@@ -103,6 +104,7 @@ public final class VulkanContext {
             var props = VkPhysicalDeviceProperties.calloc(stack);
             vkGetPhysicalDeviceProperties(this.physicalDevice, props);
             name = props.deviceNameString();
+            this.maxStorageBufferRange = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
             vendorId = props.vendorID();
             var cpci = VkCommandPoolCreateInfo.calloc(stack).sType$Default()
                     .flags(VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT)
