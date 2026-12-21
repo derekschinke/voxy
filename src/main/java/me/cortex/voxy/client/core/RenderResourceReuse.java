@@ -81,6 +81,7 @@ public class RenderResourceReuse {
                         throw new IllegalStateException("Unable to allocate geometry buffer using workaround, got gl error " + error + ". Failed to allocate buffer of size "+capacity);
                     }
                 } else {
+                    if (buffer != null) buffer.free();
                     throw new IllegalStateException("Unable to allocate geometry buffer, got gl error " + error + ". Failed to allocate buffer of size "+capacity);
                 }
             }
@@ -98,31 +99,29 @@ public class RenderResourceReuse {
     }
 
     private static long getGeometryBufferSize() {
-        long geometryCapacity = Math.min((1L<<(64-Long.numberOfLeadingZeros(Capabilities.INSTANCE.ssboMaxSize-1)))<<1, 1L<<32)-1024/*(1L<<32)-1024*/;
-        if (Capabilities.INSTANCE.isIntel) {
-            geometryCapacity = Math.max(geometryCapacity, 1L<<30);//intel moment, force min 1gb
-        }
-        if (Capabilities.INSTANCE.isNvidia && ThreadUtils.isLinux) {
-            geometryCapacity = Math.min(geometryCapacity, 2000L*1024L*1024L);//nvidia linux moment, force max 2gb heap
-        }
+        var caps = Capabilities.INSTANCE;
+        long available = caps.canQueryGpuMemory ? caps.getFreeDedicatedGpuMemory() : -1;
+        return geometryBudget(caps.ssboMaxSize, available, caps.isNvidia && ThreadUtils.isLinux,
+                System.getProperty("voxy.geometryBufferSizeOverrideMB", ""));
+    }
 
-        geometryCapacity = Math.max(512*1024*1024, geometryCapacity);//min of 512 mb
-
-        //Limit to available dedicated memory if possible
-        if (Capabilities.INSTANCE.canQueryGpuMemory) {
-            //512mb less than avalible,
-            long limit = Capabilities.INSTANCE.getFreeDedicatedGpuMemory() - (long)(1.5*1024*1024*1024);//1.5gb vram buffer
-            // Give a minimum of 512 mb requirement
-            limit = Math.max(512*1024*1024, limit);
-
-            geometryCapacity = Math.min(geometryCapacity, limit);
+    static long geometryBudget(long ssboLimit, long available, boolean linuxNvidia, String override) {
+        // Geometry is one shader-visible block. Each 8-byte quad consumes four signed vertex indices.
+        long limit = Math.min((1L << 32) - 1024, ssboLimit) & ~7L;
+        if (limit < (128L << 20)) throw new IllegalStateException("GL storage block below 128 MiB");
+        if (linuxNvidia) limit = Math.min(limit, 2000L << 20);
+        long capacity = available < 0 ? limit : Math.min(limit, Math.max(512L << 20, available - (1536L << 20)));
+        if (!override.isBlank()) {
+            try {
+                long mib = Long.parseLong(override.trim());
+                if (mib <= 0) throw new NumberFormatException("Expected positive MiB");
+                long selected = Math.min(limit, Math.clamp(mib, 128L, 4096L) << 20);
+                if (selected >> 20 != mib) Logger.warn("Adjusted GL geometry from " + mib + " MiB to " + selected + " bytes");
+                return selected;
+            } catch (NumberFormatException e) {
+                Logger.warn("Invalid voxy.geometryBufferSizeOverrideMB, using the GL default", e);
+            }
         }
-        //geometryCapacity = 1<<28;
-        //geometryCapacity = 1<<30;//1GB test
-        var override = System.getProperty("voxy.geometryBufferSizeOverrideMB", "");
-        if (!override.isEmpty()) {
-            geometryCapacity = Long.parseLong(override)*1024L*1024L;
-        }
-        return geometryCapacity;
+        return capacity & ~7L;
     }
 }

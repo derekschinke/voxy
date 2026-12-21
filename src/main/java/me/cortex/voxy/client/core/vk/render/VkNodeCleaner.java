@@ -121,8 +121,7 @@ public class VkNodeCleaner implements INodeCleaner {
     }
 
     private boolean shouldCleanGeometry() {
-        long remaining = this.nodeManager.getGeometryCapacity() - this.nodeManager.getUsedGeometryCapacity();
-        return remaining < 256_000_000;//If less than 256 mb free memory
+        return INodeCleaner.needsEviction(this.nodeManager.getGeometryCapacity(), this.nodeManager.getUsedGeometryCapacity());
     }
 
     @Override

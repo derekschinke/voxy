@@ -26,6 +26,18 @@ import java.util.function.Consumer;
 public final class LegacyInterfaceTest {
     public static void main(String[] args) throws Exception {
         // Look up the original descriptors without initializing the GPU on the test machine.
+        long mib = 1L << 20;
+        if (RenderResourceReuse.geometryBudget(128*mib, -1, false, "") != 128*mib
+                || RenderResourceReuse.geometryBudget(2048*mib, 2048*mib, false, "invalid") != 512*mib
+                || RenderResourceReuse.geometryBudget(4096*mib, -1, true, "8192") != 2000*mib
+                || RenderResourceReuse.geometryBudget(512*mib, -1, false, Long.toString(Long.MAX_VALUE)) != 512*mib
+                || RenderResourceReuse.geometryBudget(4096*mib, -1, false, " 384 ") != 384*mib)
+            throw new AssertionError("Unsafe GL geometry budget");
+        for (long size : new long[]{128*mib, 256*mib, 512*mib, 2048*mib}) {
+            if (me.cortex.voxy.client.core.rendering.hierachical.INodeCleaner.needsEviction(size, 0)
+                    || !me.cortex.voxy.client.core.rendering.hierachical.INodeCleaner.needsEviction(size, size - 50_000_000))
+                throw new AssertionError("Eviction threshold at " + size);
+        }
         VoxyClient.class.getMethod("initVoxyClient");
         StreamedBoundStore.class.getConstructor();
         AsyncNodeManager.class.getMethod("tick", GlBuffer.class, NodeCleaner.class);
