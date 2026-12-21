@@ -6,6 +6,7 @@ import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.common.config.storage.StorageBackend;
 import me.cortex.voxy.common.config.storage.StorageConfig;
 import me.cortex.voxy.common.util.MemoryBuffer;
+import me.cortex.voxy.common.world.other.Mapper;
 
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -60,8 +61,8 @@ public class ReadonlyCachingLayer extends StorageBackend {
     public Int2ObjectOpenHashMap<byte[]> getIdMappingsData() {
         var mappings = this.onMiss.getIdMappingsData();
         for (var entry : this.cache.getIdMappingsData().int2ObjectEntrySet()) {
-            var previous = mappings.putIfAbsent(entry.getIntKey(), entry.getValue());
-            if (previous != null && !java.util.Arrays.equals(previous, entry.getValue())) {
+            var previous = mappings.put(entry.getIntKey(), entry.getValue());
+            if (previous != null && !Mapper.equivalentMappings(entry.getIntKey(), previous, entry.getValue())) {
                 throw new IllegalStateException("Conflicting cached mapping " + entry.getIntKey());
             }
         }

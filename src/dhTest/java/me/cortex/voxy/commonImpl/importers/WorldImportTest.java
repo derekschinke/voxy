@@ -3,6 +3,7 @@ package me.cortex.voxy.commonImpl.importers;
 import com.mojang.serialization.Lifecycle;
 import me.cortex.voxy.common.config.section.SectionSerializationStorage;
 import me.cortex.voxy.common.config.storage.lmdb.LMDBStorageBackend;
+import me.cortex.voxy.common.config.storage.other.ReadonlyCachingLayer;
 import me.cortex.voxy.common.config.storage.inmemory.MemoryStorageBackend;
 import me.cortex.voxy.common.thread.UnifiedServiceThreadPool;
 import me.cortex.voxy.common.voxelization.VoxelizedSection;
@@ -26,6 +27,7 @@ import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -38,6 +40,7 @@ import org.lwjgl.util.zstd.Zstd;
 import org.tukaani.xz.LZMA2Options;
 import org.tukaani.xz.XZOutputStream;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.nio.ByteBuffer;
@@ -57,6 +60,7 @@ public final class WorldImportTest {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         checkMappingRecovery();
+        checkCachedMigration();
         var biomes = new MappedRegistry<>(Registries.BIOME, Lifecycle.stable());
         var plains = VanillaRegistries.createWorldLookup().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS);
         biomes.register(Biomes.PLAINS, plains.value(), RegistrationInfo.BUILT_IN);
@@ -211,6 +215,39 @@ public final class WorldImportTest {
             mapper.forceResaveStates();
             check(Arrays.equals(bytes.toByteArray(), storage.getIdMappingsData().get(key)), "Lost original modded mapping");
             System.out.println("Unknown modded mapping preserved byte-for-byte through resave");
+        } finally {
+            storage.close();
+        }
+    }
+
+    private static void checkCachedMigration() throws Exception {
+        var source = new MemoryStorageBackend();
+        var cache = new MemoryStorageBackend();
+        var storage = new ReadonlyCachingLayer(cache, source);
+        try {
+            int key = (1 << 30) | 1;
+            byte[] stone = new Mapper.StateEntry(1, Blocks.STONE.defaultBlockState()).serialize();
+            var old = NbtIo.readCompressed(new ByteArrayInputStream(stone), NbtAccounter.create(4096));
+            old.putInt("version", SharedConstants.getCurrentVersion().dataVersion().version() - 1);
+            var bytes = new ByteArrayOutputStream();
+            NbtIo.writeCompressed(old, bytes);
+            source.putIdMapping(key, ByteBuffer.allocateDirect(bytes.size()).put(bytes.toByteArray()).flip());
+            for (int i = 0; i < 2; i++) {
+                var mapper = new Mapper(storage);
+                check(mapper.getBlockStateFromBlockId(1).is(Blocks.STONE), "Migration changed block identity");
+                check(Arrays.equals(cache.getIdMappingsData().get(key), stone), "Missing migrated cache entry");
+                check(Arrays.equals(source.getIdMappingsData().get(key), bytes.toByteArray()), "Rewrote read-only source");
+                mapper.close();
+            }
+            byte[] dirt = new Mapper.StateEntry(1, Blocks.DIRT.defaultBlockState()).serialize();
+            cache.putIdMapping(key, ByteBuffer.allocateDirect(dirt.length).put(dirt).flip());
+            try {
+                new Mapper(storage);
+                throw new AssertionError("Conflicting cache state accepted");
+            } catch (IllegalStateException expected) {
+                check(expected.getMessage().contains("Conflicting cached mapping"), "Unexpected cache failure");
+            }
+            System.out.println("Read-through migration reopened with unchanged source and rejected conflicting block");
         } finally {
             storage.close();
         }

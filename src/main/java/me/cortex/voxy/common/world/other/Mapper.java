@@ -26,6 +26,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -112,13 +113,27 @@ public class Mapper {
         this.newBiomeCallback = biomeCallback;
     }
 
+    /** A writable cache may hold a migrated encoding of the same ID as the read-only source. */
+    public static boolean equivalentMappings(int key, byte[] first, byte[] second) {
+        if (Arrays.equals(first, second)) return true;
+        int id = key & ((1 << 30) - 1);
+        return switch (key >>> 30) {
+            case BLOCK_STATE_TYPE -> {
+                boolean[] migrated = new boolean[1];
+                var a = StateEntry.deserialize(id, first, migrated);
+                var b = StateEntry.deserialize(id, second, migrated);
+                // Missing mods and partial decodes can collapse distinct blocks to the same fallback.
+                yield !a.incomplete && !b.incomplete && !a.state.isAir() && a.state == b.state;
+            }
+            case BIOME_TYPE -> {
+                String biome = BiomeEntry.deserialize(id, first).biome;
+                yield biome != null && biome.equals(BiomeEntry.deserialize(id, second).biome);
+            }
+            default -> false;
+        };
+    }
+
     private void loadFromStorage() {
-        //TODO:FIXME:CRITICAL, this whole thing is like mega mega borked in the new update and causes massive insane issues, TODO FIXIT
-
-        //TODO: FIXME: have/store the minecraft version the mappings are from (the data version)
-        // SharedConstants.getGameVersion().dataVersion().id()
-        // then use this to create an update path instead
-
         var mappings = this.storage.getIdMappingsData();
         List<StateEntry> sentries = new ArrayList<>();
         List<BiomeEntry> bentries = new ArrayList<>();
