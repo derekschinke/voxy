@@ -20,6 +20,7 @@ import java.util.zip.ZipOutputStream;
 public final class ImportLifecycleTest {
     public static void main(String[] args) throws Exception {
         testRegions();
+        testRegionBounds();
         testCancel();
         testServiceShutdown();
     }
@@ -81,6 +82,35 @@ public final class ImportLifecycleTest {
         var last = chunks.getLast();
         check(last.codec() == 3 && last.x() == -32 && last.z() == 64
                 && Arrays.equals(last.bytes(), new byte[]{3, 4, 5}), "Inline data");
+    }
+
+    private static void testRegionBounds() throws IOException {
+        int limit = 1 << 24;
+        for (int coordinate : new int[]{-limit - 1, -limit, limit - 1, limit}) {
+            for (boolean xAxis : new boolean[]{true, false}) {
+                int x = xAxis ? coordinate : 0;
+                int z = xAxis ? 0 : coordinate;
+                int slot = (x & 31) | ((z & 31) << 5);
+                byte[] region = new byte[3 * 4096];
+                ByteBuffer.wrap(region).putInt(slot * 4, (2 << 8) | 1)
+                        .position(8192).putInt(2).put((byte) 3).put((byte) 7);
+                var chunks = new ArrayList<RegionReader.Chunk>();
+                try {
+                    RegionReader.read(new ByteArrayInputStream(region), region.length, x >> 5, z >> 5,
+                            name -> { throw new AssertionError(name); }, () -> true,
+                            chunks::add, reason -> { throw new AssertionError(reason); });
+                } catch (IOException failure) {
+                    check(failure.getMessage().contains("storage range") && chunks.isEmpty()
+                            && (coordinate < -limit || coordinate >= limit), "Unexpected region rejection");
+                    continue;
+                }
+                check(chunks.size() == 1 && chunks.getFirst().x() == x && chunks.getFirst().z() == z,
+                        "Boundary chunk missing");
+                long packed = WorldEngine.getWorldSectionId(0, x >> 1, 0, z >> 1);
+                check(WorldEngine.getX(packed) == (x >> 1) && WorldEngine.getZ(packed) == (z >> 1),
+                        "Out-of-range chunk wrapped into a different section");
+            }
+        }
     }
 
     private static void testCancel() throws Exception {

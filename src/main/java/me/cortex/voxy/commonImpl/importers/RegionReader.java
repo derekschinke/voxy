@@ -13,6 +13,8 @@ import java.util.function.Consumer;
 final class RegionReader {
     private static final int SECTOR_SIZE = 4096;
     private static final int MAX_EXTERNAL_BYTES = 64 << 20;
+    // Level zero has signed 24-bit X/Z coordinates. Each region spans 32 chunks or 16 sections.
+    private static final int REGION_LIMIT = (1 << 23) / 16;
     private record Location(int slot, int start, int count) {}
     record Chunk(int x, int z, int codec, byte[] bytes) {}
     interface ExternalStream {
@@ -23,6 +25,9 @@ final class RegionReader {
 
     static void read(InputStream input, long size, int rx, int rz, ExternalStream external,
                      BooleanSupplier running, Consumer<Chunk> submit, Consumer<String> reject) throws IOException {
+        if (rx < -REGION_LIMIT || rx >= REGION_LIMIT || rz < -REGION_LIMIT || rz >= REGION_LIMIT) {
+            throw new IOException("Region coordinates exceed Voxy storage range: " + rx + ", " + rz);
+        }
         if (size < 2L * SECTOR_SIZE) throw new IOException("Missing region header");
         var stream = new DataInputStream(new BufferedInputStream(input, 64 << 10));
         var locations = new ArrayList<Location>();
