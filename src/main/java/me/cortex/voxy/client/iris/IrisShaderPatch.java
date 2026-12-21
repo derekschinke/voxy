@@ -19,6 +19,7 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
@@ -37,12 +38,10 @@ public class IrisShaderPatch {
         public Int2ObjectOpenHashMap<String> deserialize(JsonElement json, Type typeOfT, JsonDeserializationContext context) throws JsonParseException {
             Int2ObjectOpenHashMap<String> ret = new Int2ObjectOpenHashMap<>();
             if (json==null) return null;
-            try {
-                for (var entry : json.getAsJsonObject().entrySet()) {
-                    ret.put(Integer.parseInt(entry.getKey()), entry.getValue().getAsString());
-                }
-            } catch (Exception e) {
-                Logger.error(e);
+            for (var entry : json.getAsJsonObject().entrySet()) {
+                int index = Integer.parseInt(entry.getKey());
+                if (index < -1 || ret.containsKey(index)) throw new JsonParseException("Invalid SSBO index " + entry.getKey());
+                ret.put(index, string(entry.getValue(), "ssbos." + index));
             }
             return ret;
         }
@@ -52,34 +51,40 @@ public class IrisShaderPatch {
         public Object2ObjectLinkedOpenHashMap<String, String> deserialize(JsonElement json, Type typeOfT, JsonDeserializationContext context) throws JsonParseException {
             Object2ObjectLinkedOpenHashMap<String, String> ret = new Object2ObjectLinkedOpenHashMap<>();
             if (json==null) return null;
-            try {
-                if (json.isJsonArray()) {
-                    for (var entry : json.getAsJsonArray()) {
-                        var name = entry.getAsString();
-                        var type = "sampler2D";
-                        if (name.matches("shadowtex")) {
-                            type = "sampler2DShadow";
-                        }
-                        ret.put(name, type);
-                    }
-                } else {
-                    for (var entry : json.getAsJsonObject().entrySet()) {
-                        String type = "sampler2D";
-                        if (entry.getValue().isJsonNull()) {
-                            if (entry.getKey().matches("shadowtex")) {
-                                type = "sampler2DShadow";
-                            }
-                        } else {
-                            type = entry.getValue().getAsString();
-                        }
-                        ret.put(entry.getKey(), type);
-                    }
+            if (json.isJsonArray()) {
+                for (var entry : json.getAsJsonArray()) {
+                    String name = string(entry, "samplers");
+                    ret.put(name, defaultType(name));
                 }
-            } catch (Exception e) {
-                Logger.error(e);
+            } else {
+                for (var entry : json.getAsJsonObject().entrySet()) {
+                    String name = entry.getKey();
+                    String type = entry.getValue().isJsonNull() ? defaultType(name) : string(entry.getValue(), "samplers." + name);
+                    ret.put(name, type);
+                }
             }
+            ret.forEach((name, type) -> {
+                if (!identifier(name) || !type.matches("[iu]?sampler[a-zA-Z0-9_]+")) {
+                    throw new JsonParseException("Invalid sampler " + type + " " + name);
+                }
+            });
             return ret;
         }
+    }
+
+    private static String defaultType(String name) {
+        return "shadowtex".equals(name) ? "sampler2DShadow" : "sampler2D";
+    }
+
+    private static boolean identifier(String value) {
+        return value != null && value.matches("[a-zA-Z_][a-zA-Z0-9_]*");
+    }
+
+    private static String string(JsonElement value, String field) {
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString() || value.getAsString().isBlank()) {
+            throw new JsonParseException("Expected a non-empty string for " + field);
+        }
+        return value.getAsString();
     }
 
     public record BlendState(int buffer, boolean off, int sRGB, int dRGB, int sA, int dA) {
@@ -105,62 +110,46 @@ public class IrisShaderPatch {
                 case "GL_DST_COLOR" -> GL_DST_COLOR;
                 case "GL_ONE_MINUS_DST_COLOR" -> GL_ONE_MINUS_DST_COLOR;
                 case "GL_SRC_ALPHA_SATURATE" -> GL_SRC_ALPHA_SATURATE;
+                case "GL_CONSTANT_COLOR" -> GL_CONSTANT_COLOR;
+                case "GL_ONE_MINUS_CONSTANT_COLOR" -> GL_ONE_MINUS_CONSTANT_COLOR;
+                case "GL_CONSTANT_ALPHA" -> GL_CONSTANT_ALPHA;
+                case "GL_ONE_MINUS_CONSTANT_ALPHA" -> GL_ONE_MINUS_CONSTANT_ALPHA;
+                case "GL_SRC1_ALPHA" -> GL_SRC1_ALPHA;
                 case "GL_SRC1_COLOR" -> GL_SRC1_COLOR;
                 case "GL_ONE_MINUS_SRC1_COLOR" -> GL_ONE_MINUS_SRC1_COLOR;
                 case "GL_ONE_MINUS_SRC1_ALPHA" -> GL_ONE_MINUS_SRC1_ALPHA;
-                default -> {
-                    Logger.error("Unknown blend option " + type);
-                    yield -1;
-                }
+                default -> throw new JsonParseException("Unknown blend factor " + type);
             };
         }
-        @Override
-        public Int2ObjectMap<BlendState> deserialize(JsonElement json, Type typeOfT, JsonDeserializationContext context) throws JsonParseException {
-            if (json==null) return null;
-            Int2ObjectMap<BlendState> ret = new Int2ObjectOpenHashMap<>();
-            try {
-                if (json.isJsonPrimitive()) {
-                    if (json.getAsString().equalsIgnoreCase("off")) {
-                        ret.put(-1, BlendState.ALL_OFF);
-                        return ret;
-                    }
-                } else if (json.isJsonObject()) {
-                    for (var entry : json.getAsJsonObject().entrySet()) {
-                        int buffer = Integer.parseInt(entry.getKey());
-                        BlendState state = null;
-                        var val = entry.getValue();
-                        List<String> bs = null;
-                        if (val.isJsonArray()) {
-                            bs = val.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList();
-                        } else if (val.isJsonPrimitive()) {
-                            var str = val.getAsString().trim();
-                            if (str.equalsIgnoreCase("off")) {
-                                state = new BlendState(buffer, true, 0,0,0,0);
-                            } else {
-                                var parts = str.split("\\s+");
-                                if (parts.length < 4) {
-                                    state = new BlendState(buffer, true, -1, -1, -1, -1);
-                                } else {
-                                    bs = List.of(parts);
-                                }
-                            }
-                        } else {
-                            Logger.error("Unknown blend state "+val);
-                            state = null;
-                        }
-                        if (bs != null) {
-                            int[] v = bs.stream().mapToInt(BlendStateDeserializer::parseType).toArray();
-                            state = new BlendState(buffer, false, v[0], v[1], v[2], v[3]);
-                        }
-                        ret.put(buffer, state);
-                    }
-                    return ret;
-                }
-            } catch (Exception e) {
-                Logger.error(e);
+
+        private static BlendState rule(int buffer, JsonElement value) {
+            List<String> factors;
+            if (value.isJsonArray()) {
+                factors = value.getAsJsonArray().asList().stream()
+                        .map(element -> string(element, "blend factor")).toList();
+            } else {
+                String text = string(value, "blending." + buffer).trim();
+                if (text.equalsIgnoreCase("off")) return new BlendState(buffer, true, 0, 0, 0, 0);
+                factors = List.of(text.split("\\s+"));
             }
-            Logger.error("Failed to parse blend state: " + json);
-            return ret;
+            if (factors.size() != 4) throw new JsonParseException("Expected four blend factors for output " + buffer);
+            return new BlendState(buffer, false, parseType(factors.get(0)), parseType(factors.get(1)),
+                    parseType(factors.get(2)), parseType(factors.get(3)));
+        }
+
+        @Override
+        public Int2ObjectMap<BlendState> deserialize(JsonElement json, Type typeOfT, JsonDeserializationContext context) {
+            var result = new Int2ObjectOpenHashMap<BlendState>();
+            if (json.isJsonObject()) {
+                for (var entry : json.getAsJsonObject().entrySet()) {
+                    int buffer = Integer.parseInt(entry.getKey());
+                    if (result.containsKey(buffer)) throw new JsonParseException("Duplicate blend output " + buffer);
+                    result.put(buffer, rule(buffer, entry.getValue()));
+                }
+            } else {
+                result.put(-1, rule(-1, json));
+            }
+            return result;
         }
     }
 
@@ -184,38 +173,38 @@ public class IrisShaderPatch {
         public boolean skipShaderDepthHackFix;
         public boolean useDynamicFarPlane;
         //public boolean deferTranslucentRendering;
-        public String checkValid() {
-            if (this.translucentDrawBuffers == null) {
-                return "Translucent draw buffers are null";
+        private static void checkTargets(int[] targets, String name) {
+            if (targets == null) throw new JsonParseException("Missing " + name);
+            var seen = new HashSet<Integer>();
+            for (int index : targets) {
+                if (index < 0 || !seen.add(index)) throw new JsonParseException("Invalid " + name + " index " + index);
             }
-            if (this.blending != null) {
-                int i = 0;
-                for (BlendState state : this.blending.values()) {
-                    if (state == null) return "Invalid blend rule at index " + i;
-                    if (state.buffer != -1 && (state.buffer<0||this.translucentDrawBuffers.length<=state.buffer)) {
-                        if (state.buffer<0) {
-                            return "Blending buffer is <0 at index: " + i;
-                        } else {
-                            return "Blending buffer index out of bounds at "+i+" was "+state.buffer+" maximum is " +(this.translucentDrawBuffers.length-1);
-                        }
+        }
+
+        void validate() {
+            if (version != VERSION) throw new JsonParseException("Expected patch version " + VERSION + ", got " + version);
+            if (opaquePatchData == null || opaquePatchData.isBlank()) throw new JsonParseException("Missing opaque shader");
+            if (uniforms == null) throw new JsonParseException("Missing uniforms");
+            for (String name : uniforms) {
+                if (!identifier(name)) throw new JsonParseException("Invalid uniform " + name);
+            }
+            checkTargets(opaqueDrawBuffers, "opaqueDrawBuffers");
+            checkTargets(translucentDrawBuffers, "translucentDrawBuffers");
+            if (blending != null) {
+                for (int index : blending.keySet()) {
+                    if (index < -1 || index >= translucentDrawBuffers.length) {
+                        throw new JsonParseException("Blend output " + index + " out of bounds");
                     }
-                    i++;
                 }
             }
-            if (this.opaquePatchData == null) {
-                return "Opaque patch data is null";
+            if (renderScale != null) {
+                if (renderScale.length > 2) throw new JsonParseException("Expected one or two renderScale components");
+                for (float scale : renderScale) {
+                    if (!Float.isFinite(scale) || scale <= 0) throw new JsonParseException("Invalid renderScale " + scale);
+                }
             }
-            if (this.uniforms == null) {
-                return "Uniforms are null";
-            }
-            if (this.opaqueDrawBuffers == null) {
-                return "Opaque draw buffers are null";
-            }
-            return null;
         }
     }
-
-
 
     private final PatchGson patchData;
     private final ShaderPack pack;
@@ -273,7 +262,8 @@ public class IrisShaderPatch {
             return new float[]{1,1};
         }
         if (this.patchData.renderScale.length == 1) {
-            return new float[]{this.patchData.renderScale[0],this.patchData.renderScale[0]};
+            float scale = Math.max(0.01f, this.patchData.renderScale[0]);
+            return new float[]{scale, scale};
         }
         return new float[]{Math.max(0.01f,this.patchData.renderScale[0]),Math.max(0.01f,this.patchData.renderScale[1])};
     }
@@ -339,78 +329,19 @@ public class IrisShaderPatch {
             return null;
         }
 
-        //Escape things
-        voxyPatchData = voxyPatchData.replace("\\", "\\\\");
-
-        PatchGson patchData = null;
+        IrisShaderPatch patch;
         try {
-            //TODO: basicly find any "commented out" quotation marks and escape them (if the line, when stripped starts with a // or /* then escape all quotation marks in that line)
-            {
-                StringBuilder builder = new StringBuilder(voxyPatchData.length());
-                //Rebuild the patch, replacing commented out " with \"
-                for (var line : voxyPatchData.split("\n")) {
-                    int idx = line.indexOf("//");
-                    if (idx != -1) {
-                        builder.append(line, 0, idx);
-                        builder.append(line.substring(idx).replace("\"","\\\""));
-                    } else {
-                        builder.append(line);
-                    }
-                    builder.append("\n");
-                }
-                voxyPatchData = builder.toString();
-            }
-
-            //Stupid chunk fade in patch (should probably just breaks
-            voxyPatchData = voxyPatchData.replaceAll("void _cfi_ignoreMarker\\(\\) \\{\\}", "");
-
-            patchData = GSON.fromJson(voxyPatchData, PatchGson.class);
-            if (patchData == null) {
-                throw new IllegalStateException("Voxy patch json returned null, this is most likely due to malformed json file");
-            }
-
-            {//Inject data from the auxilery files if they are present
-                var opaque = sourceProvider.apply(directory.resolve("voxy_opaque.glsl"));
-                if (opaque != null) {
-                    Logger.info("External opaque shader patch applied");
-                    patchData.opaquePatchData = opaque;
-                }
-                var translucent = sourceProvider.apply(directory.resolve("voxy_translucent.glsl"));
-                if (translucent != null) {
-                    Logger.info("External translucent shader patch applied");
-                    patchData.translucentPatchData = translucent;
-                }
-                //This might be ok? not.. sure if is nice or not
-                var taa = sourceProvider.apply(directory.resolve("voxy_taa.glsl"));
-                if (taa != null) {
-                    Logger.info("External taa shader patch applied");
-                    patchData.taaOffset = taa;
-                }
-            }
-
-            var invalidPatchDataReason = patchData.checkValid();
-            if (invalidPatchDataReason!=null) {
-                throw new IllegalStateException("voxy json patch not valid: " + invalidPatchDataReason);
-            }
-        } catch (Exception e) {
-            patchData = null;
-            Logger.error("Failed to parse patch data gson, dumping json",e);
+            patch = parse(ipack, voxyPatchData, name -> sourceProvider.apply(directory.resolve(name)));
+        } catch (RuntimeException e) {
+            Logger.error("Failed to parse Voxy shader patch", e);
             try {
                 Files.writeString(Path.of("JSON_DUMP.txt"), voxyPatchData);
-            } catch (IOException j) {
-                throw new RuntimeException(j);
+            } catch (IOException failure) {
+                e.addSuppressed(failure);
             }
-            throw new ShaderLoadError("Failed to parse patch data gson, dumping json",e);
+            throw new ShaderLoadError("Failed to parse Voxy shader patch", e);
         }
-        if (patchData == null) {
-            return null;
-        }
-        if (patchData.version != VERSION) {
-            Logger.error("Shader has voxy patch data, but patch version is incorrect. expected " + VERSION + " got "+patchData.version);
-            throw new IllegalStateException("Shader version mismatch expected " + VERSION + " got "+patchData.version);
-        }
-
-
+        var patchData = patch.patchData;
         if (me.cortex.voxy.client.core.util.IrisUtil.usesPackFragments()) {
             patchData.opaquePatchData = PackUniforms.splitDeclarations(patchData.opaquePatchData);
             patchData.translucentPatchData = PackUniforms.splitDeclarations(patchData.translucentPatchData);
@@ -424,9 +355,52 @@ public class IrisShaderPatch {
             }
         }
 
-        return new IrisShaderPatch(patchData, ipack);
+        return patch;
     }
 
+    // Parse independently of the active renderer. Fail the entire patch before
+    // allocating any GPU resources, even when one invalid rule follows valid ones.
+    static IrisShaderPatch parse(ShaderPack pack, String json, Function<String, String> external) {
+        json = json.replace("void _cfi_ignoreMarker() {}", "");
+        PatchGson data;
+        try {
+            data = GSON.fromJson(json, PatchGson.class);
+        } catch (JsonSyntaxException original) {
+            // Older packs embed preprocessed GLSL in a multiline string, including
+            // raw backslashes and unescaped quotes inside shader comments.
+            StringBuilder escaped = new StringBuilder(json.length());
+            for (String line : json.replace("\\", "\\\\").split("\n")) {
+                int comment = line.indexOf("//");
+                if (comment >= 0) {
+                    escaped.append(line, 0, comment).append(line.substring(comment).replace("\"", "\\\""));
+                } else {
+                    escaped.append(line);
+                }
+                escaped.append('\n');
+            }
+            try {
+                data = GSON.fromJson(escaped.toString(), PatchGson.class);
+            } catch (RuntimeException failure) {
+                failure.addSuppressed(original);
+                throw failure;
+            }
+        }
+        if (data == null) throw new JsonParseException("Missing Voxy shader patch");
+        data.opaquePatchData = source(external, "voxy_opaque.glsl", data.opaquePatchData);
+        data.translucentPatchData = source(external, "voxy_translucent.glsl", data.translucentPatchData);
+        data.taaOffset = source(external, "voxy_taa.glsl", data.taaOffset);
+        data.validate();
+        return new IrisShaderPatch(data, pack);
+    }
+
+    private static String source(Function<String, String> external, String name, String inline) {
+        String override = external.apply(name);
+        if (override != null && !override.isBlank()) {
+            Logger.info("External shader patch applied: " + name);
+            return override;
+        }
+        return inline == null || inline.isBlank() ? null : inline;
+    }
 
     private static String stupidEvilHackFixForRevZThatReallyShouldntExistOrBeDoneEverNeedsFixing(String scr) {
         if (scr == null) return null;

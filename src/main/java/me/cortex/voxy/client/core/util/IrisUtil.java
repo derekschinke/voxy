@@ -57,8 +57,10 @@ public class IrisUtil {
     }
     public static void reload() {
         // Iris must rebuild the pack's VOXY branches when rendering changes.
-        if (supportsOpenGlShaders() || (IRIS_INSTALLED && VoxyGraphicsBackend.usesNativeVulkanRenderer()
-                && !Boolean.getBoolean("voxy.disableIrisIntegration"))) reload0();
+        // Include the transition to disabled, when Gl41VoxyFrame.enabled() is already false.
+        if (supportsOpenGlShaders() || (usesPackFragments()
+                && !Boolean.getBoolean("voxy.disableIrisIntegration")
+                && !(VoxyClient.usesGl41() && Boolean.getBoolean("voxy.disablePackLighting")))) reload0();
     }
 
     private static void reload0() {
@@ -91,7 +93,7 @@ public class IrisUtil {
         return IRIS_INSTALLED && irisShadersEnabledInConfig0();
     }
     public static void disableIrisShaders() {
-        if (supportsOpenGlShaders()) disableIrisShaders0();
+        if (IRIS_INSTALLED && (VoxyClient.usesGl41() || supportsOpenGlShaders())) disableIrisShaders0();
     }
     private static void disableIrisShaders0() {
         IrisApi.getInstance().getConfig().setShadersEnabledAndApply(false);//Disable shaders
