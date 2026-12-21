@@ -131,6 +131,12 @@ public final class WorldSection {
         return ((int)ATOMIC_STATE_HANDLE.get(this))>>1;
     }
 
+    // Only the last release can reserve a save. A running save still owns its reference
+    // after the worker clears inSaveQueue and until it finishes writing.
+    boolean tryAcquireIfIdle() {
+        return ATOMIC_STATE_HANDLE.compareAndSet(this, 1, 3);
+    }
+
     public int release() {
         return release(true, 0);
     }

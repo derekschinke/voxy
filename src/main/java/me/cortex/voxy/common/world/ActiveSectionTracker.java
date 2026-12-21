@@ -38,6 +38,7 @@ public final class ActiveSectionTracker {
     private final Long2ObjectOpenHashMap<VolatileHolder<WorldSection>>[] loadedSectionCache;
     private final StampedLock[] locks;
     private final SectionLoader loader;
+    private final WorldEngine.ISectionSaveCallback saver;
 
     private final int lruSize;
     private final StampedLock lruLock = new StampedLock();
@@ -50,9 +51,15 @@ public final class ActiveSectionTracker {
         this(numSlicesBits, loader, cacheSize, null);
     }
 
-    @SuppressWarnings("unchecked")
     public ActiveSectionTracker(int numSlicesBits, SectionLoader loader, int cacheSize, WorldEngine engine) {
+        this(numSlicesBits, loader, cacheSize, engine, engine == null ? null : WorldEngine::saveSection);
+    }
+
+    @SuppressWarnings("unchecked")
+    ActiveSectionTracker(int numSlicesBits, SectionLoader loader, int cacheSize, WorldEngine engine,
+                         WorldEngine.ISectionSaveCallback saver) {
         this.engine = engine;
+        this.saver = saver;
 
         this.loader = loader;
         this.loadedSectionCache = new Long2ObjectOpenHashMap[1<<numSlicesBits];
@@ -206,31 +213,9 @@ public final class ActiveSectionTracker {
 
     void tryUnload(WorldSection section, int hints) {
         if (this.engine != null) this.engine.lastActiveTime = System.currentTimeMillis();
-        if (section.shouldSave()&&this.engine!=null) {
-            if (section.tryAcquire()) {
-                VarHandle.loadLoadFence();
-                if (section.shouldSave()) {//If we should try enqueue
-                    if (!this.engine.saveSection(section, false, true)) {
-                        //we didnt enqueue the section in the save queue so we must unload it manually
-                        Logger.info("section raced to into save queue, we lost");
-                        section.release(true, hints);//We need to try unload cause else we may loose state
-                    } else {
-                        //section is queued, and we gave it the acquired section, so we can just return
-                        return;//We just return
-                    }
-                } else {
-                    Logger.warn("section raced to save queue, we lost");
-                    section.release(true, hints);//Unload cause we need to retry the whole thing again
-                }
-            } else {
-                if (section.shouldSave()) {
-                    //This is bad
-                    Logger.error("failed to acquire section, but we need to save, this is really bad");
-                } else {
-                    Logger.info("raced section");
-                }
-            }
-            return;//If we reach here, we need to just return, unload pipeline will be taken care of elsewhere
+        if (this.saver != null && section.shouldSave()) {
+            this.trySave(section, hints);
+            return;
         }
 
         if (section.getRefCount() != 0) {
@@ -245,43 +230,12 @@ public final class ActiveSectionTracker {
             lock.unlockWrite(stamp);
             return;
         }
-        boolean shouldRetryExit = false;
         {
             VarHandle.loadLoadFence();
-            if (this.engine != null && section.shouldSave()) {//Last call for saving
-                if (section.tryAcquire()) {
-                    if (!this.engine.saveSection(section, true, true)) {//not allowed to block as we are in a lock
-                        //We didnt enqueue the save here, so we must unload
-                        // but unload in a recursive
-                        //VarHandle.fullFence();
-                        //shouldRetryExit |= section.getRefCount()!=1;//if we arnt the only ref
-                        //VarHandle.fullFence();
-                        //shouldRetryExit |= section.isDirty;//or if the section is now dirty, note this must go AFTER the ref check, since you can only mark live sections as dirty
-
-                        shouldRetryExit |= true;//Always force retry when/if we hit this case
-                        section.release(false, hints);//Special, we cannot unload here else we deadlock
-                        //we can do a no-unload since we are guarenteed to retry
-                    }
-
-
-                    //NOTE: think have since fixed this issue
-                    //In theory there can be a race condition here, where if this thread is paused
-                    // the save queue fully finishes, the state is dirty == false inSaveQueue == false
-                    // but the acquire count is at least 1
-                    //if another thread marks this chunk as dirty (it would have acquired it after the inital `section.getRefCount() != 0`
-                    // return check) and releases it, since the acquire count is still 1 (acquired here)
-                    // then it doesnt trigger a save attempt but the dirty flag is set
-                    //then this code continues and it causes badness cause its now in an invalid state
-                } else {
-                    throw new IllegalStateException("Section was dirty but is also unloaded, this is very bad");
-                }
-            }
-
-            //This is a painful case, we need to abort here if there was a funky thing that happened
-            if (shouldRetryExit) {
+            if (this.saver != null && section.shouldSave()) {
+                // Enqueueing can run other save jobs, which need this lock to unload.
                 lock.unlockWrite(stamp);
-                //retry
-                this.tryUnload(section, hints);
+                this.trySave(section, hints);
                 return;
             }
 
@@ -323,6 +277,20 @@ public final class ActiveSectionTracker {
 
         if (sec != null) {
             this.loadedSections.decrementAndGet();
+        }
+    }
+
+    private void trySave(WorldSection section, int hints) {
+        if (!section.tryAcquireIfIdle()) {
+            // The current owner will retry on its last release.
+            if (section.isFreed() && section.shouldSave()) {
+                Logger.error("Cannot save unloaded dirty section " + WorldEngine.pprintPos(section.key));
+            }
+            return;
+        }
+        // A previous save may have finished before we acquired the reference.
+        if (!section.shouldSave() || !this.saver.save(this.engine, section, false, true)) {
+            section.release(true, hints);
         }
     }
 
