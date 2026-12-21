@@ -14,6 +14,7 @@ public class MemoryCopyTest {
             MemorySegment memory = arena.allocate(32, 8);
             checkBytes(memory);
             checkPrimitiveArrays(memory);
+            checkLegacyAccess(memory);
             checkNativeCopy(memory, 1, 19, 13);
             checkNativeCopy(memory, 1, 3, 17);
             checkNativeCopy(memory, 3, 1, 17);
@@ -49,6 +50,37 @@ public class MemoryCopyTest {
         UnsafeUtil.memcpy(longs, memory.address() + 13);
         expected.putLong(13, longs[0]).putLong(21, longs[1]);
         check("unaligned long array", expected.array(), memory.toArray(JAVA_BYTE));
+    }
+
+    private static void checkLegacyAccess(MemorySegment memory) {
+        long ptr = memory.address() + 1;
+        memory.fill((byte) 0);
+        ByteBuffer expected = ByteBuffer.allocate(32).order(ByteOrder.nativeOrder());
+        UnsafeUtil.memPutByte(ptr, (byte) -5);
+        UnsafeUtil.memPutShort(ptr + 2, (short) -267);
+        UnsafeUtil.memPutInt(ptr + 4, 0x76543210);
+        UnsafeUtil.memPutLong(ptr + 8, 0x123456789ABCDEF0L);
+        UnsafeUtil.memPutFloat(ptr + 16, -1.25f);
+        UnsafeUtil.memPutDouble(ptr + 20, Double.NEGATIVE_INFINITY);
+        expected.put(1, (byte) -5).putShort(3, (short) -267).putInt(5, 0x76543210)
+                .putLong(9, 0x123456789ABCDEF0L).putFloat(17, -1.25f).putDouble(21, Double.NEGATIVE_INFINITY);
+        check("unaligned primitive writes", expected.array(), memory.toArray(JAVA_BYTE));
+        if (!UnsafeUtil.memGetBoolean(ptr) || UnsafeUtil.memGetBoolean(ptr + 1)
+                || UnsafeUtil.memGetByte(ptr) != -5 || UnsafeUtil.memGetShort(ptr + 2) != -267
+                || UnsafeUtil.memGetInt(ptr + 4) != 0x76543210
+                || UnsafeUtil.memGetLong(ptr + 8) != 0x123456789ABCDEF0L
+                || UnsafeUtil.memGetFloat(ptr + 16) != -1.25f
+                || UnsafeUtil.memGetDouble(ptr + 20) != Double.NEGATIVE_INFINITY) {
+            throw new AssertionError("unaligned primitive reads");
+        }
+        UnsafeUtil.memcpy(new short[]{3, -4}, ptr);
+        UnsafeUtil.memcpy(new int[]{-5, 6}, ptr + 4);
+        expected.putShort(1, (short) 3).putShort(3, (short) -4).putInt(5, -5).putInt(9, 6);
+        check("whole primitive arrays", expected.array(), memory.toArray(JAVA_BYTE));
+        UnsafeUtil.memcpy(new short[0], 0L);
+        UnsafeUtil.memcpy(new int[0], 0L);
+        expectInvalid(() -> UnsafeUtil.memGetByte(0));
+        expectInvalid(() -> UnsafeUtil.memPutInt(0, 1));
     }
 
     private static void checkNativeCopy(MemorySegment memory, int src, int dst, int length) {
