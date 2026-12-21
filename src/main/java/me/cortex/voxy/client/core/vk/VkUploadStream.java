@@ -57,7 +57,7 @@ public class VkUploadStream extends AbstractUploadStream {
 
     @Override
     public long upload(IDeviceBuffer buffer, long destOffset, long size) {
-        long addr = this.rawUploadAddress((int) size);
+        long addr = this.rawUploadAddress(IDeviceBuffer.transferSize(buffer.sizeBytes(), destOffset, size));
         this.uploadList.add(new UploadData((VkBuffer) buffer, addr, destOffset, size));
         return this.stagingPtr + addr;
     }
@@ -89,7 +89,7 @@ public class VkUploadStream extends AbstractUploadStream {
             addr = this.caddr + this.offset;
             this.offset += size;
         }
-        if (this.caddr + size > this.stagingBuffer.size()) throw new IllegalStateException();
+        if (addr + size > this.stagingBuffer.size()) throw new IllegalStateException();
         return addr;
     }
 

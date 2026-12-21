@@ -45,7 +45,7 @@ public class UploadStream extends AbstractUploadStream {
 
     @Override
     public long upload(IDeviceBuffer buffer, long destOffset, long size) {
-        long addr = this.rawUploadAddress((int) size);
+        long addr = this.rawUploadAddress(IDeviceBuffer.transferSize(buffer.sizeBytes(), destOffset, size));
 
         this.uploadList.add(new UploadData((GlBuffer) buffer, addr, destOffset, size));
 
@@ -101,7 +101,7 @@ public class UploadStream extends AbstractUploadStream {
             this.offset += size;
         }
 
-        if (this.caddr + size > this.uploadBuffer.size()) {
+        if (addr + size > this.uploadBuffer.size()) {
             throw new IllegalStateException();
         }
 

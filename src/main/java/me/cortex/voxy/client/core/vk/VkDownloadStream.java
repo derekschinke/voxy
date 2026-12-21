@@ -52,8 +52,7 @@ public class VkDownloadStream extends AbstractDownloadStream {
 
     @Override
     public void download(IDeviceBuffer buffer, long downloadOffset, long size, DownloadResultConsumer resultConsumer) {
-        if (size > Integer.MAX_VALUE || size <= 0) throw new IllegalArgumentException();
-        if (downloadOffset + size > buffer.sizeBytes()) throw new IllegalArgumentException();
+        IDeviceBuffer.transferSize(buffer.sizeBytes(), downloadOffset, size);
 
         long addr;
         if (this.caddr == -1 || !this.allocationArena.expand(this.caddr, (int) size)) {

@@ -8,5 +8,13 @@ package me.cortex.voxy.client.core.rendering.util;
 public interface IDeviceBuffer {
     long sizeBytes();
 
+    /** Check before narrowing to the staging arena's int size or forming a native address. */
+    static int transferSize(long capacity, long offset, long size) {
+        if (offset < 0 || size <= 0 || size > Integer.MAX_VALUE || size > capacity || offset > capacity - size) {
+            throw new IllegalArgumentException("Invalid device transfer " + offset + " + " + size + " of " + capacity);
+        }
+        return (int) size;
+    }
+
     void free();
 }

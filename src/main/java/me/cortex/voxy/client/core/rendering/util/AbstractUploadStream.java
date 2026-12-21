@@ -46,8 +46,7 @@ public abstract class AbstractUploadStream {
     public abstract int baseAlignment();
 
     public final int alignUpAlloc(int val) {
-        int a = this.baseAlignment();
-        return ((val + a - 1) / a) * a;
+        return alignUp(val, this.baseAlignment());
     }
 
     public abstract void free();
@@ -78,10 +77,12 @@ public abstract class AbstractUploadStream {
     }
 
     public static long alignUp(long val, long alignment) {
-        return ((val + alignment - 1) / alignment) * alignment;
+        if (val < 0 || alignment <= 0) throw new IllegalArgumentException("Invalid allocation alignment");
+        long remainder = val % alignment;
+        return remainder == 0 ? val : Math.addExact(val, alignment - remainder);
     }
 
     public static int alignUp(int val, int alignment) {
-        return ((val + alignment - 1) / alignment) * alignment;
+        return Math.toIntExact(alignUp((long) val, alignment));
     }
 }

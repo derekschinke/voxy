@@ -40,15 +40,7 @@ public class DownloadStream extends AbstractDownloadStream {
 
     @Override
     public void download(IDeviceBuffer buffer, long downloadOffset, long size, DownloadResultConsumer resultConsumer) {
-        if (size > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException();
-        }
-        if (size <= 0) {
-            throw new IllegalArgumentException();
-        }
-        if (downloadOffset+size > buffer.sizeBytes()) {
-            throw new IllegalArgumentException();
-        }
+        IDeviceBuffer.transferSize(buffer.sizeBytes(), downloadOffset, size);
 
         long addr;
         if (this.caddr == -1 || !this.allocationArena.expand(this.caddr, (int) size)) {
@@ -74,7 +66,7 @@ public class DownloadStream extends AbstractDownloadStream {
             this.offset += size;
         }
 
-        if (this.caddr + size > this.downloadBuffer.size()) {
+        if (addr + size > this.downloadBuffer.size()) {
             throw new IllegalStateException();
         }
 
