@@ -351,12 +351,15 @@ public class VkRenderCore {
             warnedCaptureLimit = false;
         }
         boolean prepared = capture && frameCtx.canPrepareCapture();
-        if (prepared) prepareCapture(viewport);
-        else if (capture) warnIncompleteCapture("the previous host submission is still open");
+        if (prepared) {
+            this.terrainRenderer.prepareView(viewport, targets != null);
+            prepareCapture(viewport);
+        } else if (capture) warnIncompleteCapture("the previous host submission is still open");
 
         this.frameCtx.beginFrame(frameCmd);
         try {
             this.gpuTimer.beginFrame();
+            if (!prepared) this.terrainRenderer.prepareView(viewport, targets != null);
 
             var rt = new VkCompositor.VkViewportRT(viewport,
                     target.getColorTextureView(), target.getDepthTextureView(), target.width, target.height);

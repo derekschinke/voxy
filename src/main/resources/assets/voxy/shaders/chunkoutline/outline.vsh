@@ -23,7 +23,9 @@ bool shouldRender(ivec3 icorner) {
     return visible;
 }
 
-#ifdef TAA
+#ifdef VOXY_VULKAN
+#import <voxy:lod/vulkan/view_jitter.glsl>
+#elif defined(TAA)
 vec2 getTAA();
 #endif
 
@@ -59,7 +61,7 @@ void main() {
     //TODO: FIXME with reverse z need tobe + not -
     gl_Position.z += CLOSER_SIGN*0.0005f;//Bring closer to camera
 
-    #ifdef TAA
+    #if defined(TAA) || defined(VOXY_VULKAN)
     gl_Position.xy += getTAA()*gl_Position.w;//Apply TAA if we have it
     #endif
 }

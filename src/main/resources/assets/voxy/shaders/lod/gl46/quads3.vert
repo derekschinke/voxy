@@ -405,6 +405,9 @@ void main() {
     #endif
 }
 
-#ifndef TAA_PATCH
+#ifdef VOXY_VULKAN
+#import <voxy:lod/vulkan/view_jitter.glsl>
+vec2 taaShift() { return getTAA(); }
+#elif !defined(TAA_PATCH)
 vec2 taaShift() {return vec2(0.0);}
 #endif

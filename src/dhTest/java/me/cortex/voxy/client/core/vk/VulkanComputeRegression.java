@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core.vk;
 
 import com.mojang.renderpearl.api.commands.GpuFence;
+import me.cortex.voxy.client.core.gl.shader.ShaderType;
 import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -106,6 +107,7 @@ public final class VulkanComputeRegression {
         try {
             var upload = new VkUploadStream(ctx, 65536);
             var down = new VkDownloadStream(ctx, 65536);
+            if (batch == 0) viewJitter(ctx, upload, down);
             if (VulkanDevicePatcher.dynamicRenderingFeatureEnabled() && VkDynamicRendering.available(vk.device)) {
                 attachmentLoads(ctx, down);
             } else if (batch == 0) {
@@ -189,6 +191,114 @@ public final class VulkanComputeRegression {
             vk.destroy();
         }
         if (VkBuffer.getCount() != 0 || VkBuffer.getTotalSize() != 0) throw new AssertionError("Live buffer leak");
+    }
+
+    // Exercise the real traversal shader at all four viewport edges. Move a node
+    // by fractions of a pixel and compare against projection without any culling.
+    private static void viewJitter(VkFrameCtx ctx, VkUploadStream upload, VkDownloadStream down) {
+        for (String id : List.of("voxy:chunkoutline/outline.vsh", "voxy:lod/gl46/cull/raster.vert")) {
+            var defs = VkShaderSource.defs().def("USE_ZERO_ONE_DEPTH").def("USE_REVERSE_Z").def("SODIUM_COVERAGE");
+            ShadercCompiler.compile(VkShaderSource.load(id, defs.build()), ShaderType.VERTEX, id);
+        }
+        for (int variant = 0; variant < 4; variant++) {
+            // Include built-in translucency paired with a patched opaque shader.
+            var defs = VkShaderSource.defs().def("USE_ZERO_ONE_DEPTH").def("USE_REVERSE_Z")
+                    .def("SEA_SURFACE_BLOCK_Y", 62).def("NO_SHADE_FACE_TINT", 1f).def("UP_FACE_TINT", 1f)
+                    .def("DOWN_FACE_TINT", .5f).def("Z_AXIS_FACE_TINT", .8f).def("X_AXIS_FACE_TINT", .6f)
+                    .defIf("TRANSLUCENT", (variant & 1) != 0).defIf("PATCHED_SHADER", (variant & 2) != 0);
+            ShadercCompiler.compile(VkShaderSource.load("voxy:lod/gl46/quads3.vert", defs.build()),
+                    ShaderType.VERTEX, "terrain-jitter-" + variant);
+        }
+        String layout = "{ vec2 pixelShift; vec2 extent; }";
+        var pack = VkViewJitter.compile(ctx, true, layout, "{ return pixelShift / extent; }");
+        var reloaded = VkViewJitter.compile(ctx, true, layout, "{ return -pixelShift / extent; }");
+        var late = VkViewJitter.compile(ctx, false, layout, "{ return pixelShift; }");
+        if (late != null || VkViewJitter.compile(ctx, true, layout, " ") != null ||
+                VkViewJitter.compile(ctx, true, layout, null) != null) throw new AssertionError("Unwanted jitter program");
+        String source = VkShaderSource.load("voxy:lod/frustum.glsl",
+                VkShaderSource.defs().def("USE_ZERO_ONE_DEPTH").def("USE_REVERSE_Z").def("HIZ_BINDING", 2).build())
+                + """
+                layout(local_size_x=32) in;
+                layout(std430, binding=0) writeonly buffer Result { float edge[]; };
+                struct UnpackedNode { ivec3 pos; uint lodLevel; };
+                ivec3 camSecPos = ivec3(0);
+                vec3 camSubSecPos;
+                uint packedHizSize;
+                float minSSS;
+                Frustum frustum;
+                mat4 MVP = mat4(vec4(1,0,0,0), vec4(0,1,0,0), vec4(0,0,0.5,1), vec4(0,0,0,0));
+                """
+                + VkShaderSource.load("voxy:lod/hierarchical/screenspace.glsl", java.util.Map.of())
+                        .replace("#version 460 core", "")
+                + """
+                void main() {
+                    uint i = gl_GlobalInvocationID.x;
+                    uint axis = i >> 7u;
+                    bool low = (i & 64u) == 0u;
+                    float delta = (float(i & 63u) - 31.5) * 0.0625;
+                    camSubSecPos = vec3(16,16,-1024);
+                    float farEdge = 1056.0 + FLUID_EDGE_EPSILON;
+                    camSubSecPos[axis] = (low ? farEdge + 32.0 : -farEdge) - delta
+                                       + (low ? FLUID_EDGE_EPSILON : -FLUID_EDGE_EPSILON);
+                    mat4 rows = transpose(MVP);
+                    for (int j=0; j<3; ++j) {
+                        frustum.planes[j*2] = rows[3] + rows[j];
+                        frustum.planes[j*2+1] = rows[3] - rows[j];
+                    }
+                    setupScreenspace(UnpackedNode(ivec3(0), 0u));
+                    edge[i] = outsideFrustum() ? -1.0 : (low ? _maxBB[axis] : _minBB[axis]);
+                }
+                """;
+        var traversal = new VkShaderPipeline(ctx, "view jitter test", source, 0,
+                List.of(VkShaderPipeline.ssbo(0), VkShaderPipeline.ubo(VkViewJitter.BINDING)));
+        var uniforms = new VkBuffer(ctx, 16);
+        var output = new VkBuffer(ctx, 256 * 4);
+        var view = new VkViewJitter(ctx);
+        int[] reads = {0};
+        var frames = new VkShaderPipeline[]{null, pack, reloaded, late, pack, null, pack, pack};
+        for (int frame = 0; frame < frames.length; frame++) {
+            var program = frames[frame];
+            float x = frame == 6 ? Float.NaN : frame == 7 ? 0f : .75f;
+            float y = frame == 7 ? 0f : -.5f;
+            long ptr = upload.uploadTo(uniforms);
+            MemoryUtil.memFloatBuffer(ptr, 4).put(x).put(y).put(854).put(480);
+            upload.tick();
+            view.update(program, program == null ? null : uniforms);
+            var cmd = ctx.cmd();
+            traversal.bind(cmd);
+            try (var binder = traversal.binder()) {
+                view.bind(binder);
+                binder.ssbo(0, output).push(cmd);
+            }
+            vkCmdDispatch(cmd, 8, 1, 1);
+            int sign = program == null || !Float.isFinite(x) ? 0 : program == pack ? 1 : -1;
+            down.download(output, (p, size) -> {
+                for (int i = 0; i < 256; i++) {
+                    boolean low = (i & 64) == 0;
+                    float shift = sign == 0 ? 0 : sign * (i < 128 ? x / 854 : y / 480);
+                    float delta = ((i & 63) - 31.5f) * .0625f;
+                    // Farthest corner of the 32-block cube grown two blocks on each side.
+                    float ndc = (low ? -1f : 1f) + delta / 1058f + shift;
+                    float expected = Math.abs(ndc) > 1f ? -1f : ndc * .5f + .5f;
+                    float actual = MemoryUtil.memGetFloat(p + i * 4L);
+                    if (!Float.isFinite(actual) || Math.abs(actual - expected) > 1e-6f) {
+                        throw new AssertionError("Jitter frame " + reads[0] + " edge " + i
+                                + " expected " + expected + " got " + actual);
+                    }
+                }
+                reads[0]++;
+            });
+            down.tick();
+            ctx.finishCaptureBatch();
+        }
+        if (reads[0] != frames.length) throw new AssertionError("Missing jitter readback");
+        view.free();
+        pack.free();
+        reloaded.free();
+        traversal.free();
+        output.free();
+        uniforms.free();
+        System.out.println("PASS 2048 Vulkan frustum and HiZ edges with signed jitter, reload, late, zero and reset");
     }
 
     // Dynamic rendering does not supply an implicit dependency between separate

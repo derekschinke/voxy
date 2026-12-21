@@ -15,6 +15,7 @@ import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkShaderPipeline;
 import me.cortex.voxy.client.core.vk.VkShaderSource;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
+import me.cortex.voxy.client.core.vk.VkViewJitter;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.MemoryBuffer;
 import me.cortex.voxy.common.world.WorldEngine;
@@ -131,7 +132,7 @@ public class VkTraversal {
                         VkShaderPipeline.ssbo(REQUEST_QUEUE_BINDING), VkShaderPipeline.ssbo(RENDER_QUEUE_BINDING),
                         VkShaderPipeline.ssbo(NODE_DATA_BINDING), VkShaderPipeline.ssbo(NODE_QUEUE_META_BINDING),
                         VkShaderPipeline.ssbo(NODE_QUEUE_SOURCE_BINDING), VkShaderPipeline.ssbo(NODE_QUEUE_SINK_BINDING),
-                        VkShaderPipeline.ssbo(RENDER_TRACKER_BINDING))));
+                        VkShaderPipeline.ssbo(RENDER_TRACKER_BINDING), VkShaderPipeline.ubo(VkViewJitter.BINDING))));
     }
 
     private void addTLN(int id) {
@@ -227,6 +228,7 @@ public class VkTraversal {
             var sink = (iter & 1) == 0 ? this.scratchQueueB : this.scratchQueueA;
             try (var b = this.traversal.binder()) {
                 statistics.bind(b);
+                viewport.jitter.bind(b);
                 b.sampler(HIZ_BINDING, viewport.hiZ.pyramidView(), viewport.hiZ.sampler, VK_IMAGE_LAYOUT_GENERAL)
                         .ubo(SCENE_UNIFORM_BINDING, this.uniformBuffer)
                         .ssbo(REQUEST_QUEUE_BINDING, this.requestBuffer)

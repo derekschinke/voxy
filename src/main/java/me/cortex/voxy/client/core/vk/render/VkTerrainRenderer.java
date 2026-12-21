@@ -21,6 +21,7 @@ import me.cortex.voxy.client.core.vk.VkRenderPasses;
 import me.cortex.voxy.client.core.vk.VkShaderPipeline;
 import me.cortex.voxy.client.core.vk.VkShaderSource;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
+import me.cortex.voxy.client.core.vk.VkViewJitter;
 import me.cortex.voxy.common.Logger;
 import net.minecraft.world.level.CardinalLighting;
 import org.joml.Matrix4f;
@@ -288,7 +289,7 @@ public class VkTerrainRenderer {
         cullDesc.colorWrite = false;
         cullDesc.depthCompare = VkCmd.closerEqual(this.properties);
         cullDesc.bindings = new java.util.ArrayList<>(List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1),
-                VkShaderPipeline.ssbo(2), VkShaderPipeline.ssbo(3)));
+                VkShaderPipeline.ssbo(2), VkShaderPipeline.ssbo(3), VkShaderPipeline.ubo(VkViewJitter.BINDING)));
         if (coverage) cullDesc.bindings.add(VkShaderPipeline.sampler(4));
         this.cullRaster = new VkShaderPipeline(ctx, cullDesc);
     }
@@ -321,7 +322,8 @@ public class VkTerrainRenderer {
         //module declares it, so the other passes leave the slot unused.
         var bindings = List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(3),
                 VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5), VkShaderPipeline.ssbo(11),
-                VkShaderPipeline.sampler(8), VkShaderPipeline.sampler(9), VkShaderPipeline.sampler(10));
+                VkShaderPipeline.sampler(8), VkShaderPipeline.sampler(9), VkShaderPipeline.sampler(10),
+                VkShaderPipeline.ubo(VkViewJitter.BINDING));
         //The pass that draws behind the water also reads the copy of the opaque depth.
         var bindingsBehindWater = new java.util.ArrayList<>(bindings);
         bindingsBehindWater.add(VkShaderPipeline.sampler(OPAQUE_DEPTH_COPY_BINDING));
@@ -863,6 +865,7 @@ public class VkTerrainRenderer {
             this.cullRaster.bind(cmd);
             VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
             try (var b = this.cullRaster.binder()) {
+                viewport.jitter.bind(b);
                 if (this.cullRaster.hasBinding(4)) {
                     b.sampler(4, viewport.depthBoundSampleView, this.depthBoundSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 }
@@ -1021,15 +1024,16 @@ public class VkTerrainRenderer {
         return ready;
     }
 
+    // Pack uniforms must be ready even when there are no meshes at frame start.
+    // Capture and ordinary traversal can both make the first mesh visible this frame.
+    // Keep this pipeline set through the temporal and translucent draws.
+    void prepareView(VkViewport viewport, boolean beforeDeferred) {
+        if (!beforeDeferred) this.ensureTerrainPipelines(viewport, this.packLighting.refresh(false));
+        this.packLighting.upload(this.uploadStream, viewport);
+    }
+
     void renderOpaque(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
         if ((this.pathCalls++ % 120) == 0) me.cortex.voxy.common.Logger.info("Voxy path: opaque");
-        //Build pipelines BEFORE the section-count guard: within a frame geometry is
-        // uploaded after this call (nodeManager.tick/buildDrawCalls), so renderTemporal/
-        // renderTranslucent can see sectionCount>0 later this same frame. If we skipped
-        // ensure here when the count is momentarily 0, those calls would bind a null
-        // pipeline. ensureTerrainPipelines is idempotent (no-op once built for the format).
-        if (frameTargets == null) this.ensureTerrainPipelines(viewport, this.packLighting.refresh(false));
-        this.packLighting.upload(this.uploadStream, viewport);
         if (this.geometry.getSectionCount() == 0) return;
         this.uploadUniform(viewport);
         int cap = VkViewport.OPAQUE_DRAW_COUNT;
@@ -1039,7 +1043,6 @@ public class VkTerrainRenderer {
 
     void renderTemporal(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
         if ((this.pathCalls % 120) == 60) me.cortex.voxy.common.Logger.info("Voxy path: temporal");
-        this.ensureTerrainPipelines(viewport, false);
         if (this.geometry.getSectionCount() == 0) return;
         int cap = VkViewport.TEMPORAL_DRAW_COUNT;
         int maxDraw = this.fixedCountBudget(this.fbTemporalDraws, 256, cap);
@@ -1096,7 +1099,6 @@ public class VkTerrainRenderer {
     void renderTranslucent(VkViewport viewport, VkIrisTerrain.DrawTargets frameTargets) {
         if (frameTargets != null && frameTargets.targets().blended().length == 0) return;
         if ((this.pathCalls % 120) == 90) me.cortex.voxy.common.Logger.info("Voxy path: translucent");
-        this.ensureTerrainPipelines(viewport, false);
         if (this.geometry.getSectionCount() == 0) return;
         int cap = Math.min(this.geometry.getSectionCount(), VkViewport.TRANSLUCENT_DRAW_COUNT);
         int maxDraw = this.fixedCountBudget(this.fbTranslucentDraws, 256, cap);
@@ -1406,6 +1408,7 @@ public class VkTerrainRenderer {
             VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
             long lightmapView = VkFrameHost.lightmapView();
             try (var b = pipeline.binder()) {
+                viewport.jitter.bind(b);
                 b.ubo(0, this.uniform)
                         .ssbo(1, this.geometry.geometryBuffer())
                         .ssbo(3, this.modelStore.modelBuffer)

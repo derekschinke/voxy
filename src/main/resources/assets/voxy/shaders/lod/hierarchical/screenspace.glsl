@@ -48,7 +48,10 @@ bool _reachesBehindCamera = false;
 
 float _screenSize = 0.0f;
 
-#ifdef TAA
+#ifdef VOXY_VULKAN
+#define VOXY_JITTER_FRUSTUM
+#import <voxy:lod/vulkan/view_jitter.glsl>
+#elif defined(TAA)
 vec2 getTAA();
 #endif
 
@@ -77,7 +80,11 @@ void setupScreenspace(in UnpackedNode node) {
     vec3 grownPos = basePos-growth;
     float grownSize = float(32<<node.lodLevel)+2.0f*growth;
 
+    #ifdef VOXY_VULKAN
+    _frustumCulled = outsideFrustum(vxShiftFrustum(frustum, MVP), grownPos, grownSize);
+    #else
     _frustumCulled = outsideFrustum(frustum, grownPos, grownSize);
+    #endif
 
     //Fast exit
     if (_frustumCulled) {
@@ -154,8 +161,8 @@ void setupScreenspace(in UnpackedNode node) {
     }
 
 
-    #ifdef TAA
-    vec2 taaValue = getTAA()*0.5f;//Note! this might be need tobe *0.5f
+    #if defined(TAA) || defined(VOXY_VULKAN)
+    vec2 taaValue = getTAA()*0.5f; // Screen UV spans half the NDC interval.
     _minBB.xy += taaValue;
     _maxBB.xy += taaValue;
     #endif

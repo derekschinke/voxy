@@ -10,6 +10,7 @@ import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkShaderPipeline;
 import me.cortex.voxy.client.core.vk.VkShaderSource;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
+import me.cortex.voxy.client.core.vk.VkViewJitter;
 import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -75,7 +76,7 @@ public class VkBoundRenderer {
         d.colorWrite = false;
         //"further" compare: keep the farthest fragment (the AABB back face)
         d.depthCompare = properties.isReverseZ() ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER;
-        d.bindings = List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1));
+        d.bindings = List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ubo(VkViewJitter.BINDING));
         this.pipeline = new VkShaderPipeline(ctx, d);
     }
 
@@ -137,6 +138,7 @@ public class VkBoundRenderer {
             this.pipeline.bind(cmd);
             VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
             try (var b = this.pipeline.binder()) {
+                viewport.jitter.bind(b);
                 b.ubo(0, this.uniform)
                         .ssbo(1, (VkBuffer) store.getBuffer())
                         .push(cmd);

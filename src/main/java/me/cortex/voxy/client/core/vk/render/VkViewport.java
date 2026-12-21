@@ -7,6 +7,7 @@ import me.cortex.voxy.client.core.rendering.hierachical.HierarchicalOcclusionTra
 import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkImage2D;
+import me.cortex.voxy.client.core.vk.VkViewJitter;
 
 import static org.lwjgl.vulkan.VK10.*;
 
@@ -42,6 +43,7 @@ public class VkViewport extends Viewport<VkViewport> {
     // so it reads the opaque depth from here. Made on first use, see opaqueDepthCopy().
     private VkImage2D opaqueDepthCopy;
     public final VkHiZ hiZ;
+    final VkViewJitter jitter;
     //How much VkRenderCore.stretchClearAirFog stretched the clear-air fog in fogParameters
     // this frame; 1 means no stretch, which is the value in every fog except clear air.
     // fogParameters already hold the stretched distances, the same ones loaded chunks use, so
@@ -56,6 +58,7 @@ public class VkViewport extends Viewport<VkViewport> {
         this.positionScratchBuffer = new VkBuffer(ctx, 8L * 400000).zero();
         this.indirectLookupBuffer = new VkBuffer(ctx, HierarchicalOcclusionTraverser.MAX_QUEUE_SIZE * 4L + 4).zero();
         this.visibilityBuffer = new VkBuffer(ctx, maxSectionCount * 4L).zero();
+        this.jitter = new VkViewJitter(ctx);
         this.hiZ = new VkHiZ(ctx, properties);
         ctx.flushImmediate();
     }
@@ -159,6 +162,7 @@ public class VkViewport extends Viewport<VkViewport> {
     protected void delete0() {
         super.delete0();
         this.releaseTargets();
+        this.jitter.free();
         this.hiZ.free();
         this.visibilityBuffer.free();
         this.indirectLookupBuffer.free();

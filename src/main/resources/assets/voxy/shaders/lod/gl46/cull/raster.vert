@@ -46,7 +46,9 @@ float farthestDepth(vec3 origin, vec3 extent) {
 }
 #endif
 
-#ifdef TAA
+#ifdef VOXY_VULKAN
+#import <voxy:lod/vulkan/view_jitter.glsl>
+#elif defined(TAA)
 vec2 getTAA();
 #endif
 
@@ -86,7 +88,7 @@ void main() {
     //Bring closer to camera
     gl_Position.z += (CLOSER_SIGN*0.000001f) * gl_Position.w;
 
-    #ifdef TAA
+    #if defined(TAA) || defined(VOXY_VULKAN)
     gl_Position.xy += getTAA()*gl_Position.w;//Apply TAA if we have it
     #endif
 

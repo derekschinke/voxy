@@ -7,6 +7,7 @@ import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkShaderPipeline;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
+import me.cortex.voxy.client.core.vk.VkViewJitter;
 import me.cortex.voxy.client.iris.IGetVoxyPatchData;
 import me.cortex.voxy.client.iris.LeafLighting;
 import me.cortex.voxy.client.iris.PackUniforms;
@@ -26,6 +27,7 @@ final class VkPackLighting {
     private IrisPackBuffers storage;
     private PackUniforms uniforms;
     private VkBuffer buffer;
+    private VkShaderPipeline jitter;
     private boolean waterEnabled;
     private final TerrainShadowMap terrain;
     private TerrainShadowMap.Frame uploaded;
@@ -70,6 +72,11 @@ final class VkPackLighting {
                             * TerrainShadowMap.LAYERS * Float.BYTES);
                     transform = new VkBuffer(ctx, 80);
                 }
+                if (jitter != null) jitter.free();
+                jitter = null;
+                var shift = patch.getTAAShift();
+                jitter = VkViewJitter.compile(ctx, materialEnabled, uniforms.layout(),
+                        shift == null ? null : PackUniforms.removeDeclarations(shift, uniforms.layout()));
                 var result = compile(ctx, base, shader, false);
                 waterEnabled = patch.getPatchTranslucentSource() != null;
                 Logger.info("Voxy Vulkan terrain is using the Iris pack lighting shader, samplers="
@@ -120,12 +127,6 @@ final class VkPackLighting {
             desc.bindings.add(VkShaderPipeline.sampler(12));
         }
         desc.vertGlsl = patched(base.vertGlsl);
-        String shift = pipeline.voxy$getPatchData().getTAAShift();
-        if (materialEnabled && shift != null && !shift.isBlank()) {
-            desc.vertGlsl = desc.vertGlsl.replace("#version 460 core", "#version 460 core\n#define TAA_PATCH")
-                    + "\nlayout(std140, binding=13) uniform PackUniforms " + uniforms.layout() + ";\n"
-                    + "vec2 taaShift() " + PackUniforms.removeDeclarations(shift, uniforms.layout()) + "\n";
-        }
         desc.fragGlsl = patched(base.fragGlsl) + fragment(shader, translucent, desc);
         return new VkShaderPipeline(ctx, desc);
     }
@@ -280,7 +281,10 @@ final class VkPackLighting {
             """;
 
     void upload(VkUploadStream stream, VkViewport viewport) {
-        if (buffer == null) return;
+        if (buffer == null) {
+            viewport.jitter.update(null, null);
+            return;
+        }
         uniforms.update(stream.upload(buffer, 0, buffer.size()), viewport);
         if (depths != null) {
             var frame = terrain.update(viewport.cameraX, viewport.cameraY, viewport.cameraZ);
@@ -294,6 +298,7 @@ final class VkPackLighting {
             MemoryUtil.memPutFloat(ptr + 64, range > 0 ? range : VoxyRenderSystem.getVanillaRenderDistance());
         }
         stream.commit();
+        viewport.jitter.update(jitter, buffer);
     }
 
     void bind(VkShaderPipeline.Binder binder, VkViewport viewport, long sampler, boolean translucent) {
@@ -309,6 +314,8 @@ final class VkPackLighting {
     }
 
     void free() {
+        if (jitter != null) jitter.free();
+        jitter = null;
         if (depths != null) depths.free();
         if (transform != null) transform.free();
         depths = transform = null;
