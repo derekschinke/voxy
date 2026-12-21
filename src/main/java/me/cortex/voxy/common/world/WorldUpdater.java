@@ -1,6 +1,7 @@
 package me.cortex.voxy.common.world;
 
 import me.cortex.voxy.common.voxelization.VoxelizedSection;
+import me.cortex.voxy.common.voxelization.WorldVoxilizedSectionMipper;
 import me.cortex.voxy.common.world.other.Mapper;
 import me.cortex.voxy.commonImpl.VoxyCommon;
 
@@ -10,85 +11,96 @@ public class WorldUpdater {
     //Executes an update to the world and automatically updates all the parent mip layers up to level 4 (e.g. where 1 chunk section is 1 block big)
 
     //NOTE: THIS RUNS ON THE THREAD IT WAS EXECUTED ON, when this method exits, the calling method may assume that VoxelizedSection is no longer needed
-    public static void insertUpdate(WorldEngine into, VoxelizedSection section) {//TODO: add a bitset of levels to update and if it should force update
+    public static void insertUpdate(WorldEngine into, VoxelizedSection section) {
+        insertUpdate(into, section, null);
+    }
 
-        //Do some very cheeky stuff for MiB
+    /**
+     * Partial imports supply one flag per column, indexed by z * 16 + x.
+     * They must merge with the current L0 data before deriving parent LODs.
+     */
+    public static void insertUpdate(WorldEngine into, VoxelizedSection section, boolean[] presentColumns) {
+        if (presentColumns != null && presentColumns.length != 256) throw new IllegalArgumentException("Column mask size");
         if (VoxyCommon.IS_MINE_IN_ABYSS) {
             int sector = (section.x+512)>>10;
-            section.setPosition(section.x-(sector<<10), section.y+16+(256-32-sector*30), section.z);//Note sector size mult is 30 because the top chunk is replicated (and so is bottom chunk)
+            section.setPosition(section.x-(sector<<10), section.y+16+(256-32-sector*30), section.z);
         }
 
-        if (!into.isLive) throw new IllegalStateException("World is not live");
-        boolean shouldCheckEmptiness = false;
-        WorldSection previousSection = null;
-        for (int lvl = 0; lvl <= MAX_LOD_LAYER; lvl++) {
-            var worldSection = into.acquire(lvl, section.x >> (lvl + 1), section.y >> (lvl + 1), section.z >> (lvl + 1));
-
-            int emptinessStateChange = 0;
-            //Propagate the child existence state of the previous iteration to this section
-            if (lvl != 0 && shouldCheckEmptiness) {
-                emptinessStateChange = worldSection.updateEmptyChildState(previousSection);
-                //We kept the previous section acquired, so we need to release it
-                previousSection.release();
-                previousSection = null;
-            }
-
-            long status = insertSectionLvlIntoWorld(section, worldSection);
-            boolean didStateChange = (status&1)==1;
-            int nonAirCount = (int) ((status>>1)&0x1FFF);
-
-
-            if (lvl == 0) {
-                int nonAirCountDelta = section.lvl0NonAirCount-nonAirCount;
-                if (nonAirCountDelta != 0) {
-                    worldSection.addNonEmptyBlockCount(nonAirCountDelta);
-                    emptinessStateChange = worldSection.updateLvl0State() ? 2 : 0;
+        var base = into.acquire(0, section.x >> 1, section.y >> 1, section.z >> 1);
+        try {
+            // A client ingest can race an import of the same chunk. Keep merging, writing
+            // the block counts and propagating the final mips in a single writer order.
+            synchronized (base) {
+                if (presentColumns != null) {
+                    mergeMissingColumns(section, base, presentColumns);
+                    WorldVoxilizedSectionMipper.mipSection(section, into.getMapper());
                 }
+                propagate(into, section, base);
             }
-
-            if (didStateChange||(emptinessStateChange!=0)) {
-                //TODO: somehow foward the neighbors that are facing the updated area, this allows forwarding to the dirty consumer
-                // which can decide wether to dispatch mesh rebuilds to the surounding sections
-                //Bitmask of neighboring sections
-                //Note, this may be zero (this is more likely to occure at higher lod levels) if it doesnt face any neighbors
-                int neighbors = 0;
-                if (didStateChange) {
-                    neighbors |= ((section.y^(section.y-1))>>(lvl+1))==0?0:1<<0;//Down
-                    neighbors |= ((section.y^(section.y+1))>>(lvl+1))==0?0:1<<1;//Up
-                    neighbors |= ((section.x^(section.x-1))>>(lvl+1))==0?0:1<<2;//-x
-                    neighbors |= ((section.x^(section.x+1))>>(lvl+1))==0?0:1<<3;//+x
-                    neighbors |= ((section.z^(section.z-1))>>(lvl+1))==0?0:1<<4;//-z
-                    neighbors |= ((section.z^(section.z+1))>>(lvl+1))==0?0:1<<5;//+z
-                }
-
-                into.markDirty(worldSection, (didStateChange?UPDATE_TYPE_BLOCK_BIT:0)|(emptinessStateChange!=0?UPDATE_TYPE_CHILD_EXISTENCE_BIT:0), neighbors);
-            }
-
-            //Need to release the section after using it
-            if (didStateChange||(emptinessStateChange==2)) {
-                if (emptinessStateChange==2) {
-                    //Major state emptiness change, bubble up
-                    shouldCheckEmptiness = true;
-                    //Dont release the section, it will be released on the next loop
-                    previousSection = worldSection;
-                } else {
-                    //Propagate up without state change
-                    shouldCheckEmptiness = false;
-                    previousSection = null;
-                    worldSection.release();
-                }
-            } else {
-                //If nothing changed just need to release, dont need to update parent mips
-                worldSection.release();
-                break;
-            }
-        }
-
-        if (previousSection != null) {
-            previousSection.release();
+        } finally {
+            base.release();
         }
     }
 
+    static void mergeMissingColumns(VoxelizedSection section, WorldSection base, boolean[] present) {
+        int offset = (section.x & 1) * 16 + (section.z & 1) * 512 + (section.y & 1) * 16384;
+        int count = 0;
+        for (int y = 0; y < 16; y++) {
+            for (int z = 0; z < 16; z++) {
+                for (int x = 0; x < 16; x++) {
+                    int index = y * 256 + z * 16 + x;
+                    if (!present[index & 255]) {
+                        section.section[index] = base.data[offset + WorldSection.getIndex(x, y, z)];
+                    }
+                    count += Mapper.isNotAirInt(section.section[index]);
+                }
+            }
+        }
+        section.lvl0NonAirCount = count;
+    }
+
+    private static void propagate(WorldEngine into, VoxelizedSection section, WorldSection base) {
+        WorldSection previous = null;
+        try {
+            for (int lvl = 0; lvl <= MAX_LOD_LAYER; lvl++) {
+                var current = lvl == 0 ? base : into.acquire(lvl,
+                        section.x >> (lvl + 1), section.y >> (lvl + 1), section.z >> (lvl + 1));
+                try {
+                    int childChange = previous == null ? 0 : current.updateEmptyChildState(previous);
+                    if (previous != null && previous != base) previous.release();
+                    previous = null;
+                    long status = insertSectionLvlIntoWorld(section, current);
+                    boolean changed = (status & 1) != 0;
+                    if (lvl == 0) {
+                        int delta = section.lvl0NonAirCount - (int) (status >>> 1);
+                        if (delta != 0) {
+                            current.addNonEmptyBlockCount(delta);
+                            childChange = current.updateLvl0State() ? 2 : 0;
+                        }
+                    }
+                    if (changed || childChange != 0) {
+                        int neighbors = 0;
+                        if (changed) {
+                            neighbors |= ((section.y^(section.y-1))>>(lvl+1))==0?0:1<<0;
+                            neighbors |= ((section.y^(section.y+1))>>(lvl+1))==0?0:1<<1;
+                            neighbors |= ((section.x^(section.x-1))>>(lvl+1))==0?0:1<<2;
+                            neighbors |= ((section.x^(section.x+1))>>(lvl+1))==0?0:1<<3;
+                            neighbors |= ((section.z^(section.z-1))>>(lvl+1))==0?0:1<<4;
+                            neighbors |= ((section.z^(section.z+1))>>(lvl+1))==0?0:1<<5;
+                        }
+                        into.markDirty(current, (changed ? UPDATE_TYPE_BLOCK_BIT : 0) |
+                                (childChange != 0 ? UPDATE_TYPE_CHILD_EXISTENCE_BIT : 0), neighbors);
+                    }
+                    if (childChange == 2) previous = current;
+                    else if (!changed) break;
+                } finally {
+                    if (current != base && current != previous) current.release();
+                }
+            }
+        } finally {
+            if (previous != null && previous != base) previous.release();
+        }
+    }
 
     //Exposed for JMH benchmark
     public static long insertSectionLvlIntoWorld(VoxelizedSection section, WorldSection worldSection) {

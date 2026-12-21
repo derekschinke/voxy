@@ -1,0 +1,288 @@
+package me.cortex.voxy.commonImpl.importers;
+
+import com.mojang.serialization.Lifecycle;
+import me.cortex.voxy.common.config.section.SectionSerializationStorage;
+import me.cortex.voxy.common.config.storage.lmdb.LMDBStorageBackend;
+import me.cortex.voxy.common.thread.UnifiedServiceThreadPool;
+import me.cortex.voxy.common.voxelization.VoxelizedSection;
+import me.cortex.voxy.common.world.WorldEngine;
+import me.cortex.voxy.common.world.WorldSection;
+import me.cortex.voxy.common.world.WorldUpdater;
+import me.cortex.voxy.common.world.other.Mapper;
+import me.cortex.voxy.common.world.service.SectionSavingService;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.MappedRegistry;
+import net.minecraft.core.RegistrationInfo;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.data.registries.VanillaRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.zstd.Zstd;
+import org.tukaani.xz.LZMA2Options;
+import org.tukaani.xz.XZOutputStream;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+public final class WorldImportTest {
+    public static void main(String[] args) throws Exception {
+        testStreamingCodec();
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var biomes = new MappedRegistry<>(Registries.BIOME, Lifecycle.stable());
+        var plains = VanillaRegistries.createWorldLookup().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS);
+        biomes.register(Biomes.PLAINS, plains.value(), RegistrationInfo.BUILT_IN);
+        biomes.freeze();
+        var factory = PalettedContainerFactory.create(biomes);
+        var pool = new UnifiedServiceThreadPool();
+        var saves = new SectionSavingService(pool.serviceManager);
+        pool.setNumThreads(4);
+        var dir = Files.createTempDirectory("voxy-import-");
+        try {
+            Path database = Files.createDirectory(dir.resolve("cache"));
+            var writes = new java.util.concurrent.atomic.AtomicInteger();
+            var engine = new WorldEngine(new SectionSerializationStorage(new LMDBStorageBackend(database.toString())) {
+                @Override public void saveSection(WorldSection section) {
+                    if (writes.incrementAndGet() == 1) throw new IllegalStateException("Injected first-write failure");
+                    super.saveSection(section);
+                }
+            });
+            engine.setSaveCallback(saves::enqueueSave);
+            byte[] region = region(factory);
+            Files.write(dir.resolve("r.0.0.mca"), region);
+            Files.write(dir.resolve("r.1.1.mca"), new byte[4096]);
+            var folder = new WorldImporter(engine, factory, pool.serviceManager, () -> true);
+            folder.importRegionDirectoryAsync(dir.toFile());
+            run(folder, IDataImporter.Outcome.PARTIAL, 1);
+            checkBase(engine, false);
+            Path zip = dir.resolve("world.zip");
+            try (var archive = new ZipOutputStream(Files.newOutputStream(zip))) {
+                archive.putNextEntry(new ZipEntry("world/region/r.0.0.mca"));
+                archive.write(region);
+                archive.putNextEntry(new ZipEntry("world/region2/r.0.0.mca"));
+                archive.write(region);
+            }
+            var archive = new WorldImporter(engine, factory, pool.serviceManager, () -> true);
+            archive.importZippedRegionDirectoryAsync(zip.toFile(), "world/region");
+            run(archive, IDataImporter.Outcome.COMPLETED, 1);
+            Files.delete(zip);
+
+            for (int format = 1; format <= 3; format++) {
+                for (int compression : new int[]{3, 4}) {
+                    var sqlite = dir.resolve("DH " + format + "-" + compression + ".sqlite");
+                    makeDH(sqlite, format, compression);
+                    byte[] original = Files.readAllBytes(sqlite);
+                    var importer = new DHImporter(sqlite.toFile(), engine, biomes, BuiltInRegistries.BLOCK,
+                            0, 16, pool.serviceManager, () -> true);
+                    run(importer, IDataImporter.Outcome.COMPLETED, 1);
+                    checkBase(engine, true);
+                    var cancelled = new DHImporter(sqlite.toFile(), engine, biomes, BuiltInRegistries.BLOCK,
+                            0, 16, pool.serviceManager, () -> false);
+                    run(cancelled, IDataImporter.Outcome.CANCELLED, 0);
+                    check(Arrays.equals(original, Files.readAllBytes(sqlite)), "Input database modified");
+                    System.out.println("DH format " + format + " codec " + compression + " read-only and cancellation passed");
+                }
+            }
+            checkConcurrentUpdates(engine);
+            saves.shutdown();
+            pool.shutdown();
+            check(writes.get() > 1, "No save retry");
+            check(!engine.isWorldUsed(), "Importer leaked a reference");
+            engine.free();
+            var reopened = open(database);
+            checkBase(reopened, true);
+            reopened.free();
+            System.out.println("Terrain and mapping persisted through LMDB reopen");
+        } finally {
+            try (var paths = Files.walk(dir)) {
+                for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
+            }
+        }
+    }
+
+    private static void testStreamingCodec() throws Exception {
+        byte[] input = new byte[200_000];
+        new java.util.Random(44).nextBytes(input);
+        byte[] frame = compress(input, 4, true);
+        try (var stream = DHImporter.decompress(frame, "Data", 4)) {
+            check(Arrays.equals(input, stream.readAllBytes()), "Zstd multi-buffer decode");
+        }
+        try {
+            DHImporter.decompress(Arrays.copyOf(frame, frame.length - 1), "Data", 4);
+            throw new AssertionError("Truncated Zstd stream");
+        } catch (java.io.IOException expected) {
+            // Decoding must fail before any columns are written.
+        }
+    }
+
+    private static WorldEngine open(Path database) {
+        return new WorldEngine(new SectionSerializationStorage(new LMDBStorageBackend(database.toString())));
+    }
+
+    private static void run(IDataImporter importer, IDataImporter.Outcome expected, int chunks) throws Exception {
+        var completion = new CompletableFuture<Integer>();
+        importer.runImport((processed, total) -> {}, completion::complete);
+        if (expected == IDataImporter.Outcome.CANCELLED) importer.shutdown();
+        int actual = completion.get(15, TimeUnit.SECONDS);
+        check(!importer.isRunning(), "Importer still running");
+        check(expected == importer.outcome(), "Outcome " + importer.outcome() + ", expected " + expected);
+        check(actual == chunks, "Imported " + actual + " chunks instead of " + chunks);
+    }
+
+    private static byte[] region(PalettedContainerFactory factory) throws Exception {
+        var chunk = new CompoundTag();
+        chunk.putInt("DataVersion", SharedConstants.getCurrentVersion().dataVersion().version());
+        chunk.store(SerializableChunkData.STATUS_TAG, ChunkStatus.CODEC, ChunkStatus.FULL);
+        chunk.putInt("xPos", 0);
+        chunk.putInt("zPos", 0);
+        var section = new CompoundTag();
+        section.putByte("Y", (byte) 0);
+        var states = factory.createForBlockStates();
+        for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) states.set(x, 0, z, Blocks.STONE.defaultBlockState());
+        section.store("block_states", factory.blockStatesContainerCodec(), states);
+        section.store("biomes", factory.biomeContainerCodec(), factory.createForBiomes());
+        var sections = new ListTag();
+        sections.add(section);
+        chunk.put("sections", sections);
+        var bytes = new ByteArrayOutputStream();
+        NbtIo.writeCompressed(chunk, bytes);
+        var file = ByteBuffer.allocate(3 * 4096);
+        file.putInt((2 << 8) | 1).position(8192).putInt(bytes.size() + 1).put((byte) 1).put(bytes.toByteArray());
+        return file.array();
+    }
+
+    private static void checkBase(WorldEngine engine, boolean sparse) {
+        var base = engine.acquire(0, 0, 0, 0);
+        try {
+            check(base.getNonEmptyBlockCount() == 256, "Incorrect block count " + base.getNonEmptyBlockCount());
+            for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+                long value = base._unsafeGetRawDataArray()[WorldSection.getIndex(x, 0, z)];
+                boolean edited = sparse && x == 1 && z == 1;
+                var expected = edited ? Blocks.DIRT : Blocks.STONE;
+                check(engine.getMapper().getBlockStateFromBlockId(Mapper.getBlockId(value)).is(expected), "Column mismatch");
+                if (edited) check(Mapper.getLightId(value) == 0xBF, "Light fields changed");
+            }
+        } finally {
+            base.release();
+        }
+    }
+
+    private static void checkConcurrentUpdates(WorldEngine engine) throws Exception {
+        int stone = engine.getMapper().getIdForBlockState(Blocks.STONE.defaultBlockState());
+        long value = Mapper.composeMappingId((byte) 15, stone, 0);
+        var writers = new CompletableFuture<?>[4];
+        for (int i = 0; i < writers.length; i++) {
+            int writer = i;
+            writers[i] = CompletableFuture.runAsync(() -> {
+                var update = VoxelizedSection.createEmpty().setPosition(-1, -1, -1);
+                var present = new boolean[256];
+                present[writer] = true;
+                for (int n = 0; n < 128; n++) {
+                    update.section[writer] = (n & 1) == 0 ? 0 : value;
+                    WorldUpdater.insertUpdate(engine, update, present);
+                }
+            });
+        }
+        CompletableFuture.allOf(writers).get(20, TimeUnit.SECONDS);
+        var base = engine.acquire(0, -1, -1, -1);
+        try {
+            check(base.getNonEmptyBlockCount() == 4, "Sparse writers lost a column");
+            for (int i = 0; i < 4; i++) {
+                check(base._unsafeGetRawDataArray()[WorldSection.getIndex(16 + i, 16, 16)] == value, "Wrong sparse offset");
+            }
+        } finally {
+            base.release();
+        }
+        for (int level = 1; level <= WorldEngine.MAX_LOD_LAYER; level++) {
+            var parent = engine.acquire(level, -1, -1, -1);
+            try {
+                check(parent.getNonEmptyChildren() != 0, "Lost LOD occupancy");
+            } finally {
+                parent.release();
+            }
+        }
+        System.out.println("512 overlapping writes at negative coordinates preserved columns and LOD occupancy");
+    }
+
+    private static void makeDH(Path path, int format, int codec) throws Exception {
+        var mapping = new ByteArrayOutputStream();
+        try (var output = new DataOutputStream(mapping)) {
+            output.writeInt(1);
+            output.writeUTF("minecraft:plains_DH-BSW_minecraft:dirt");
+        }
+        byte[] columns;
+        if (format == 1) {
+            var data = new ByteArrayOutputStream();
+            try (var output = new DataOutputStream(data)) {
+                for (int i = 0; i < 4096; i++) {
+                    output.writeShort(i == 65 ? 1 : 0);
+                    if (i == 65) output.writeLong(0xBF_000_001_00000000L);
+                }
+            }
+            columns = data.toByteArray();
+        } else {
+            columns = new byte[62*62 + 4];
+            columns[0] = 1;
+            System.arraycopy(new byte[]{3, 1, 2, (byte) 0xBF}, 0, columns, 62*62, 4);
+        }
+        try (var db = DriverManager.getConnection("jdbc:sqlite:" + path);
+             var create = db.createStatement()) {
+            create.execute("CREATE TABLE FullData (DetailLevel,PosX,PosZ,CompressionMode,DataFormatVersion,Mapping,Data,NorthAdjData,SouthAdjData,EastAdjData,WestAdjData)");
+            try (var insert = db.prepareStatement("INSERT INTO FullData VALUES(0,0,0,?,?,?,?,?,?,?,?)")) {
+                insert.setInt(1, codec);
+                insert.setInt(2, format);
+                insert.setBytes(3, compress(mapping.toByteArray(), codec, false));
+                insert.setBytes(4, compress(columns, codec, format == 3));
+                for (int i = 5; i <= 8; i++) insert.setBytes(i, compress(new byte[64], codec, false));
+                insert.executeUpdate();
+            }
+        }
+    }
+
+    static byte[] compress(byte[] data, int codec, boolean unknown) throws Exception {
+        if (codec == 3) {
+            var bytes = new ByteArrayOutputStream();
+            try (var stream = new XZOutputStream(bytes, new LZMA2Options(1))) { stream.write(data); }
+            return bytes.toByteArray();
+        }
+        var src = MemoryUtil.memAlloc(data.length).put(data).flip();
+        var dst = MemoryUtil.memAlloc((int) Zstd.ZSTD_compressBound(data.length));
+        long context = Zstd.ZSTD_createCCtx();
+        try {
+            if (unknown) Zstd.ZSTD_CCtx_setParameter(context, Zstd.ZSTD_c_contentSizeFlag, 0);
+            long length = Zstd.ZSTD_compress2(context, dst, src);
+            if (Zstd.ZSTD_isError(length)) throw new AssertionError(Zstd.ZSTD_getErrorName(length));
+            byte[] result = new byte[(int) length];
+            dst.get(result);
+            return result;
+        } finally {
+            MemoryUtil.memFree(src);
+            MemoryUtil.memFree(dst);
+            Zstd.ZSTD_freeCCtx(context);
+        }
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

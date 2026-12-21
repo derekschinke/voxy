@@ -57,8 +57,11 @@ public class WorldImporter implements IDataImporter {
     private volatile boolean isRunning;
 
     public WorldImporter(WorldEngine worldEngine, Level mcWorld, ServiceManager sm, BooleanSupplier runChecker) {
+        this(worldEngine, PalettedContainerFactory.create(mcWorld.registryAccess()), sm, runChecker);
+    }
+
+    WorldImporter(WorldEngine worldEngine, PalettedContainerFactory factory, ServiceManager sm, BooleanSupplier runChecker) {
         this.world = worldEngine;
-        var factory = PalettedContainerFactory.create(mcWorld.registryAccess());
         this.defaultBiomeProvider = factory.createForBiomes();
         this.biomeCodec = factory.biomeContainerCodec();
         this.blockStateCodec = factory.blockStatesContainerCodec();
