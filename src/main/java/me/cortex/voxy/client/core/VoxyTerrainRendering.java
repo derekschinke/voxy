@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
 public final class VoxyTerrainRendering {
     private static ChunkRenderMatrices matrices;
     private static CameraTransform camera;
-    private static boolean opaqueRendered;
+    private static boolean opaqueAttempted;
 
     private static boolean waitForIris;
 
@@ -28,6 +28,7 @@ public final class VoxyTerrainRendering {
     private static long recordedAfterIris;
     private static long recordedBeforeDeferred;
     private static long frames;
+    private static long skipped;
     private static long passOpenAtHook;
     private static boolean callerLogged;
 
@@ -49,7 +50,7 @@ public final class VoxyTerrainRendering {
         waitForIris = IrisUtil.irisPipelineActive();
         VoxyTerrainRendering.matrices = matrices;
         camera = new CameraTransform(x, y, z);
-        opaqueRendered = false;
+        opaqueAttempted = false;
         images++;
         if (images == 1) {
             //Proves the counter starts from zero on every launch: the fields are static and
@@ -94,13 +95,13 @@ public final class VoxyTerrainRendering {
         } finally {
             matrices = null;
             camera = null;
-            opaqueRendered = false;
+            opaqueAttempted = false;
             waitForIris = false;
         }
     }
 
     private static void renderOpaque(boolean fromCutout, @Nullable VkIrisTerrain.Targets targets) {
-        if (matrices == null || opaqueRendered || IrisUtil.irisShadowActive()) return;
+        if (matrices == null || opaqueAttempted || IrisUtil.irisShadowActive()) return;
         if (!VoxyGraphicsBackend.usesNativeVulkanRenderer()) return;
         var adapter = adapter();
         if (adapter == null) return;
@@ -114,15 +115,23 @@ public final class VoxyTerrainRendering {
         var renderer = IVoxyRenderSystemHolder.getNullable();
         if (renderer != null && renderer.vkCore != null) {
             var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+            long before = frames;
             if (targets != null) {
                 if (!renderer.vkCore.prepareIris(targets, target)) return;
                 renderer.vkCore.renderBeforeDeferred(target, adapter, matrices, camera.x, camera.y, camera.z, targets);
-                recordedBeforeDeferred++;
             } else {
                 renderer.vkCore.renderFrame(target, adapter, matrices, camera.x, camera.y, camera.z);
             }
-            opaqueRendered = true;
-            if (targets != null) return;
+            // Never retry a timed-out GPU submission in a second hook on this image.
+            opaqueAttempted = true;
+            if (frames == before) {
+                skipped++;
+                return;
+            }
+            if (targets != null) {
+                recordedBeforeDeferred++;
+                return;
+            }
             if (waitForIris) {
                 recordedAfterIris++;
             } else if (fromCutout) {
@@ -133,10 +142,14 @@ public final class VoxyTerrainRendering {
         }
     }
 
+    static boolean consistent(long images, long frames, long recorded, long skipped) {
+        return skipped == 0 && (frames == images || frames == images - 1) && recorded == frames;
+    }
+
     private static void report() {
         long recorded = recordedAtCutout + recordedAtPass + recordedAfterIris + recordedBeforeDeferred;
         //The first image can run before the render core exists, so it may have no frame.
-        String verdict = (frames == images || frames == images - 1) && recorded == frames
+        String verdict = consistent(images, frames, recorded, skipped)
                 ? "one frame per image (atCutout=" + recordedAtCutout + ")"
                 : "NOT one frame per image";
         System.out.println("[Voxy] Voxy frames: images=" + images
@@ -147,6 +160,7 @@ public final class VoxyTerrainRendering {
                 + " afterIris=" + recordedAfterIris
                 + " beforeDeferred=" + recordedBeforeDeferred
                 + " passOpenAtHook=" + passOpenAtHook
+                + " skipped=" + skipped
                 + " -> " + verdict);
     }
 

@@ -16,6 +16,9 @@ final class Gl41TransitionTest {
     }
 
     static void verify() throws Exception {
+        check(VoxyTerrainRendering.consistent(600,599,599,0), "open image");
+        check(!VoxyTerrainRendering.consistent(600,599,599,1), "skipped submission reported as complete");
+        check(!VoxyTerrainRendering.consistent(600,600,599,0), "missing hook");
         long[] blocks = new long[SIZE];
         // Hidden outer faces should be retained beside a step, never in a buried plane.
         Arrays.fill(blocks, Mapper.withBlock(0, 1));
