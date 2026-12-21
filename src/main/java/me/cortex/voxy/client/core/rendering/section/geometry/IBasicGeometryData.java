@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core.rendering.section.geometry;
 
+import me.cortex.voxy.client.core.rendering.building.FlatWaterQuads;
 import me.cortex.voxy.client.core.rendering.util.IDeviceBuffer;
 
 //Backend-neutral view of the "basic" geometry data store (a big quad buffer +
@@ -17,6 +18,9 @@ public interface IBasicGeometryData extends IGeometryData {
     void ensureAccessable(int maxElementAccess);
 
     void setSectionCount(int count);
+
+    /** Backends without an ocean overlay incur no recording or allocation cost. */
+    default FlatWaterQuads flatWater() { return null; }
 
     int getMaxSectionCount();
 

@@ -1,100 +1,91 @@
 package me.cortex.voxy.client.core.rendering.building;
 
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import me.cortex.voxy.common.Logger;
+import me.cortex.voxy.common.world.WorldEngine;
+
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.function.IntFunction;
 
-/**
- * The data brick of the flat ocean pass: four 16x16-cell quads per section, at sea level.
- *
- * <p>Nothing draws this buffer yet. It exists so the next step (a dedicated opaque pass) has
- * its input, and so the numbers can be checked before any renderer touches it.
- *
- * <p>Entry layout, 24 bytes, little endian: world origin X (int), world origin Z (int), cell size
- * in blocks (int), level &lt;&lt; 2 | quad index (int), sea level in blocks (float), reserved (int).
- */
+/** Optional Vulkan ocean overlay. Each renderer owns only its resident geometry. */
 public final class FlatWaterQuads {
-    /** Quads per section: the quad encoding carries the span on 4 bits, so 32 cells need 4 quads. */
     public static final int QUADS_PER_SECTION = 4;
-    /** Cells per side of one flat quad. */
     public static final int CELLS = 16;
     public static final int ENTRY_BYTES = 24;
-    /** Sea level in blocks, the height every flat water quad is written at. */
     public static final float SEA_LEVEL = 63.0f;
+    static final int MAX_COLUMNS = 200_000 / QUADS_PER_SECTION;
+    public static final int MAX_BYTES = MAX_COLUMNS * QUADS_PER_SECTION * ENTRY_BYTES;
 
-    private static final boolean ENABLED =
-            Boolean.parseBoolean(System.getProperty("voxy.flatWater", "true"));
-
-    private static ByteBuffer buffer = ByteBuffer.allocateDirect(ENTRY_BYTES * 4096).order(ByteOrder.nativeOrder());
-    private static int entries;
-    private static int sections;
-
-    private FlatWaterQuads() {}
-
-    /** The recorded entries, ready to copy: position at 0, {@link #byteSize()} bytes valid. */
-    public static synchronized ByteBuffer data() {
-        ByteBuffer copy = buffer.duplicate().order(ByteOrder.nativeOrder());
-        copy.position(0);
-        copy.limit(entries * ENTRY_BYTES);
-        return copy.slice().order(ByteOrder.nativeOrder());
-    }
-
-    public static synchronized int byteSize() {
-        return entries * ENTRY_BYTES;
-    }
+    // Different vertical sections in one column produce the same four sea-level quads.
+    private final Long2IntOpenHashMap columns = new Long2IntOpenHashMap();
+    private boolean warned;
 
     public static boolean enabled() {
-        return ENABLED;
+        return Boolean.getBoolean("voxy.flatWaterPass")
+                && Boolean.parseBoolean(System.getProperty("voxy.flatWater", "true"));
     }
 
-    /** Number of flat quads written so far. */
-    public static synchronized int quadCount() {
-        return entries;
+    private static long column(long position) {
+        return WorldEngine.getWorldSectionId(WorldEngine.getLevel(position),
+                WorldEngine.getX(position), 0, WorldEngine.getZ(position));
     }
 
-    /** Number of sections taken so far. */
-    public static synchronized int sectionCount() {
-        return sections;
+    /** Called once on admission to the geometry store, including geometry cache hits. */
+    public synchronized boolean retain(long position) {
+        if (WorldEngine.getLevel(position) == 0) return false;
+        long key = column(position);
+        if (columns.size() == MAX_COLUMNS && !columns.containsKey(key)) {
+            if (!warned) {
+                Logger.warn("Flat ocean overlay reached its " + MAX_COLUMNS
+                        + " column limit. Additional columns will use ordinary fluid geometry.");
+                warned = true;
+            }
+            return false;
+        }
+        columns.addTo(key, 1);
+        return true;
+    }
+
+    /** Only successfully retained sections participate in removal. */
+    public synchronized void release(long position) {
+        long key = column(position);
+        int refs = columns.get(key);
+        if (refs == 0) throw new IllegalStateException("Unmatched ocean release " + WorldEngine.pprintPos(position));
+        if (refs == 1) columns.remove(key);
+        else columns.put(key, refs - 1);
+    }
+
+    public synchronized void clear() {
+        columns.clear();
+        columns.trim();
+        warned = false;
+    }
+
+    public synchronized int byteSize() {
+        return columns.size() * QUADS_PER_SECTION * ENTRY_BYTES;
     }
 
     /**
-     * Record one section that carries surface water: its four flat quads at sea level.
-     * Called from the mesher when the section is cooked, never from the renderer.
+     * Reserve and fill the exact staging range in one transaction with the geometry thread.
+     * No second copy of the payload is retained. Returns the instance count for this draw.
      */
-    public static synchronized void section(int sectionX, int sectionZ, int lvl) {
-        if (!ENABLED) return;
-        sections++;
-        //World origin and cell size are resolved here, once, so the draw pass never has to
-        //decode a section key.
-        int cell = 1 << lvl;
-        int originX = sectionX << (lvl + 5);
-        int originZ = sectionZ << (lvl + 5);
-        for (int quad = 0; quad < QUADS_PER_SECTION; quad++) {
-            put(originX, originZ, cell, lvl, quad);
+    public synchronized int writeTo(IntFunction<ByteBuffer> reserve) {
+        int bytes = byteSize();
+        if (bytes == 0) return 0;
+        var target = reserve.apply(bytes).order(ByteOrder.nativeOrder());
+        if (target.remaining() < bytes) throw new IllegalArgumentException("Short flat ocean staging buffer");
+        var keys = columns.keySet().iterator();
+        while (keys.hasNext()) {
+            long position = keys.nextLong();
+            int level = WorldEngine.getLevel(position);
+            int originX = WorldEngine.getX(position) << (level + 5);
+            int originZ = WorldEngine.getZ(position) << (level + 5);
+            for (int quad = 0; quad < QUADS_PER_SECTION; quad++) {
+                target.putInt(originX).putInt(originZ).putInt(1 << level)
+                        .putInt((level << 2) | quad).putFloat(SEA_LEVEL).putInt(0);
+            }
         }
-        if (sections <= 8 || sections % 250 == 0) {
-            me.cortex.voxy.common.Logger.info(
-                    "Voxy flatwater: sections=" + sections + " quads=" + entries
-                            + " last=lvl" + lvl + " origin=" + originX + "," + originZ + " cell=" + cell);
-        }
-    }
-
-    private static void put(int originX, int originZ, int cell, int lvl, int quad) {
-        if (buffer.remaining() < ENTRY_BYTES) {
-            grow();
-        }
-        buffer.putInt(originX);
-        buffer.putInt(originZ);
-        buffer.putInt(cell);
-        buffer.putInt((lvl << 2) | quad);
-        buffer.putFloat(SEA_LEVEL);
-        buffer.putInt(0);
-        entries++;
-    }
-
-    private static void grow() {
-        ByteBuffer bigger = ByteBuffer.allocateDirect(buffer.capacity() * 2).order(ByteOrder.nativeOrder());
-        buffer.flip();
-        bigger.put(buffer);
-        buffer = bigger;
+        return bytes / ENTRY_BYTES;
     }
 }

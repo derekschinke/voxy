@@ -119,7 +119,8 @@ public class AsyncNodeManager {
         });
         this.thread.setName("Async Node Manager");
 
-        this.geometryManager = new BasicAsyncGeometryManager(((IBasicGeometryData)geometryData).getMaxSectionCount(), this.geometryCapacity);
+        var store = (IBasicGeometryData) geometryData;
+        this.geometryManager = new BasicAsyncGeometryManager(store.getMaxSectionCount(), this.geometryCapacity, store.flatWater());
 
         this.router = new SectionUpdateRouter();
         this.router.setCallbacks(pos->{//On initial render gen, try get from geometry cache

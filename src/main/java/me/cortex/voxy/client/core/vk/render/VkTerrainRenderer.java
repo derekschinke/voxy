@@ -7,6 +7,7 @@ import me.cortex.voxy.client.core.vk.VkDynamicRendering;
 import me.cortex.voxy.client.core.RenderProperties;
 import me.cortex.voxy.client.core.model.ModelQueries;
 import me.cortex.voxy.client.core.rendering.bounding.StreamedBoundStore;
+import me.cortex.voxy.client.core.rendering.building.FlatWaterQuads;
 import me.cortex.voxy.client.core.rendering.building.VoxyDebugFluidStats;
 import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import me.cortex.voxy.client.core.vk.VkBuffer;
@@ -266,46 +267,9 @@ public class VkTerrainRenderer {
                         VkShaderSource.defs().def("IO_BUFFER", 0).build()),
                 0, List.of(VkShaderPipeline.ssbo(0)));
 
-        //Flat ocean pass: flat quads at sea level, depth tested against the scene, no write,
-        //no stencil, no blending.
-        var flatDesc = new VkShaderPipeline.GfxDesc();
-        flatDesc.name = "flatwater";
-        flatDesc.vertGlsl = VkShaderSource.load("voxy:flatwater/flatwater.vert",
-                VkShaderSource.defs().props(this.properties)
-                        .defIf("VOXY_FLATWATER_FULLSCREEN", Boolean.getBoolean("voxy.flatWaterFullscreen"))
-                        .build());
-        flatDesc.fragGlsl = VkShaderSource.load("voxy:flatwater/flatwater.frag",
-                VkShaderSource.defs()
-                        .defIf("VOXY_FLATWATER_TINT", Boolean.getBoolean("voxy.debugWaterTint"))
-                        .build());
-        //Proof the variant reaches the compiler: these strings carry the injected defines.
-        me.cortex.voxy.common.Logger.info("Voxy flatwater defs: fullscreen="
-                + flatDesc.vertGlsl.contains("#define VOXY_FLATWATER_FULLSCREEN")
-                + " tint=" + flatDesc.fragGlsl.contains("#define VOXY_FLATWATER_TINT"));
-        flatDesc.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
-        flatDesc.depthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
-        flatDesc.stencilFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
-        //The descriptor layout must carry every binding the shaders declare. Leaving it empty
-        //made vkUpdateDescriptorSets write into a layout with no bindings and the Intel driver
-        //took the process down with SIGSEGV.
-        flatDesc.bindings = java.util.List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1));
-        //Test A: no depth test at all, to tell a depth reject from a transform error.
-        //-Dvoxy.flatWaterDepth=false brings the test back.
-        flatDesc.depthTest = Boolean.parseBoolean(System.getProperty("voxy.flatWaterDepth", "false"));
-        flatDesc.depthWrite = false;
-        flatDesc.depthCompare = org.lwjgl.vulkan.VK10.VK_COMPARE_OP_LESS_OR_EQUAL;
-        flatDesc.blend = false;
-        //Same stencil as the LOD terrain: the compositor only copies pixels the terrain marked with
-        //1, so the flat water draws where that mark is and never marks vanilla pixels itself.
-        //-Dvoxy.flatWaterStencil=false: drop the stencil test too, on the live path.
-        flatDesc.stencilTestEqual1 = Boolean.parseBoolean(System.getProperty("voxy.flatWaterStencil", "true"));
-        flatDesc.stencilWriteAlways1 = false;
-        //The pipeline itself is built later, as a clone of the working translucent description.
-        this.flatVertSrc = flatDesc.vertGlsl;
-        this.flatFragSrc = flatDesc.fragGlsl;
-        //Only with -Dvoxy.flatWaterPass=true: built without the pass, the buffer and the pipeline
-        //cost 4.8 MB and a pipeline compile per renderer, and were never freed.
-        this.flatWaterBuffer = FLAT_WATER_PASS ? new VkBuffer(this.ctx, 24L * 200_000) : null;
+        if (geometry.flatWater() != null) {
+            this.flatWaterBuffer = new VkBuffer(this.ctx, FlatWaterQuads.MAX_BYTES);
+        }
 
         this.translucentGen = new VkShaderPipeline(ctx, "buildtranslucents.comp",
                 VkShaderSource.load("voxy:lod/gl46/buildtranslucents.comp", VkShaderSource.defs()
@@ -676,21 +640,26 @@ public class VkTerrainRenderer {
                 + " (-Dvoxy.translucentBehindWater=false: fluid quads, then the other translucent quads, then the depth"
                 + " of both)");
 
-        //Flat ocean: a clone of the fluid pass description, so no field can be silently missing.
-        //Only the shaders, the name and the bindings differ from the fluid pass.
-        if (FLAT_WATER_PASS && this.flatWaterPipeline == null && this.flatVertSrc != null) {
+        // Compile the optional overlay only for a renderer that owns the matching store.
+        if (this.flatWaterBuffer != null && this.flatWaterPipeline == null) {
             var flat = new VkShaderPipeline.GfxDesc();
             flat.name = "flatwater";
-            flat.vertGlsl = this.flatVertSrc;
-            flat.fragGlsl = this.flatFragSrc;
+            flat.vertGlsl = VkShaderSource.load("voxy:flatwater/flatwater.vert",
+                    VkShaderSource.defs().props(this.properties)
+                            .defIf("VOXY_FLATWATER_FULLSCREEN", Boolean.getBoolean("voxy.flatWaterFullscreen"))
+                            .build());
+            flat.fragGlsl = VkShaderSource.load("voxy:flatwater/flatwater.frag",
+                    VkShaderSource.defs()
+                            .defIf("VOXY_FLATWATER_TINT", Boolean.getBoolean("voxy.debugWaterTint"))
+                            .build());
             flat.colorFormat = fluidPass.colorFormat;
             flat.depthFormat = fluidPass.depthFormat;
             flat.stencilFormat = fluidPass.stencilFormat;
-            flat.depthTest = fluidPass.depthTest;
+            flat.depthTest = Boolean.parseBoolean(System.getProperty("voxy.flatWaterDepth", "false"));
             flat.depthWrite = false;
             flat.depthCompare = fluidPass.depthCompare;
             flat.blend = false;
-            flat.stencilTestEqual1 = fluidPass.stencilTestEqual1;
+            flat.stencilTestEqual1 = Boolean.parseBoolean(System.getProperty("voxy.flatWaterStencil", "true"));
             flat.stencilWriteAlways1 = false;
             flat.topology = fluidPass.topology;
             flat.colorWrite = true;
@@ -1061,13 +1030,8 @@ public class VkTerrainRenderer {
      * for a frame or two, never reads stale geometry.
      */
     private static final boolean DEBUG_DIRECT_DRAW = Boolean.getBoolean("voxy.directDrawTest");
-    //Flat ocean pass: one quad per section at sea level, drawn after the terrain passes.
-    private static final boolean FLAT_WATER_PASS =
-            Boolean.parseBoolean(System.getProperty("voxy.flatWaterPass", "false"));
     private int flatWaterCalls;
     private int pathCalls;
-    private String flatVertSrc;
-    private String flatFragSrc;
     private VkShaderPipeline flatWaterPipeline;
     private VkBuffer flatWaterBuffer;
 
@@ -1431,38 +1395,12 @@ public class VkTerrainRenderer {
         });
     }
 
-    /** Draws the recorded flat ocean quads, one instance of six vertices per quad. */
-    /** Called once per frame by the render core, after the translucent pass and before the
-     * composite, so no early return inside the passes can skip it. */
+    /** Draw the current world's ocean quads after translucency and before composition. */
     public void renderFlatWaterFinal(VkViewport viewport) {
-        //Logged before every guard, so a skip names itself instead of looking like a silent pass.
-        int b = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.byteSize();
-        if ((this.flatWaterCalls++ % 120) == 0) {
-            me.cortex.voxy.common.Logger.info("Voxy flatwater state: bytes=" + b + " quads=" + (b / 24)
-                    + " pipeline=" + (this.flatWaterPipeline != null)
-                    + " buffer=" + (this.flatWaterBuffer != null)
-                    + " passFlag=" + FLAT_WATER_PASS);
-        }
-        this.renderFlatWater(viewport);
-    }
-
-    private void renderFlatWater(VkViewport viewport) {
-        if (!FLAT_WATER_PASS || this.flatWaterPipeline == null || this.flatWaterBuffer == null) return;
-        int bytes = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.byteSize();
-        int quads = bytes / 24;
+        if (this.flatWaterPipeline == null || this.flatWaterBuffer == null) return;
+        int quads = this.geometry.flatWater().writeTo(bytes -> MemoryUtil.memByteBuffer(
+                this.uploadStream.upload(this.flatWaterBuffer, 0, bytes), bytes));
         if (quads == 0) return;
-        if (bytes > this.flatWaterBuffer.sizeBytes()) return;//hard ceiling, never overrun
-        //One line every sixty calls: the pass reached, the buffer size it saw, the instances asked.
-        if ((this.flatWaterCalls++ % 60) == 0) {
-            me.cortex.voxy.common.Logger.info("Voxy flatwater pass: calls=" + this.flatWaterCalls
-                    + " bytes=" + bytes + " instances=" + quads);
-        }
-
-        long ptr = this.uploadStream.upload(this.flatWaterBuffer, 0, bytes);
-        var src = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.data();
-        for (int i = 0; i < bytes; i++) {
-            MemoryUtil.memPutByte(ptr + i, src.get(i));
-        }
         this.uploadStream.commit();
 
         var cmd = this.ctx.cmd();
@@ -1481,7 +1419,7 @@ public class VkTerrainRenderer {
     /** The flat draw alone: pipeline, window, scissor and one instanced draw in the open scope. */
     private void drawFlatWater(VkCommandBuffer cmd, VkViewport viewport, int quads) {
         if ((this.flatWaterCalls++ % 120) == 0) {
-            me.cortex.voxy.common.Logger.info("Voxy flatwater window: viewport=" + viewport.width + "x"
+            me.cortex.voxy.common.Logger.info("Voxy flatwater window: quads=" + quads + " viewport=" + viewport.width + "x"
                     + viewport.height + " attach=colourSSAO " + viewport.colourSSAO.width + "x"
                     + viewport.colourSSAO.height + " colour=" + viewport.colour.width + "x"
                     + viewport.colour.height);
@@ -1493,9 +1431,6 @@ public class VkTerrainRenderer {
                     .ssbo(1, this.flatWaterBuffer)
                     .push(cmd);
         }
-        int fb = me.cortex.voxy.client.core.rendering.building.FlatWaterQuads.byteSize();
-        me.cortex.voxy.common.Logger.info("Voxy flatwater draw: quads=" + quads + " bytes=" + fb
-                + " firstVertex=0 vertices=6 instances=" + quads);
         org.lwjgl.vulkan.VK10.vkCmdDraw(cmd, 6, quads, 0, 0);
     }
 

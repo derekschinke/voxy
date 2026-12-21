@@ -3,6 +3,7 @@ package me.cortex.voxy.client.core.rendering.section.geometry;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import me.cortex.voxy.client.core.rendering.building.FlatWaterQuads;
 import me.cortex.voxy.client.core.rendering.building.BuiltSection;
 import me.cortex.voxy.common.util.AllocationArena;
 import me.cortex.voxy.common.util.HierarchicalBitSet;
@@ -29,8 +30,14 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
     private final Int2ObjectOpenHashMap<MemoryBuffer> heapUploads = new Int2ObjectOpenHashMap<>(1024);//Uploads into the buffer at the given location
     private final IntOpenHashSet heapRemoveUploads = new IntOpenHashSet(1024);//Any removals are added here, so that it can be properly synced
     private long usedCapacity = 0;
+    private final FlatWaterQuads flatWater;
 
     public BasicAsyncGeometryManager(int maxSectionCount, long geometryCapacity) {
+        this(maxSectionCount, geometryCapacity, null);
+    }
+
+    public BasicAsyncGeometryManager(int maxSectionCount, long geometryCapacity, FlatWaterQuads flatWater) {
+        this.flatWater = flatWater;
         this.allocationSet = new HierarchicalBitSet(maxSectionCount);
         if (geometryCapacity%GEOMETRY_ELEMENT_SIZE != 0)  throw new IllegalStateException();
         this.allocationHeap.setLimit(geometryCapacity/GEOMETRY_ELEMENT_SIZE);
@@ -93,6 +100,7 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
             throw new IllegalStateException("Id was not already allocated. id: " + id);
         }
         var oldMetadata = this.sectionMetadata.set(id, null);
+        if (oldMetadata.ocean) this.flatWater.release(oldMetadata.position);
         int ptr = oldMetadata.geometryPtr;
         //Free from the heap
         this.usedCapacity -= this.allocationHeap.free(Integer.toUnsignedLong(ptr));
@@ -122,7 +130,8 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
         }
         this.heapRemoveUploads.remove(addr);
         //Create Meta
-        return new SectionMeta(section.position, section.aabb, addr, size, section.offsets, section.childExistence);
+        return new SectionMeta(section.position, section.aabb, addr, size, section.offsets, section.childExistence,
+                this.flatWater != null && section.hasFluidQuads && this.flatWater.retain(section.position));
     }
 
     @Override
@@ -174,7 +183,7 @@ public class BasicAsyncGeometryManager implements IGeometryManager {
         }
     }
 
-    private record SectionMeta(long position, int aabb, int geometryPtr, int itemCount, int[] offsets, byte childExistence) {
+    private record SectionMeta(long position, int aabb, int geometryPtr, int itemCount, int[] offsets, byte childExistence, boolean ocean) {
         public void writeMetadata(long ptr) {
             this.writeMetadataSplitParts(ptr, ptr+16);
         }

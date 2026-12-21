@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core.vk.render;
 
+import me.cortex.voxy.client.core.rendering.building.FlatWaterQuads;
 import me.cortex.voxy.client.core.rendering.section.geometry.IBasicGeometryData;
 import me.cortex.voxy.client.core.rendering.util.IDeviceBuffer;
 import me.cortex.voxy.client.core.vk.VkBuffer;
@@ -14,6 +15,12 @@ public class VkSectionGeometryData implements IBasicGeometryData {
     private final VkBuffer geometryBuffer;
     private final int maxSectionCount;
     private int currentSectionCount;
+    private final FlatWaterQuads flatWater = FlatWaterQuads.enabled() ? new FlatWaterQuads() : null;
+
+    @Override
+    public FlatWaterQuads flatWater() {
+        return this.flatWater;
+    }
 
     public VkSectionGeometryData(VkFrameCtx ctx, int maxSectionCount, long geometryCapacity) {
         this.maxSectionCount = maxSectionCount;
@@ -94,6 +101,7 @@ public class VkSectionGeometryData implements IBasicGeometryData {
 
     @Override
     public void free() {
+        if (this.flatWater != null) this.flatWater.clear();
         this.sectionMetadataBuffer.free();
         this.geometryBuffer.free();
     }
