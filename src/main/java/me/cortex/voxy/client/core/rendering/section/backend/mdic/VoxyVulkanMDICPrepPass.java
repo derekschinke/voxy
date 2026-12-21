@@ -4,6 +4,7 @@ import me.cortex.voxy.client.core.VoxyVulkanBuffer;
 import me.cortex.voxy.client.core.VoxyVulkanComputePipeline;
 import me.cortex.voxy.client.core.VoxyVulkanContext;
 import me.cortex.voxy.client.core.VoxyVulkanSpirv;
+import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import java.util.Map;
@@ -49,7 +50,7 @@ public final class VoxyVulkanMDICPrepPass implements AutoCloseable {
         this.context = context;
         VoxyVulkanSpirv spirv = VoxyVulkanSpirv.compileVoxyCompute(
                 "voxy:lod/gl46/prep.comp",
-                Map.of(),
+                Map.of("CUBE_FIRST_INDEX", Integer.toString(SharedIndexBuffer.CUBE_INDEX_OFFSET / Short.BYTES)),
                 Map.of()
         );
 

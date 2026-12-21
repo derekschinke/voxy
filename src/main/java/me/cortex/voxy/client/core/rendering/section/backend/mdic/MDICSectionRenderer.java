@@ -61,6 +61,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
     private final Shader commandGenShader = Shader.make()
             .define("TRANSLUCENT_WRITE_BASE", 1024)
             .define("TEMPORAL_OFFSET", TEMPORAL_OFFSET)
+            .define("TRANSLUCENT_OFFSET", TRANSLUCENT_OFFSET)
             .define("MAX_QUADS_PER_DRAW", MAX_QUADS_PER_DRAW)
 
             .define("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 7)
@@ -231,7 +232,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
 
         this.uploadUniformBuffer(viewport);
 
-        this.renderTerrain(viewport, 0, 4*3, Math.min((int)(this.geometryManager.getSectionCount()*4.4+128), OPAQUE_DRAW_COUNT));
+        this.renderTerrain(viewport, 0, 4*3, OPAQUE_DRAW_COUNT);
     }
 
     @Override
@@ -394,7 +395,7 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
     public void renderTemporal(MDICViewport viewport) {
         if (this.geometryManager.getSectionCount() == 0) return;
         //Render temporal
-        this.renderTerrain(viewport, TEMPORAL_OFFSET*5*4, 4*5, Math.min(this.geometryManager.getSectionCount(), TEMPORAL_DRAW_COUNT));
+        this.renderTerrain(viewport, TEMPORAL_OFFSET*5*4, 4*5, TEMPORAL_DRAW_COUNT);
     }
 
     @Override
