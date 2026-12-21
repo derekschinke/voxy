@@ -235,7 +235,8 @@ public abstract class AbstractRenderPipeline extends TrackedObject {
     protected void free0() {
         this.scratchFramebuffer.free();
         this.fb.free();
-        this.sectionRenderer.free();
+        // Shader compilation can fail before the section renderer is attached.
+        if (this.sectionRenderer != null) this.sectionRenderer.free();
         this.depthStencilSetup.delete();
         super.free0();
     }

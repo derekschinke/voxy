@@ -13,6 +13,7 @@ import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.rendering.IRenderList;
 import me.cortex.voxy.client.core.gl.GlTexture;
 import me.cortex.voxy.client.core.model.ModelBakerySubsystem;
+import me.cortex.voxy.client.core.model.ModelStore;
 import me.cortex.voxy.client.core.rendering.RenderDistanceTracker;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.rendering.ViewportSelector;
@@ -22,6 +23,7 @@ import me.cortex.voxy.client.core.rendering.bounding.StreamedBoundStore;
 import me.cortex.voxy.client.core.rendering.bounding.VisibleSectionSink;
 import me.cortex.voxy.client.core.rendering.building.RenderGenerationService;
 import me.cortex.voxy.client.core.rendering.hierachical.AsyncNodeManager;
+import me.cortex.voxy.client.core.rendering.hierachical.GlNodeGpuOps;
 import me.cortex.voxy.client.core.rendering.hierachical.HierarchicalOcclusionTraverser;
 import me.cortex.voxy.client.core.rendering.hierachical.NodeCleaner;
 import me.cortex.voxy.client.core.rendering.section.IUsesMeshlets;
@@ -48,6 +50,7 @@ import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL11;
 
 import java.lang.ref.Cleaner;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
 
@@ -55,9 +58,13 @@ import static org.lwjgl.opengl.ARBDirectStateAccess.glGetTextureLevelParameteri;
 import static org.lwjgl.opengl.GL11.glGetIntegerv;
 import static org.lwjgl.opengl.GL11C.*;
 import static org.lwjgl.opengl.GL30C.*;
+import static org.lwjgl.opengl.GL32C.glGetInteger64i;
 import static org.lwjgl.opengl.GL33.glBindSampler;
 import static org.lwjgl.opengl.GL43.GL_SHADER_STORAGE_BUFFER;
+import static org.lwjgl.opengl.GL43C.GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS;
 import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BUFFER_BINDING;
+import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BUFFER_SIZE;
+import static org.lwjgl.opengl.GL43C.GL_SHADER_STORAGE_BUFFER_START;
 
 public class VoxyRenderSystem {
     private final WorldEngine worldIn;
@@ -97,6 +104,64 @@ public class VoxyRenderSystem {
         return MDICSectionRenderer.FACTORY;
     }
 
+    // A failed constructor has no caller that can shut it down. Disconnect callbacks
+    // and join workers before releasing any resources they might still access.
+    static final class GlStartup {
+        private final ArrayDeque<Runnable> stops = new ArrayDeque<>();
+        private final ArrayDeque<Runnable> releases = new ArrayDeque<>();
+
+        Runnable own(Runnable release) {
+            this.releases.push(release);
+            return release;
+        }
+
+        void transferToWorker(Runnable release, Runnable stop) {
+            this.stops.push(stop);
+            this.releases.remove(release);
+        }
+
+        void onStop(Runnable stop) {
+            this.stops.push(stop);
+        }
+
+        void rollback(Throwable failure) {
+            drain(this.stops, failure);
+            drain(this.releases, failure);
+        }
+
+        private static void drain(ArrayDeque<Runnable> actions, Throwable failure) {
+            while (!actions.isEmpty()) {
+                try {
+                    actions.pop().run();
+                } catch (RuntimeException | Error cleanup) {
+                    if (failure != cleanup) failure.addSuppressed(cleanup);
+                }
+            }
+        }
+    }
+
+    static Runnable saveStorageBindings() {
+        int generic = glGetInteger(GL_SHADER_STORAGE_BUFFER_BINDING);
+        int[] buffers = new int[Math.min(10, glGetInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS))];
+        long[] offsets = new long[buffers.length];
+        long[] sizes = new long[buffers.length];
+        for (int i = 0; i < buffers.length; i++) {
+            buffers[i] = glGetIntegeri(GL_SHADER_STORAGE_BUFFER_BINDING, i);
+            offsets[i] = glGetInteger64i(GL_SHADER_STORAGE_BUFFER_START, i);
+            sizes[i] = glGetInteger64i(GL_SHADER_STORAGE_BUFFER_SIZE, i);
+        }
+        return () -> {
+            for (int i = 0; i < buffers.length; i++) {
+                if (buffers[i] != 0 && sizes[i] > 0) {
+                    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, i, buffers[i], offsets[i], sizes[i]);
+                } else {
+                    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, buffers[i]);
+                }
+            }
+            glBindBuffer(GL_SHADER_STORAGE_BUFFER, generic);
+        };
+    }
+
     public VoxyRenderSystem(WorldEngine world, ServiceManager sm) {
         if (VoxyClient.usesGl41() || me.cortex.voxy.client.core.backend.VoxyGraphicsBackend.usesNativeVulkanRenderer()) {
             this.worldIn = world;
@@ -119,26 +184,22 @@ public class VoxyRenderSystem {
         }
         this.gl41 = null;
         this.vkCore = null;
-        //Keep the world loaded, NOTE: this is done FIRST, to keep and ensure that even if the rest of loading takes more
-        // than timeout, we keep the world acquired
-        world.acquireRef();
-        Logger.info("Creating Voxy render system");
-
-        System.gc();
-
-        if (Minecraft.getInstance().options.renderDistance().get()<3) {
-            String msg = "Voxy: Having a vanilla render distance of 2 can cause rare culling near the edge of your screen issues, please use 3 or more";
-            Logger.warn(msg);
-            Minecraft.getInstance().gui.chatListener().handleSystemMessage(Component.literal(msg), false);
-        }
-
-        //Fking HATE EVERYTHING AAAAAAAAAAAAAAAA
-        int[] oldBufferBindings = new int[10];
-        for (int i = 0; i < oldBufferBindings.length; i++) {
-            oldBufferBindings[i] = glGetIntegeri(GL_SHADER_STORAGE_BUFFER_BINDING, i);
-        }
-
+        var startup = new GlStartup();
         try {
+            // Keep the world loaded until all workers have stopped, even on slow startup.
+            world.acquireRef();
+            startup.own(world::releaseRef);
+            Logger.info("Creating Voxy render system");
+
+            System.gc();
+
+            if (Minecraft.getInstance().options.renderDistance().get()<3) {
+                String msg = "Voxy: Having a vanilla render distance of 2 can cause rare culling near the edge of your screen issues, please use 3 or more";
+                Logger.warn(msg);
+                Minecraft.getInstance().gui.chatListener().handleSystemMessage(Component.literal(msg), false);
+            }
+
+            var restoreBindings = startup.own(saveStorageBindings());
             //wait for opengl to be finished, this should hopefully ensure all memory allocations are free
             glFinish();
             glFinish();
@@ -147,34 +208,31 @@ public class VoxyRenderSystem {
 
             this.properties = RenderProperties.getRenderProperties();
             this.visbleSectionStream = new StreamedBoundStore(GlBuffer::new);
+            startup.own(this.visbleSectionStream::free);
             var backendFactory = getRenderBackendFactory();
-            {
-                this.modelService = new ModelBakerySubsystem(world.getMapper());
-                this.renderGen = new RenderGenerationService(world, this.modelService, sm, IUsesMeshlets.class.isAssignableFrom(backendFactory.clz()));
+            var store = new ModelStore();
+            var releaseStore = startup.own(store::free);
+            this.modelService = new ModelBakerySubsystem(world.getMapper(), store);
+            startup.transferToWorker(releaseStore, this.modelService::shutdown);
+            this.renderGen = new RenderGenerationService(world, this.modelService, sm, IUsesMeshlets.class.isAssignableFrom(backendFactory.clz()));
+            startup.onStop(this.renderGen::shutdown);
 
+            var buffer = RenderResourceReuse.getOrCreateGeometryBuffer();
+            var returnBuffer = startup.own(() -> RenderResourceReuse.giveBackGeometryBuffer(buffer));
+            this.geometryData = new BasicSectionGeometryData(1 << 20, buffer);
+            startup.own(this.geometryData::free);
 
-                this.geometryData = new BasicSectionGeometryData(1<<20, RenderResourceReuse.getOrCreateGeometryBuffer());
-
-                if (((BasicSectionGeometryData)this.geometryData).isExternalGeometryBuffer) {
-                    var buffer = ((BasicSectionGeometryData)this.geometryData).getGeometryBuffer();
-                    this.geoRef = GlobalCleaner.CLEANER.register(this.geometryData,() -> RenderResourceReuse.giveBackGeometryBuffer(buffer));
-                } else {
-                    this.geoRef = null;
-                }
-
-                this.nodeManager = new AsyncNodeManager(1 << 21, this.geometryData, this.renderGen, new me.cortex.voxy.client.core.rendering.hierachical.GlNodeGpuOps());
-                this.nodeCleaner = new NodeCleaner(this.nodeManager);
-                this.traversal = new HierarchicalOcclusionTraverser(this.nodeManager, this.nodeCleaner, this.renderGen);
-
-                world.setDirtyCallback(this.nodeManager::worldEvent);
-
-                Arrays.stream(world.getMapper().getBiomeEntries()).forEach(this.modelService::addBiome);
-                world.getMapper().setBiomeCallback(this.modelService::addBiome);
-
-                this.nodeManager.start();
-            }
+            var gpuOps = new GlNodeGpuOps();
+            var releaseOps = startup.own(gpuOps::free);
+            this.nodeManager = new AsyncNodeManager(1 << 21, this.geometryData, this.renderGen, gpuOps);
+            startup.transferToWorker(releaseOps, this.nodeManager::stop);
+            this.nodeCleaner = new NodeCleaner(this.nodeManager);
+            startup.own(this.nodeCleaner::free);
+            this.traversal = new HierarchicalOcclusionTraverser(this.nodeManager, this.nodeCleaner, this.renderGen);
+            startup.own(this.traversal::free);
 
             this.pipeline = RenderPipelineFactory.createPipeline(this.properties, this.nodeManager, this.nodeCleaner, this.traversal, this::frexStillHasWork);
+            startup.own(this.pipeline::free);
             this.pipeline.setupExtraModelBakeryData(this.modelService);//Configure the model service
 
             //Late stage traversal compile for shaders with taa
@@ -184,6 +242,7 @@ public class VoxyRenderSystem {
             var sectionRenderer = backendFactory.create(this.pipeline, this.modelService.getStore(), this.geometryData);
             this.pipeline.setSectionRenderer(sectionRenderer);
             this.viewportSelector = new ViewportSelector<>(sectionRenderer::createViewport);
+            startup.own(this.viewportSelector::free);
 
             {
                 int minSec = Minecraft.getInstance().level.getMinSectionY() >> 5;
@@ -205,24 +264,31 @@ public class VoxyRenderSystem {
             }
 
             this.boundOutlineRenderer = new BoundRenderer(this.pipeline);
+            startup.own(this.boundOutlineRenderer::free);
+
+            restoreBindings.run();
+            for (int i = 0; i < 12; i++) {
+                GlState.get()._activeTexture(GlConst.GL_TEXTURE0+i);
+                GlState.get()._bindTexture(0);
+                glBindSampler(i, 0);
+            }
+
+            // Do not publish the renderer to ingestion while its shaders are compiling.
+            world.setDirtyCallback(this.nodeManager::worldEvent);
+            startup.onStop(() -> world.setDirtyCallback(null));
+            Arrays.stream(world.getMapper().getBiomeEntries()).forEach(this.modelService::addBiome);
+            world.getMapper().setBiomeCallback(this.modelService::addBiome);
+            startup.onStop(() -> world.getMapper().setBiomeCallback(null));
+            this.nodeManager.start();
 
             Logger.info("Voxy render system created with " + this.geometryData.getMaxCapacity() + " geometry capacity, using pipeline '" + this.pipeline.getClass().getSimpleName() + "' with renderer '" + sectionRenderer.getClass().getSimpleName() + "'");
-        } catch (RuntimeException e) {
-            world.releaseRef();//If something goes wrong, we must release the world first
-            throw e;
-        }
-
-        for (int i = 0; i < oldBufferBindings.length; i++) {
-            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, oldBufferBindings[i]);
-        }
-
-        for (int i = 0; i < 12; i++) {
-            GlState.get()._activeTexture(GlConst.GL_TEXTURE0+i);
-            GlState.get()._bindTexture(0);
-            glBindSampler(i, 0);
+            // Transfer the loan only after every other startup step has succeeded.
+            this.geoRef = GlobalCleaner.CLEANER.register(this.geometryData, returnBuffer);
+        } catch (RuntimeException | Error failure) {
+            startup.rollback(failure);
+            throw failure;
         }
     }
-
 
     public Viewport<?> setupViewport(Matrix4fc vanillaProjection, Matrix4fc modelView, FogParameters fogParameters, int width, int height, double cameraX, double cameraY, double cameraZ) {
         if (this.vkCore != null || this.gl41 != null) return null;

@@ -20,11 +20,14 @@ import me.cortex.voxy.client.core.rendering.section.backend.mdic.MDICSectionRend
 import me.cortex.voxy.client.core.rendering.section.geometry.BasicSectionGeometryData;
 import me.cortex.voxy.client.core.rendering.section.geometry.IGeometryData;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Consumer;
 
 public final class LegacyInterfaceTest {
     public static void main(String[] args) throws Exception {
+        checkGlStartupFailure();
         // Look up the original descriptors without initializing the GPU on the test machine.
         long mib = 1L << 20;
         if (RenderResourceReuse.geometryBudget(128*mib, -1, false, "") != 128*mib
@@ -75,6 +78,42 @@ public final class LegacyInterfaceTest {
         } finally {
             atlas.free();
         }
+    }
+
+    private static void checkGlStartupFailure() {
+        var events = new ArrayList<String>();
+        var startup = new VoxyRenderSystem.GlStartup();
+        var fault = new LinkageError("late shader failure");
+        var cleanupFault = new IllegalStateException("pipeline cleanup failure");
+        try {
+            startup.own(() -> events.add("world"));
+            var release = startup.own(() -> events.add("store"));
+            startup.transferToWorker(release, () -> {
+                events.add("worker");
+                release.run();
+            });
+            startup.onStop(() -> events.add("callback"));
+            startup.own(() -> events.add("geometry"));
+            startup.own(() -> {
+                events.add("pipeline");
+                throw cleanupFault;
+            });
+            throw fault;
+        } catch (RuntimeException | Error failure) {
+            startup.rollback(failure);
+            startup.rollback(failure);
+            if (failure != fault || !Arrays.equals(failure.getSuppressed(), new Throwable[]{cleanupFault})) {
+                throw new AssertionError("Lost startup failure", failure);
+            }
+        }
+        if (!events.equals(List.of("callback", "worker", "store", "pipeline", "geometry", "world"))) {
+            throw new AssertionError("GL startup cleanup order or ownership " + events);
+        }
+
+        var early = new VoxyRenderSystem.GlStartup();
+        early.own(() -> events.add("unclaimed"));
+        early.rollback(new IllegalStateException("worker construction failed"));
+        if (!events.getLast().equals("unclaimed")) throw new AssertionError("Leaked unclaimed resource");
     }
 
     private static void checkBase(MemoryBuffer atlas) {
