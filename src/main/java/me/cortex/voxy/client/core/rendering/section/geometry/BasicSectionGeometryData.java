@@ -103,7 +103,20 @@ public class BasicSectionGeometryData implements IBasicGeometryData {
         this.sparseCommitment = end;
     }
 
+    // A pending error belongs to earlier commands. Report it separately instead of
+    // treating a successful page commitment as a failed geometry upload.
+    static void drainPriorErrors(java.util.function.IntSupplier read, java.util.function.IntConsumer report) {
+        for (int i = 0; i < 16; i++) {
+            int error = read.getAsInt();
+            if (error == GL_NO_ERROR) return;
+            report.accept(error);
+        }
+        throw new IllegalStateException("GL error state did not clear before sparse page operation");
+    }
+
     private void changeCommitment(long start, long bytes, boolean commit) {
+        drainPriorErrors(org.lwjgl.opengl.GL11C::glGetError,
+                error -> Logger.warn("Pre-existing GL error before sparse page operation: " + error));
         int previous = glGetInteger(GL_ARRAY_BUFFER_BINDING);
         try {
             glBindBuffer(GL_ARRAY_BUFFER, this.geometryBuffer.id);

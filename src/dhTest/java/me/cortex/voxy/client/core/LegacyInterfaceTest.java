@@ -110,6 +110,21 @@ public final class LegacyInterfaceTest {
             throw new AssertionError("GL startup cleanup order or ownership " + events);
         }
 
+        // Fail at every allocation boundary of the section renderer.
+        for (int completed = 0; completed <= 10; completed++) {
+            var stage = new VoxyRenderSystem.GlStartup();
+            var objects = new ArrayList<me.cortex.voxy.common.util.TrackedObject>();
+            for (int i = 0; i < completed; i++) {
+                objects.add(stage.track(new me.cortex.voxy.common.util.TrackedObject() {
+                    public void free() { free0(); }
+                }));
+            }
+            var failure = new IllegalStateException("program did not link");
+            stage.rollback(failure);
+            stage.rollback(failure);
+            if (failure.getSuppressed().length != 0 || objects.stream().anyMatch(o -> !o.isFreed()))
+                throw new AssertionError("Partial shader or buffer leak " + completed);
+        }
         var early = new VoxyRenderSystem.GlStartup();
         early.own(() -> events.add("unclaimed"));
         early.rollback(new IllegalStateException("worker construction failed"));

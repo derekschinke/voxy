@@ -106,7 +106,12 @@ public class VoxyRenderSystem {
 
     // A failed constructor has no caller that can shut it down. Disconnect callbacks
     // and join workers before releasing any resources they might still access.
-    static final class GlStartup {
+    public static final class GlStartup {
+        public <T extends me.cortex.voxy.common.util.TrackedObject> T track(T object) {
+            own(object::free);
+            return object;
+        }
+
         private final ArrayDeque<Runnable> stops = new ArrayDeque<>();
         private final ArrayDeque<Runnable> releases = new ArrayDeque<>();
 
@@ -124,7 +129,7 @@ public class VoxyRenderSystem {
             this.stops.push(stop);
         }
 
-        void rollback(Throwable failure) {
+        public void rollback(Throwable failure) {
             drain(this.stops, failure);
             drain(this.releases, failure);
         }

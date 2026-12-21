@@ -67,49 +67,14 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
     private final Shader terrainShader;
     private final Shader translucentTerrainShader;
 
-    private final Shader commandGenShader = Shader.make()
-            .define("TRANSLUCENT_WRITE_BASE", 1024)
-            .define("TEMPORAL_OFFSET", TEMPORAL_OFFSET)
-            .define("TRANSLUCENT_OFFSET", TRANSLUCENT_OFFSET)
-            .define("MAX_QUADS_PER_DRAW", MAX_QUADS_PER_DRAW)
-
-            .define("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 7)
-
-            .defineIf("HAS_STATISTICS", RenderStatistics.enabled)
-            .defineIf("STATISTICS_BUFFER_BINDING", RenderStatistics.enabled, STATISTICS_BUFFER_BINDING)
-
-            .add(ShaderType.COMPUTE, "voxy:lod/gl46/cmdgen.comp")
-            .compile();
-
-    private final Shader prepShader = Shader.make()
-            .define("CUBE_FIRST_INDEX", SharedIndexBuffer.CUBE_INDEX_OFFSET)
-            .add(ShaderType.COMPUTE, "voxy:lod/gl46/prep.comp")
-            .compile();
-
+    private final Shader commandGenShader;
+    private final Shader prepShader;
+    private final Shader prefixSumShader;
+    private final Shader translucentGenShader;
+    private final GlBuffer uniform;
+    private final GlBuffer distanceCountBuffer;
+    private final GlBuffer statisticsBuffer;
     private final Shader cullShader;
-
-    private final Shader prefixSumShader = Shader.make()
-            //Use subgroup prefix sum if possible otherwise use dodgy... slow prefix sum
-            .add(ShaderType.COMPUTE, Capabilities.INSTANCE.subgroup?"voxy:util/prefixsum/inital3.comp":"voxy:util/prefixsum/simple.comp")
-            .define("IO_BUFFER", 0)
-            .compile();
-
-    private final Shader translucentGenShader = Shader.make()
-            .add(ShaderType.COMPUTE, "voxy:lod/gl46/buildtranslucents.comp")
-            .define("TRANSLUCENT_WRITE_BASE", 1024)//The size of the prefix sum array
-            .define("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 5)
-            .define("TRANSLUCENT_OFFSET", TRANSLUCENT_OFFSET)
-            .define("MAX_QUADS_PER_DRAW", MAX_QUADS_PER_DRAW)
-
-            .compile();
-
-    private final GlBuffer uniform = new GlBuffer(1024).zero();//TODO move to viewport?
-
-    //TODO: needs to be in the viewport, since it contains the compute indirect call/values
-    private final GlBuffer distanceCountBuffer = new GlBuffer(1024*4+TRANSLUCENT_DRAW_COUNT*4).zero();//TODO move to viewport?
-
-    //Statistics
-    private final GlBuffer statisticsBuffer = new GlBuffer(1024).zero();
 
     private final AbstractRenderPipeline pipeline;
     public MDICSectionRenderer(AbstractRenderPipeline pipeline, ModelStore store, BasicSectionGeometryData geometryData) {
@@ -119,55 +84,95 @@ public class MDICSectionRenderer extends AbstractSectionRenderer<MDICViewport, B
     public MDICSectionRenderer(AbstractRenderPipeline pipeline, IModelStore modelStore, BasicSectionGeometryData geometryData) {
         super(pipeline.properties, modelStore, geometryData);
         this.pipeline = pipeline;
-        //The pipeline can be used to transform the renderer in abstract ways
+        var startup = new me.cortex.voxy.client.core.VoxyRenderSystem.GlStartup();
+        try {
+            this.commandGenShader = startup.track(Shader.make()
+                .define("TRANSLUCENT_WRITE_BASE", 1024)
+                .define("TEMPORAL_OFFSET", TEMPORAL_OFFSET)
+                .define("TRANSLUCENT_OFFSET", TRANSLUCENT_OFFSET)
+                .define("MAX_QUADS_PER_DRAW", MAX_QUADS_PER_DRAW)
 
-        String vertex = ShaderLoader.parse("voxy:lod/gl46/quads3.vert");
-        String taa = pipeline.taaFunction("taaShift");
-        if (taa != null) {
-            vertex += "\n"+taa;//inject it at the end
-        }
-        var builder = Shader.make()
-                .apply(this.properties::apply)
-                .defineIf("TAA_PATCH", taa != null)
-                .defineIf("DEBUG_RENDER", false)
+                .define("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 7)
 
-                //.defineIf("USE_NV_JANK", Capabilities.INSTANCE.isNvidia)//TODO: fix use capability to try compile the jank thing to see if it can be and use that
+                .defineIf("HAS_STATISTICS", RenderStatistics.enabled)
+                .defineIf("STATISTICS_BUFFER_BINDING", RenderStatistics.enabled, STATISTICS_BUFFER_BINDING)
 
-                //.defineIf("USE_NV_BARRY", Capabilities.INSTANCE.nvBarryCoords)
+                .add(ShaderType.COMPUTE, "voxy:lod/gl46/cmdgen.comp")
+                .compile());
+            this.prepShader = startup.track(Shader.make()
+                .define("CUBE_FIRST_INDEX", SharedIndexBuffer.CUBE_INDEX_OFFSET)
+                .add(ShaderType.COMPUTE, "voxy:lod/gl46/prep.comp")
+                .compile());
+            this.prefixSumShader = startup.track(Shader.make()
+                // Use the subgroup scan when supported.
+                .add(ShaderType.COMPUTE, Capabilities.INSTANCE.subgroup?"voxy:util/prefixsum/inital3.comp":"voxy:util/prefixsum/simple.comp")
+                .define("IO_BUFFER", 0)
+                .compile());
+            this.translucentGenShader = startup.track(Shader.make()
+                .add(ShaderType.COMPUTE, "voxy:lod/gl46/buildtranslucents.comp")
+                .define("TRANSLUCENT_WRITE_BASE", 1024)//The size of the prefix sum array
+                .define("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 5)
+                .define("TRANSLUCENT_OFFSET", TRANSLUCENT_OFFSET)
+                .define("MAX_QUADS_PER_DRAW", MAX_QUADS_PER_DRAW)
 
-                .addSource(ShaderType.VERTEX, vertex);
+                .compile());
+            this.uniform = startup.track(new GlBuffer(1024));
+            this.distanceCountBuffer = startup.track(new GlBuffer(1024*4+TRANSLUCENT_DRAW_COUNT*4));
+            this.statisticsBuffer = startup.track(new GlBuffer(1024));
 
-        //Apply per face tinting
-        addDirectionalFaceTint(builder, Minecraft.getInstance().level);
+            //The pipeline can be used to transform the renderer in abstract ways
 
-        String frag = ShaderLoader.parse("voxy:lod/gl46/quads.frag");
-
-        String opaqueFrag = pipeline.patchOpaqueShader(this, frag);
-        opaqueFrag = opaqueFrag==null?frag:opaqueFrag;
-
-        //TODO: find a more robust/nicer way todo this
-        this.terrainShader = tryCompilePatchedOrNormal(builder, opaqueFrag, frag);
-
-        String translucentFrag = pipeline.patchTranslucentShader(this, frag);
-        translucentFrag = translucentFrag==null?frag:translucentFrag;
-
-        this.translucentTerrainShader = tryCompilePatchedOrNormal(builder.define("TRANSLUCENT"), translucentFrag, frag);
-
-        if (this.pipeline.hasTAA()) {
-            this.cullShader = Shader.make()
-                    .defineIf("SODIUM_COVERAGE", StreamedBoundStore.CULL_COVERED)
+            String vertex = ShaderLoader.parse("voxy:lod/gl46/quads3.vert");
+            String taa = pipeline.taaFunction("taaShift");
+            if (taa != null) {
+                vertex += "\n"+taa;//inject it at the end
+            }
+            var builder = Shader.make()
                     .apply(this.properties::apply)
-                    .addSource(ShaderType.VERTEX, ShaderLoader.parse("voxy:lod/gl46/cull/raster.vert")+"\n\n\n\n"+pipeline.taaFunction("getTAA"))
-                    .define("TAA")
-                    .add(ShaderType.FRAGMENT, "voxy:lod/gl46/cull/raster.frag")
-                    .compile();
-        } else {
-            this.cullShader = Shader.make()
-                    .defineIf("SODIUM_COVERAGE", StreamedBoundStore.CULL_COVERED)
-                    .apply(this.properties::apply)
-                    .add(ShaderType.VERTEX, "voxy:lod/gl46/cull/raster.vert")
-                    .add(ShaderType.FRAGMENT, "voxy:lod/gl46/cull/raster.frag")
-                    .compile();
+                    .defineIf("TAA_PATCH", taa != null)
+                    .defineIf("DEBUG_RENDER", false)
+
+                    //.defineIf("USE_NV_JANK", Capabilities.INSTANCE.isNvidia)//TODO: fix use capability to try compile the jank thing to see if it can be and use that
+
+                    //.defineIf("USE_NV_BARRY", Capabilities.INSTANCE.nvBarryCoords)
+
+                    .addSource(ShaderType.VERTEX, vertex);
+
+            //Apply per face tinting
+            addDirectionalFaceTint(builder, Minecraft.getInstance().level);
+
+            String frag = ShaderLoader.parse("voxy:lod/gl46/quads.frag");
+
+            String opaqueFrag = pipeline.patchOpaqueShader(this, frag);
+            opaqueFrag = opaqueFrag==null?frag:opaqueFrag;
+
+            //TODO: find a more robust/nicer way todo this
+            this.terrainShader = startup.track(tryCompilePatchedOrNormal(builder, opaqueFrag, frag));
+
+            String translucentFrag = pipeline.patchTranslucentShader(this, frag);
+            translucentFrag = translucentFrag==null?frag:translucentFrag;
+
+            this.translucentTerrainShader = startup.track(tryCompilePatchedOrNormal(builder.define("TRANSLUCENT"), translucentFrag, frag));
+
+            if (this.pipeline.hasTAA()) {
+                this.cullShader = startup.track(Shader.make()
+                        .defineIf("SODIUM_COVERAGE", StreamedBoundStore.CULL_COVERED)
+                        .apply(this.properties::apply)
+                        .addSource(ShaderType.VERTEX, ShaderLoader.parse("voxy:lod/gl46/cull/raster.vert")+"\n\n\n\n"+pipeline.taaFunction("getTAA"))
+                        .define("TAA")
+                        .add(ShaderType.FRAGMENT, "voxy:lod/gl46/cull/raster.frag")
+                        .compile());
+            } else {
+                this.cullShader = startup.track(Shader.make()
+                        .defineIf("SODIUM_COVERAGE", StreamedBoundStore.CULL_COVERED)
+                        .apply(this.properties::apply)
+                        .add(ShaderType.VERTEX, "voxy:lod/gl46/cull/raster.vert")
+                        .add(ShaderType.FRAGMENT, "voxy:lod/gl46/cull/raster.frag")
+                        .compile());
+            }
+        } catch (RuntimeException | Error failure) {
+            startup.rollback(failure);
+            throw failure;
         }
     }
 
