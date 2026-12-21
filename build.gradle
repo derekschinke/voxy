@@ -83,7 +83,20 @@ def gitCommitHash = { ->
     }
 }
 
-def buildtime = {System.currentTimeSeconds()}
+def buildtime = {
+    def epoch = providers.environmentVariable("SOURCE_DATE_EPOCH").orNull
+    if (epoch != null) return epoch.toLong()
+    def result = providers.exec {
+        commandLine 'git', 'log', '-1', '--format=%ct'
+        ignoreExitValue = true
+    }
+    return result.result.get().exitValue == 0 ? result.standardOutput.asText.get().trim().toLong() : 0L
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
 
 def findSodiumVersion() {
     var sodium_entry = (Map.Entry<String,String>)providers.gradlePropertiesPrefixedBy("").get().find {it.key.contains("sodium_version")}
@@ -312,7 +325,7 @@ java {
 }
 
 jar {
-    from("LICENSE") {
+    from("LICENSE.md") {
         rename { "${it}_${project.archives_base_name}"}
     }
 }
@@ -478,6 +491,12 @@ regressionTest('checkDuplicateRequests', 'client.core.rendering.hierachical.Dupl
 regressionTest('checkEmptyNodes', 'client.core.rendering.hierachical.EmptyNodeTest')
 regressionTest('checkSaveRace', 'common.world.SaveRaceTest')
 regressionTest('checkWorldIdentity', 'client.WorldIdentityTest')
+
+regressionTest('checkCommandSuggestions', 'client.CommandSuggestionsTest')
+regressionTest('checkStorageRoundTrip', 'common.world.StorageRoundTripTest')
+regressionTest('checkFlatWater', 'client.core.rendering.building.FlatWaterRegressionTest')
+regressionTest('checkIrisPatch', 'client.iris.IrisShaderPatchRegression')
+regressionTest('checkVulkanParity', 'client.core.vk.render.VulkanParityTest')
 
 // Build this separate Fabric mod only for an opt-in test in a disposable world.
 tasks.register('importRegressionJar', Jar) {
