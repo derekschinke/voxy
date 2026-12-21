@@ -44,6 +44,13 @@ public final class Gl41TerrainTest {
             check(pack.contains("(p.face & 1U) == 0U"), "already unsigned face mask");
             check(pack.contains("(p.modelId & 1u) == 0u"), "model ID mask");
             check(pack.contains("(other.face & 1) == 0"), "unrelated signed face");
+            check(pack.contains("ivec2(gl_FragCoord.xy)") && pack.contains("gl_FragCoord . yx")
+                    && pack.contains("gl_FragCoord.w"), "leave depth-independent coordinates alone");
+            check(pack.contains("gl_FragCoord.rg") && pack.contains("gl_FragCoord.st"), "non-depth swizzle aliases");
+            check(!pack.contains("float depth = gl_FragCoord.z") && !pack.contains("float blue = gl_FragCoord.b")
+                    && !pack.contains("float layer = gl_FragCoord.p"), "convert all depth aliases");
+            check(!pack.contains("vec4 full = gl_FragCoord;") && !pack.contains("float z = gl_FragCoord.zyx")
+                    && !pack.contains("float indexed = gl_FragCoord[2]"), "preserve vector and indexed depth conversion");
         }
         String wrapped = Gl41PackShader.fragment("""
                 void vxPackOutputFragment(VoxyFragmentParameters parameters) {
@@ -215,12 +222,20 @@ public final class Gl41TerrainTest {
         String source = """
                 layout(location = 0) out vec4 testOutput;
                 struct Other { int face; };
+                ivec2 pixel = ivec2(gl_FragCoord.xy);
                 void voxy_emitFragment(VoxyFragmentParameters p) {
                     uint axis = p.face >> 1u;
                     Other other = Other(1);
                     if ((other.face & 1) == 0) discard;
                     if ((p . face&1)==0 && (p.face & 1U) == 0U && (p.modelId & 1u) == 0u) discard;
                     float z = gl_FragCoord.zyx.x;
+                    float depth = gl_FragCoord.z;
+                    float blue = gl_FragCoord.b;
+                    float layer = gl_FragCoord.p;
+                    float indexed = gl_FragCoord[2];
+                    vec4 full = gl_FragCoord;
+                    vec2 xy = gl_FragCoord . yx + gl_FragCoord.rg + gl_FragCoord.st;
+                    if (depth != z || blue != z || layer != z || full.z != z || indexed != z) discard;
                     testOutput = vec4(float(p.modelId)/512., p.uv, z);
                 }
                 """;

@@ -13,14 +13,16 @@ final class Gl41PackShader {
             "(layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*out\\s+)([iu]?vec[234]|float|uint|int)\\s+(\\w+)\\s*;");
     private static final Pattern FRAGMENT_INPUT = Pattern.compile(
             "\\b(?:voxy_emitFragment|vxPackOutputFragment)\\s*\\(\\s*VoxyFragmentParameters\\s+(\\w+)\\s*\\)");
+    private static final Pattern FRAGMENT_COORD = Pattern.compile(
+            "\\bgl_FragCoord\\b(?:\\s*\\.\\s*([xyzwrgbastpq]{1,4})\\b)?");
+    private static final String FORWARD_Z = "(vxReversed ? 1.0 - gl_FragCoord.z : gl_FragCoord.z)";
 
     private Gl41PackShader() {}
 
     static String fragment(String source, String layout, boolean water, boolean maps, Map<String, String> types) {
         // Interpolation gives the true position even when the vertex depth is clamped.
-        String pack = unsignedFaceParity(source)
+        String pack = forwardCoordinates(unsignedFaceParity(source))
                 .replaceAll("vec3 viewPos = ScreenToView\\(.*?\\);", "vec3 viewPos = (vxModelView * vec4(position, 1.0)).xyz;")
-                .replaceAll("\\bgl_FragCoord\\b", "(vec4(gl_FragCoord.xy, vxDepth(gl_FragCoord.z), gl_FragCoord.w))")
                 .replaceAll("\\b(?:texture|texture2D)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepth($1,")
                 .replaceAll("\\b(?:textureLod|texture2DLod)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepthLod($1,")
                 .replaceAll("\\btexelFetch\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxFetchDepth($1,")
@@ -50,6 +52,24 @@ final class Gl41PackShader {
                 + TerrainShadowMap.GLSL + "\n" + LeafLighting.GLSL
                 + (maps ? "#define VX_SHADOW_MAPS\n" : "") + SHADOWS + pack
                 + (water ? "" : "\n#define VX_OPAQUE\n") + MAIN + stores + "}\n";
+    }
+
+    // A pack can initialize a global pixel coordinate from gl_FragCoord.xy.
+    // Keep those reads independent of depth and avoid introducing a function
+    // call in a global initializer, which Apple's program linker walks.
+    private static String forwardCoordinates(String source) {
+        return FRAGMENT_COORD.matcher(source).replaceAll(match -> {
+            String swizzle = match.group(1);
+            if (swizzle != null) {
+                if (swizzle.indexOf('z') < 0 && swizzle.indexOf('b') < 0 && swizzle.indexOf('p') < 0) {
+                    return match.group();
+                }
+                if (swizzle.length() == 1) return FORWARD_Z;
+            }
+            // Preserve whole vectors, indexed access and arbitrary component order.
+            return "vec4(gl_FragCoord.xy, " + FORWARD_Z + ", gl_FragCoord.w)"
+                    + (swizzle == null ? "" : "." + swizzle);
+        });
     }
 
     // Apple GLSL 4.10 rejects uint & int in the Complementary and BSL normal flip.

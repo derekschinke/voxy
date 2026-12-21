@@ -227,6 +227,8 @@ public final class Gl41OffscreenTest {
         int light = texture(0, 0xffffffff);
         int atlas = texture(1, 0xff000080);
         int depth = texture(2, 0x7f0000ff);
+        int reversedClear = texture(3, 0x000000ff);
+        glActiveTexture(GL_TEXTURE2);
         glViewport(0, 0, SIZE, SIZE);
         glClearColor(0, 0, 0, 0);
         try (var host = new Host(); var table = new Gl41ModelTable(1 << 20)) {
@@ -282,10 +284,14 @@ public final class Gl41OffscreenTest {
             glDeleteProgram(program);
             String probe = """
                     layout(location = 0) out vec4 testOutput;
+                    ivec2 pixel = ivec2(gl_FragCoord.xy);
                     void voxy_emitFragment(VoxyFragmentParameters p) {
                         // The test quad uses side 5, mapped to face 3 in the pack.
                         if ((p.face & 1) == 0) discard;
-                        testOutput = vec4(vec2(p.modelId, p.customId) / 512., p.uv);
+                        vec4 pos = gl_FragCoord;
+                        if (ivec2(pos.xy) != pixel || pos.z != gl_FragCoord.b ||
+                                pos.z != gl_FragCoord.zyx.x || pos.z != gl_FragCoord[2]) discard;
+                        testOutput = vec4(vec2(p.modelId, p.customId) / 512., gl_FragCoord.z, p.uv.x);
                     }
                     """;
             for (boolean water : new boolean[]{false, true}) {
@@ -298,6 +304,13 @@ public final class Gl41OffscreenTest {
                 int rgba = readColor(16);
                 check(Math.abs((rgba >>> 24) - 175) <= 1 && pixel(48) == 0, "model ID or pack silhouette");
                 check(Math.abs(((rgba >>> 16) & 255) - 178) <= 1, "remapped Iris material ID");
+                glUniform1i(glGetUniformLocation(pack, "vxLoadedDepth"), 3);
+                glUniform1i(glGetUniformLocation(pack, "vxReversed"), 1);
+                draw();
+                int forward = (rgba >>> 8) & 255;
+                int reversed = (readColor(16) >>> 8) & 255;
+                check(forward > 128 && reversed > 0 && Math.abs(forward + reversed - 255) <= 1,
+                        "pack fragment depth " + forward + "/" + reversed);
                 glDeleteProgram(pack);
             }
             table.unbind();
@@ -308,6 +321,7 @@ public final class Gl41OffscreenTest {
             glDeleteTextures(light);
             glDeleteTextures(atlas);
             glDeleteTextures(depth);
+            glDeleteTextures(reversedClear);
             glDeleteBuffers(buffer);
             glDeleteVertexArrays(vao);
         }
