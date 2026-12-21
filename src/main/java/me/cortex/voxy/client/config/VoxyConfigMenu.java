@@ -152,12 +152,17 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                         .setNameProvider(c->Component.translatable("voxy.config.general.ssao_mode."+c.name().toLowerCase(Locale.ROOT)))
                                         .setImpact(OptionImpact.MEDIUM)//TODO make it on igpus this is high
                                         .setPostChangeFlags(RENDER_RELOAD)
-                        ).setEnablerInherit(s -> VoxyGraphicsBackend.usesNativeVulkanRenderer()
-                                || !IrisUtil.irisShadersEnabledInConfig(), ConfigState.UPDATE_ON_REBUILD)
+                        ).setEnablerInherit(s -> compositorOptionsEnabled(IrisUtil.irisShadersEnabledInConfig(),
+                                VoxyGraphicsBackend.usesNativeVulkanRenderer(), IrisUtil.hasTerrainPatch()), ConfigState.UPDATE_ON_REBUILD)
                 ).setEnablerAND("voxy:enabled", "voxy:rendering"));
 
     }
 
+
+    static boolean compositorOptionsEnabled(boolean shaders, boolean nativeVulkan, boolean terrainPatch) {
+        // A Vulkan pack without a terrain patch still uses the normal Voxy compositor.
+        return !shaders || (nativeVulkan && !terrainPatch);
+    }
 
     private static Component formatFogDistance(int chunks) {
         return switch (chunks) {

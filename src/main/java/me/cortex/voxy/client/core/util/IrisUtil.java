@@ -48,6 +48,14 @@ public class IrisUtil {
         return IRIS_INSTALLED && IrisApi.getInstance().isShaderPackInUse();
     }
 
+    public static boolean hasTerrainPatch() {
+        if (!irisPipelineActive() || Boolean.getBoolean("voxy.disablePackLighting")
+                || Boolean.getBoolean("voxy.disableIrisIntegration")) return false;
+        var manager = Iris.getPipelineManager();
+        return manager != null && manager.getPipelineNullable() instanceof me.cortex.voxy.client.iris.IGetVoxyPatchData data
+                && data.voxy$getPatchData() != null && data.voxy$getPatchData().getPatchOpaqueSource() != null;
+    }
+
     public static boolean irisShadowActive() {
         return IRIS_INSTALLED && IrisApi.getInstance().isRenderingShadowPass();
     }

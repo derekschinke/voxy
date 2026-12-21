@@ -6,6 +6,11 @@ import me.cortex.voxy.common.util.cpu.CpuLayout;
 
 public class ConfigRegressionTest {
     public static void main(String[] args) {
+        if (!VoxyConfigMenu.compositorOptionsEnabled(false, false, false)
+                || VoxyConfigMenu.compositorOptionsEnabled(true, false, false)
+                || !VoxyConfigMenu.compositorOptionsEnabled(true, true, false)
+                || VoxyConfigMenu.compositorOptionsEnabled(true, true, true))
+            throw new AssertionError("Unexpected fog and SSAO control availability");
         var c = new VoxyConfig();
         if (!c.enabled || !c.ingestEnabled || !c.enableRendering || c.dontUseSodiumBuilderThreads
                 || c.serviceThreads != Math.max(1, (int) (CpuLayout.getCoreCount() / 1.5))

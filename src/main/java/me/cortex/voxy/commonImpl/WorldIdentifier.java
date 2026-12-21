@@ -75,7 +75,8 @@ public class WorldIdentifier {
             return null;
         }
         var engine = instance.getOrCreate(this);
-        if (allowNull&&engine==null) {
+        // An in-flight callback may observe the instance just before shutdown detaches it.
+        if (!allowNull && engine == null && instance.isRunning()) {
             throw new IllegalStateException("Engine null on creation");
         }
         return engine;
