@@ -13,7 +13,6 @@ import me.cortex.voxy.commonImpl.VoxyCommon;
 import me.cortex.voxy.commonImpl.VoxyInstance;
 import me.cortex.voxy.commonImpl.WorldIdentifier;
 import net.minecraft.core.SectionPos;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -21,20 +20,34 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.lighting.LayerLightSectionStorage;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.HashSet;
 
 public class VoxelIngestService {
     private static final ThreadLocal<VoxelizedSection> SECTION_CACHE = ThreadLocal.withInitial(VoxelizedSection::createEmpty);
     private final Service service;
     private record IngestSection(int cx, int cy, int cz, WorldEngine world, LevelChunkSection section, DataLayer blockLight, DataLayer skyLight){}
-    private final ConcurrentLinkedDeque<IngestSection> ingestQueue = new ConcurrentLinkedDeque<>();
+    private record Key(WorldEngine world, int x, int y, int z) {}
+    // One reference and at most one worker for each location. A new snapshot replaces
+    // queued work, or runs after a worker already converting an older snapshot.
+    private final ArrayDeque<Key> ready = new ArrayDeque<>();
+    private final HashMap<Key, IngestSection> pending = new HashMap<>();
+    private final HashSet<Key> active = new HashSet<>();
+    private boolean closing;
 
     public VoxelIngestService(ServiceManager pool) {
         this.service = pool.createServiceNoCleanup(()->this::processJob, 5000, "Ingest service");
     }
 
     private void processJob() {
-        var task = this.ingestQueue.pop();
+        Key key;
+        IngestSection task;
+        synchronized (this) {
+            key = this.ready.removeFirst();
+            this.active.add(key);
+            task = this.pending.remove(key);
+        }
         try {
             var section = task.section;
             var vs = SECTION_CACHE.get().setPosition(task.cx, task.cy, task.cz);
@@ -53,8 +66,15 @@ public class VoxelIngestService {
                 WorldUpdater.insertUpdate(task.world, csec);
             }
         } finally {
-            //Release the ref we had acquired for the world
-            task.world.releaseRef();
+            synchronized (this) {
+                this.active.remove(key);
+                if (this.pending.containsKey(key)) {
+                    this.ready.addLast(key);
+                    if (!this.closing) this.service.execute();
+                } else {
+                    task.world.releaseRef();
+                }
+            }
         }
     }
 
@@ -103,9 +123,6 @@ public class VoxelIngestService {
 
         engine.markActive();
 
-        // Chunky releases its ticket after this call. Workers must see the server
-        // palette as it was when we copied the light data, even if a tick changes it.
-        boolean snapshot = chunk.getLevel() instanceof ServerLevel;
         var lightingProvider = chunk.getLevel().getLightEngine();
         boolean gotLighting = false;
 
@@ -128,17 +145,9 @@ public class VoxelIngestService {
             for (var section : chunk.getSections()) {
                 i++;
                 if (section == null || !shouldIngestSection(section, chunk.getPos().x(), i, chunk.getPos().z())) continue;
-                if (snapshot) section = section.copy();
-                engine.acquireRef();
-                this.ingestQueue.add(new IngestSection(chunk.getPos().x(), i, chunk.getPos().z(), engine, section, null, null));
-                try {
-                    this.service.execute();
-                } catch (Exception e) {
-                    Logger.error("Executing had an error: assume shutting down, aborting",e);
-                    engine.releaseRef();//we must manually release
-                    break;
-                }
+                if (!this.rawIngest0(engine, section, chunk.getPos().x(), i, chunk.getPos().z(), null, null)) return false;
             }
+            return true;
         }
 
         if (!gotLighting) {
@@ -156,30 +165,8 @@ public class VoxelIngestService {
             //if (section.isEmpty()) continue;
             var pos = SectionPos.of(chunk.getPos(), i);
 
-            var bl = blp.getDataLayerData(pos);
-            if (bl != null) {
-                bl = bl.copy();
-            }
-
-            var sl = slp.getDataLayerData(pos);
-            if (sl != null) {
-                sl = sl.copy();
-            }
-
-            //If its null for either, assume failure to obtain lighting and ignore section
-            //if (blNone && slNone) {
-            //    continue;
-            //}
-            if (snapshot) section = section.copy();
-            engine.acquireRef();
-            this.ingestQueue.add(new IngestSection(chunk.getPos().x(), i, chunk.getPos().z(), engine, section, bl, sl));
-            try {
-                this.service.execute();
-            } catch (Exception e) {
-                Logger.error("Executing had an error: assume shutting down, aborting",e);
-                engine.releaseRef();//we must manually release
-                break;
-            }
+            if (!this.rawIngest0(engine, section, chunk.getPos().x(), i, chunk.getPos().z(),
+                    blp.getDataLayerData(pos), slp.getDataLayerData(pos))) return false;
         }
         return true;
     }
@@ -189,12 +176,16 @@ public class VoxelIngestService {
     }
 
     public void shutdown() {
+        synchronized (this) { this.closing = true; }
         this.service.shutdown();
-        while (!this.ingestQueue.isEmpty()) {
-            //We need to manually release all our world locks
-            this.ingestQueue.pop().world.releaseRef();
+        // Keep accepted terrain even if Sodium has already removed its workers.
+        while (!this.ready.isEmpty()) {
+            try {
+                this.processJob();
+            } catch (RuntimeException failure) {
+                Logger.error("Could not finish queued terrain ingestion during shutdown", failure);
+            }
         }
-
     }
 
     //Utility method to ingest a chunk into the given WorldIdentifier or world
@@ -207,9 +198,13 @@ public class VoxelIngestService {
     public static boolean tryIngestChunk(VoxyInstance instance, WorldIdentifier worldId, LevelChunk chunk) {
         if (worldId == null || instance == null || !instance.isRunning()) return false;
         if (!instance.isIngestEnabled(worldId)) return false;
-        var engine = instance.getOrCreate(worldId);
+        var engine = instance.getOrCreate(worldId, true);
         if (engine == null) return false;
-        return instance.getIngestService().enqueueIngest(engine, chunk);
+        try {
+            return instance.getIngestService().enqueueIngest(engine, chunk);
+        } finally {
+            engine.releaseRef();
+        }
     }
 
     //Try to automatically ingest the chunk into the correct world
@@ -218,15 +213,21 @@ public class VoxelIngestService {
     }
 
     private boolean rawIngest0(WorldEngine engine, LevelChunkSection section, int x, int y, int z, DataLayer bl, DataLayer sl) {
-        engine.acquireRef();
-        this.ingestQueue.add(new IngestSection(x, y, z, engine, section, bl, sl));
-        try {
-            this.service.execute();
+        // Both the game and Chunky can mutate or release these objects after this call.
+        var snapshot = new IngestSection(x, y, z, engine, section.copy(),
+                bl == null ? null : bl.copy(), sl == null ? null : sl.copy());
+        var key = new Key(engine, x, y, z);
+        synchronized (this) {
+            if (this.closing || !engine.isLive()) return false;
+            if (!this.active.contains(key) && !this.pending.containsKey(key)) {
+                engine.acquireRef();
+                this.ready.addLast(key);
+                this.pending.put(key, snapshot);
+                this.service.execute();
+            } else {
+                this.pending.put(key, snapshot);
+            }
             return true;
-        } catch (Exception e) {
-            Logger.error("Executing had an error: assume shutting down, aborting",e);
-            engine.releaseRef();//we must manually release
-            return false;
         }
     }
 

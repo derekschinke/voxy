@@ -164,7 +164,7 @@ public class MixinRenderSectionManager {
 
                     //Note: we dont do this check and just blindly ingest, it shouldbe ok :tm:
                     //if (blp != null || slp != null)
-                    VoxelIngestService.rawIngest(vrs.getEngine(), section, x, y, z, blp == null ? null : blp.copy(), slp == null ? null : slp.copy());
+                    VoxelIngestService.rawIngest(vrs.getEngine(), section, x, y, z, blp, slp);
                 }
             }
         }

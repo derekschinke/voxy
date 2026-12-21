@@ -11,6 +11,12 @@ import me.cortex.voxy.common.world.WorldSection;
 import me.cortex.voxy.common.world.WorldUpdater;
 import me.cortex.voxy.common.world.other.Mapper;
 import me.cortex.voxy.common.world.service.SectionSavingService;
+import me.cortex.voxy.common.world.service.VoxelIngestService;
+import me.cortex.voxy.commonImpl.VoxyInstance;
+import me.cortex.voxy.commonImpl.WorldIdentifier;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.RegistrationInfo;
@@ -61,6 +67,7 @@ public final class WorldImportTest {
         pool.setNumThreads(4);
         var dir = Files.createTempDirectory("voxy-import-");
         try {
+            checkIngestion(factory, Files.createDirectory(dir.resolve("ingest")));
             Path database = Files.createDirectory(dir.resolve("cache"));
             var writes = new java.util.concurrent.atomic.AtomicInteger();
             var engine = new WorldEngine(new SectionSerializationStorage(new LMDBStorageBackend(database.toString())) {
@@ -120,6 +127,53 @@ public final class WorldImportTest {
                 for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
+    }
+
+    private static void checkIngestion(PalettedContainerFactory factory, Path dir) throws Exception {
+        var session = new VoxyInstance() {
+            boolean fail = true;
+            @Override protected SectionSerializationStorage createStorage(WorldIdentifier id) {
+                if (this.fail) {
+                    this.fail = false;
+                    throw new IllegalStateException("Injected storage open failure");
+                }
+                return new SectionSerializationStorage(new LMDBStorageBackend(dir.toString()));
+            }
+        };
+        var id = new WorldIdentifier(Level.OVERWORLD, 123, null);
+        try {
+            session.getOrCreate(id);
+            throw new AssertionError("Missing create failure");
+        } catch (IllegalStateException expected) {
+            check(expected.getMessage().startsWith("Injected"), "Unexpected startup error");
+        }
+        var engine = CompletableFuture.supplyAsync(() -> session.getOrCreate(id)).get(5, TimeUnit.SECONDS);
+        var section = new LevelChunkSection(factory);
+        var block = new DataLayer(6);
+        var sky = new DataLayer(8);
+        for (int i = 0; i < 100; i++) {
+            section.setBlockState(0, 0, 0, (i % 2 == 0 ? Blocks.STONE : Blocks.DIRT).defaultBlockState());
+            check(VoxelIngestService.rawIngest(engine, section, 0, 0, 0, block, sky), "Raw ingestion rejected");
+        }
+        check(session.getIngestService().getTaskCount() == 1, "Pending snapshots were not coalesced");
+        block.fill(0);
+        sky.fill(0);
+        section.setBlockState(0, 0, 0, Blocks.AIR.defaultBlockState());
+        // With no workers, shutdown must drain the accepted snapshot itself.
+        CompletableFuture.runAsync(session::shutdown).get(10, TimeUnit.SECONDS);
+        check(!VoxelIngestService.rawIngest(engine, section, 0, 0, 0, block, sky), "Accepted work after shutdown");
+        var reopened = open(dir);
+        var base = reopened.acquire(0, 0, 0, 0);
+        try {
+            long data = base._unsafeGetRawDataArray()[0];
+            check(reopened.getMapper().getBlockStateFromBlockId(Mapper.getBlockId(data)).is(Blocks.DIRT),
+                    "Ingest did not snapshot latest block");
+            check(Mapper.getLightId(data) == 0x68, "Ingest did not snapshot lights");
+        } finally {
+            base.release();
+            reopened.free();
+        }
+        System.out.println("100 queued snapshots coalesced, last accepted state and lighting persisted on shutdown");
     }
 
     private static void checkMappingRecovery() throws Exception {
