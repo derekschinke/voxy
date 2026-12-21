@@ -6,6 +6,7 @@ import net.minecraft.network.chat.Component;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -64,6 +65,12 @@ public class Logger {
                 var player = Minecraft.getInstance().player;
                 if (player != null) instance.gui.chatListener().handleSystemMessage(Component.literal(msg), true);
             });
+        }
+    }
+
+    public static void debug(Supplier<String> message) {
+        if (!SHUTUP && LOGGER.isDebugEnabled()) {
+            LOGGER.debug((INSERT_CLASS ? "[" + callClsName() + "]: " : "") + message.get());
         }
     }
 

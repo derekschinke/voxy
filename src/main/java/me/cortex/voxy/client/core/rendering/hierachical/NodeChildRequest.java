@@ -4,6 +4,7 @@ class NodeChildRequest {
     //Child states contain micrometadata in the top bits
     // such as isEmpty, and isEmptyButEventuallyHasNonEmptyChild
     private final long nodePos;
+    long lastProgressNanos;
 
     private final int[] childStates = new int[]{-1,-1,-1,-1,-1,-1,-1,-1};
     private final byte[] childChildExistence = new byte[]{(byte) 0,(byte) 0,(byte) 0,(byte) 0,(byte) 0,(byte) 0,(byte) 0,(byte) 0};
@@ -90,6 +91,10 @@ class NodeChildRequest {
 
     public boolean isSatisfied() {
         return (this.results&this.mask)==this.mask;
+    }
+
+    int missingMeshes() {
+        return Byte.toUnsignedInt(this.mask) & ~this.results;
     }
 
     public long getPosition() {

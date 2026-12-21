@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.rendering.ISectionWatcher;
 import me.cortex.voxy.client.core.rendering.building.BuiltSection;
@@ -20,6 +21,8 @@ import me.cortex.voxy.common.world.WorldEngine;
 import org.lwjgl.system.MemoryUtil;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import static me.cortex.voxy.common.world.WorldEngine.MAX_LOD_LAYER;
 import static me.cortex.voxy.common.world.WorldEngine.UPDATE_TYPE_BLOCK_BIT;
@@ -91,6 +94,9 @@ public class NodeManager {
     private final IntOpenHashSet topLevelNodeIds = new IntOpenHashSet();
     private final LongOpenHashSet topLevelNodes = new LongOpenHashSet();
     private int activeNodeRequestCount;
+    static final long REQUEST_STALL_NANOS = TimeUnit.SECONDS.toNanos(30);
+    private final LongSupplier nanoTime;
+    private final ObjectLinkedOpenHashSet<NodeChildRequest> waitingForMeshes = new ObjectLinkedOpenHashSet<>();
 
     private IntConsumer topLevelNodeIdAddedCallback;
     private IntConsumer topLevelNodeIdRemovedCallback;
@@ -112,6 +118,11 @@ public class NodeManager {
     }
 
     public NodeManager(int maxNodeCount, IGeometryManager geometryManager, ISectionWatcher watcher) {
+        this(maxNodeCount, geometryManager, watcher, System::nanoTime);
+    }
+
+    NodeManager(int maxNodeCount, IGeometryManager geometryManager, ISectionWatcher watcher, LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
         if ((maxNodeCount&(maxNodeCount-1))!=0) {
             throw new IllegalArgumentException("Max node count must be a power of 2");
         }
@@ -214,13 +225,15 @@ public class NodeManager {
             } else if ((nodeId&REQUEST_TYPE_MSK)==REQUEST_TYPE_CHILD) {
                 var request = this.childRequests.get(nodeId&NODE_ID_MSK);
                 int childId = getChildIdx(pos);
-                request.setChildMesh(childId, this.uploadReplaceSection(request.getChildMesh(childId), sectionResult));
+                int previous = request.setChildMesh(childId, this.uploadReplaceSection(request.getChildMesh(childId), sectionResult));
                 if (!request.hasChildChildExistence(childId)) {
                     request.setChildChildExistence(childId, sectionResult.childExistence);
                 }
 
                 if (request.isSatisfied()) {
                     this.finishRequest(nodeId&NODE_ID_MSK, request);
+                } else if (previous == NULL_GEOMETRY_ID) {
+                    this.recordProgress(request);
                 }
             } else {
                 throw new IllegalStateException();
@@ -383,6 +396,8 @@ public class NodeManager {
                     //If the request is now satisfied we need to finish it
                     if (request.isSatisfied()) {
                         this.finishRequest(requestId, request);
+                    } else if (change != 0) {
+                        this.recordProgress(request);
                     }
                 }
             }
@@ -430,6 +445,7 @@ public class NodeManager {
                     throw new IllegalStateException("Child pos update router issue");
                 }
             }
+            this.recordProgress(request);
         }
 
         //Update the nodes existence msk to the new one
@@ -469,6 +485,7 @@ public class NodeManager {
                             throw new IllegalStateException("Child pos was not being watched");
                         }
                     }
+                    this.recordProgress(request);
                 }
                 rem ^= reqRem;
             }
@@ -682,8 +699,7 @@ public class NodeManager {
             }
         }
 
-        this.childRequests.release(reqId);//Release the request
-        this.activeNodeRequestCount--;
+        this.releaseChildRequest(reqId, req);
     }
 
     //Recursivly fully removes all nodes and children
@@ -873,12 +889,11 @@ public class NodeManager {
             //Request was "canceled" so remove the request
 
             //Free request
-            this.childRequests.release(requestId);
+            this.releaseChildRequest(requestId, request);
 
             //Update the parent
             this.nodeData.setNodeRequest(parentNodeId, NULL_REQUEST_ID);
             this.nodeData.unmarkRequestInFlight(parentNodeId);
-            this.activeNodeRequestCount--;
 
             //Invalidate parent
             this.invalidateNode(parentNodeId);
@@ -927,12 +942,11 @@ public class NodeManager {
                 this.clearAllocId(childNodeId);
             }
             //Free request
-            this.childRequests.release(requestId);
+            this.releaseChildRequest(requestId, request);
             //Update the parent
             this.nodeData.setChildPtr(parentNodeId, base);
             this.nodeData.setChildPtrCount(parentNodeId, Integer.bitCount(msk));
             this.nodeData.setNodeRequest(parentNodeId, NULL_REQUEST_ID);
-            this.activeNodeRequestCount--;
             this.nodeData.unmarkRequestInFlight(parentNodeId);
 
             //Change it from a leaf to an inner node
@@ -1069,13 +1083,12 @@ public class NodeManager {
             }
 
             //Free request
-            this.childRequests.release(requestId);
+            this.releaseChildRequest(requestId, request);
 
             //Update the parent
             this.nodeData.setChildPtr(parentNodeId, newChildPtr);
             this.nodeData.setChildPtrCount(parentNodeId, Integer.bitCount(newMsk));
             this.nodeData.setNodeRequest(parentNodeId, NULL_REQUEST_ID);
-            this.activeNodeRequestCount--;
             this.nodeData.unmarkRequestInFlight(parentNodeId);
 
             //Invalidate parent
@@ -1087,7 +1100,73 @@ public class NodeManager {
 
     //==================================================================================================================
 
-    private int _nodeAlreadyInFlightDontSpam = 1;
+    private void releaseChildRequest(int id, NodeChildRequest request) {
+        this.waitingForMeshes.remove(request);
+        this.childRequests.release(id);
+        this.activeNodeRequestCount--;
+    }
+
+    private void recordProgress(NodeChildRequest request) {
+        // Empty top-level sections can wait indefinitely for terrain to appear.
+        if (!request.isSatisfied()) {
+            request.lastProgressNanos = this.nanoTime.getAsLong();
+            this.waitingForMeshes.addAndMoveToLast(request);
+        }
+    }
+
+    /** Return nanoseconds until the next check, or zero to park indefinitely. */
+    long checkStalledRequests() {
+        if (this.waitingForMeshes.isEmpty()) return 0;
+        long now = this.nanoTime.getAsLong();
+        long delay = 0;
+        int stalled = 0;
+        var oldest = this.waitingForMeshes.first();
+        while (!this.waitingForMeshes.isEmpty()) {
+            var request = this.waitingForMeshes.first();
+            long elapsed = now - request.lastProgressNanos;
+            if (elapsed < REQUEST_STALL_NANOS) {
+                delay = REQUEST_STALL_NANOS - elapsed;
+                break;
+            }
+            // Keep the actual request alive. Only new progress can arm another warning.
+            this.waitingForMeshes.removeFirst();
+            stalled++;
+        }
+        if (stalled != 0) {
+            Logger.warn("Stalled terrain request at " + WorldEngine.pprintPos(oldest.getPosition())
+                    + " after " + TimeUnit.NANOSECONDS.toSeconds(now - oldest.lastProgressNanos)
+                    + " seconds without progress, missing child mask 0x" + Integer.toHexString(oldest.missingMeshes())
+                    + ", stalled requests " + stalled);
+        }
+        return delay;
+    }
+
+    private void checkDuplicate(long pos, int nodeId, int requestId) {
+        var request = this.childRequests.getIfAllocated(requestId);
+        boolean emptyRoot = this.nodeData.getNodeChildExistence(nodeId) == 0 && this.topLevelNodes.contains(pos);
+        if (!this.nodeData.isNodeRequestInFlight(nodeId) || this.nodeData.nodePosition(nodeId) != pos
+                || !this.hasRequiredWatches(pos) || request == null || request.getPosition() != pos
+                || request.getMsk() != this.nodeData.getNodeChildExistence(nodeId)
+                || (request.isSatisfied() && !emptyRoot)) {
+            Logger.warn("Inconsistent terrain request at " + WorldEngine.pprintPos(pos) + ", request ID " + requestId);
+            return;
+        }
+        int expected = NODE_TYPE_REQUEST | REQUEST_TYPE_CHILD | requestId;
+        for (int i = 0; i < 8; i++) {
+            if ((request.getMsk() & (1 << i)) == 0) continue;
+            long child = makeChildPos(pos, i);
+            if (this.activeSectionMap.get(child) != expected || !this.hasRequiredWatches(child)) {
+                Logger.warn("Inconsistent terrain request at " + WorldEngine.pprintPos(pos)
+                        + ", check child tracking at " + WorldEngine.pprintPos(child));
+                return;
+            }
+        }
+        Logger.debug(() -> "Duplicate terrain request at " + WorldEngine.pprintPos(pos) + ", keeping request " + requestId);
+    }
+
+    private boolean hasRequiredWatches(long pos) {
+        return (this.watcher.get(pos) & WorldEngine.DEFAULT_UPDATE_FLAGS) == WorldEngine.DEFAULT_UPDATE_FLAGS;
+    }
 
     public void processRequest(long pos) {
         int nodeId = this.activeSectionMap.get(pos);
@@ -1149,15 +1228,9 @@ public class NodeManager {
                 return;
             }
 
-            //Check if the node is already in-flight, if it is, dont do any processing
-            if (this.nodeData.isNodeRequestInFlight(nodeId)) {
-                if (this._nodeAlreadyInFlightDontSpam>=1 && this._nodeAlreadyInFlightDontSpam<100) {
-                    Logger.warn("Tried processing a node that already has a request in flight: " + nodeId + " pos: " + WorldEngine.pprintPos(pos) + " ignoring");
-                    this._nodeAlreadyInFlightDontSpam++;
-                } else if (this._nodeAlreadyInFlightDontSpam==100) {
-                    Logger.warn("Suppressing \"Tried processing node\" warning ;-; (probably gonna regret this)");
-                    this._nodeAlreadyInFlightDontSpam = 0;
-                }
+            int requestId = this.nodeData.getNodeRequest(nodeId);
+            if (this.nodeData.isNodeRequestInFlight(nodeId) || requestId != NULL_REQUEST_ID) {
+                this.checkDuplicate(pos, nodeId, requestId);
                 return;
             }
 
@@ -1217,6 +1290,7 @@ public class NodeManager {
 
         this.nodeData.setNodeRequest(nodeId, requestId);
         this.activeNodeRequestCount++;
+        this.recordProgress(request);
     }
 
     //A request is received for an inner node position

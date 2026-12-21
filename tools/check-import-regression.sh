@@ -8,6 +8,8 @@ fi
 
 awk '
     /Got child change for pos|Watched section has no active node|Inner node child existence is changing to 0|section raced to (into )?save queue/ ||
+    /already has a request in flight|Stalled terrain request|Inconsistent terrain request/ ||
+    /WARN.*Duplicate terrain request/ ||
     /Critical error occurred in async processor|AssertionError|Voxy saver had an exception|Cannot save unloaded dirty section/ ||
     /DH import wrote .* [1-9][0-9]* sections failed/ {
         print $0

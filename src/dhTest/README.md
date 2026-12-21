@@ -4,6 +4,12 @@ Run `./gradlew check` for the parser, renderer and save tests. They run without
 a Minecraft window. The standalone Voxy startup message `Running voxy without minecraft`
 is expected in these tests.
 
+`./gradlew checkDuplicateRequests` uses a simulated clock to check that repeated
+requests share one set of mesh builds. Duplicates log at debug level. Voxy warns
+if tracking is inconsistent or a request waits 30 seconds without progress.
+A new required child, removal or first mesh result restarts the timer.
+An empty top-level section can wait for terrain indefinitely.
+
 ## Repeat overlapping imports in Minecraft
 
 Use a **disposable instance and world**. The test writes to Voxy’s terrain cache.
@@ -26,5 +32,5 @@ The test mod stays out of the regular Voxy JAR.
    `logs/latest.log` to `import.log`. Add `-Dvoxy.testReload=true` to the same
    launch arguments and reopen the world. Quit after `[ImportTest] Reloaded terrain hash`.
 6. Run `bash tools/check-import-regression.sh /path/to/import.log /path/to/logs/latest.log`
-   from the repository. The check fails on the three original warnings, missing
-   test results or a different terrain hash after restart.
+   from the repository. The check fails on renderer or save warnings covered by
+   these tests, missing results or a different terrain hash after restart.

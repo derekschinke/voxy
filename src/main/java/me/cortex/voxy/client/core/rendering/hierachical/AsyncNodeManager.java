@@ -184,9 +184,14 @@ public class AsyncNodeManager {
     private final INodeGpuOps gpuOps;
 
     private void run() {
+        long untilCheck = this.manager.checkStalledRequests();
         if (this.workCounter.get() <= 0) {
-            //TODO: here, instead of parking, we can do more work on other sub-tasks such as filtering the mesh build queue
-            LockSupport.park();
+            // A lost mesh result must be diagnosable even if no further work arrives.
+            if (untilCheck == 0) {
+                LockSupport.park();
+            } else {
+                LockSupport.parkNanos(untilCheck);
+            }
             if (this.workCounter.get() <= 0 || !this.running) {//No work
                 return;
             }

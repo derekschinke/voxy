@@ -55,6 +55,10 @@ public class ExpandingObjectAllocationList<T> {
         return this.objects[index];
     }
 
+    public T getIfAllocated(int index) {
+        return index >= 0 && index < this.objects.length ? this.objects[index] : null;
+    }
+
     public int count() {
         return this.bitSet.getCount();
     }
