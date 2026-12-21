@@ -58,6 +58,7 @@ public final class Gl41OffscreenTest {
                 checkPackDepth();
                 checkDepthViews();
                 checkStereoViews();
+                checkScissoredView();
                 Gl41HiZTest.check();
                 System.out.println(glGetString(GL_VERSION) + ", " + glGetString(GL_RENDERER));
                 for (int i = 0; i < 3; i++) checkFrame();
@@ -139,6 +140,35 @@ public final class Gl41OffscreenTest {
             glDeleteTextures(depth);
             glDeleteTextures(input);
             glDeleteVertexArrays(vao);
+            glViewport(0, 0, SIZE, SIZE);
+        }
+    }
+
+    private static void checkScissoredView() {
+        int[] box = new int[4];
+        glViewport(31, 19, 21, 15);
+        glEnablei(GL_SCISSOR_TEST, 0);
+        glScissorIndexed(0, 31, 19, 21, 15);
+        try (var targets = new Gl41PackTargets()) {
+            targets.beginLocalView(13, 9, 0);
+            glGetIntegeri_v(GL_SCISSOR_BOX, 0, box);
+            check(Arrays.equals(box, new int[]{0,0,13,9}), "clipped local depth");
+            targets.end();
+            glGetIntegeri_v(GL_SCISSOR_BOX, 0, box);
+            check(Arrays.equals(box, new int[]{31,19,21,15}), "host scissor lost");
+            glScissorIndexed(0, 31, 19, 20, 15);
+            try {
+                targets.beginLocalView(13, 9, 0);
+                throw new AssertionError("partial scissor accepted");
+            } catch (Gl41PackTargets.Unavailable expected) {
+                glGetIntegerv(GL_VIEWPORT, box);
+                check(Arrays.equals(box, new int[]{31,19,21,15}), "partial scissor changed host viewport");
+            }
+            check(glGetError() == GL_NO_ERROR, "GL scissor error");
+            System.out.println("PASS scaled eye scissor, host restoration and partial fallback");
+        } finally {
+            glDisablei(GL_SCISSOR_TEST, 0);
+            glScissorIndexed(0, 0, 0, SIZE, SIZE);
             glViewport(0, 0, SIZE, SIZE);
         }
     }

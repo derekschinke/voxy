@@ -12,6 +12,8 @@ final class Gl41PackTargets implements AutoCloseable {
     final Gl41PackedDepth packed = new Gl41PackedDepth();
     private int solid, water, solidDepth, waterDepth, width, height;
     private final int[] previousViewport = new int[4];
+    private final int[] previousScissor = new int[4];
+    private boolean scissored;
     private int previous = -1;
     private Blend[] blends;
 
@@ -43,10 +45,7 @@ final class Gl41PackTargets implements AutoCloseable {
                 glBindTexture(GL_TEXTURE_2D, texture);
             }
         }
-        glGetIntegerv(GL_VIEWPORT, previousViewport);
-        glViewport(0, 0, width, height);
-        previous = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
-        blends = new Blend[count];
+        beginLocalView(width, height, count);
         for (int i = 0; i < count; i++) {
             blends[i] = new Blend(i);
             glDisablei(GL_BLEND, i);
@@ -56,6 +55,26 @@ final class Gl41PackTargets implements AutoCloseable {
         attach(iris, solid, solidDepth, patch.getOpqaueTargets());
         glClearBufferfv(GL_DEPTH, 0, new float[]{reversed ? 0 : 1});
         Gl41VoxyFrame.setDepth(solidDepth, solidDepth, width, height);
+    }
+
+    // A scissor enclosing the host eye may miss an origin-local framebuffer.
+    // A partial scissor cannot safely clear or publish a complete depth texture.
+    void beginLocalView(int w, int h, int count) {
+        glGetIntegerv(GL_VIEWPORT, previousViewport);
+        scissored = glIsEnabledi(GL_SCISSOR_TEST, 0);
+        if (scissored) {
+            glGetIntegeri_v(GL_SCISSOR_BOX, 0, previousScissor);
+            for (int i = 0; i < 2; i++) {
+                if (previousScissor[i] > previousViewport[i]
+                        || (long) previousScissor[i] + previousScissor[i + 2]
+                        < (long) previousViewport[i] + previousViewport[i + 2])
+                    throw new Unavailable("Partial host scissor requires the original terrain target");
+            }
+        }
+        blends = new Blend[count];
+        previous = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+        if (scissored) glScissorIndexed(0, 0, 0, w, h);
+        glViewport(0, 0, w, h);
     }
 
     static int allocate(int width, int height) {
@@ -159,6 +178,7 @@ final class Gl41PackTargets implements AutoCloseable {
         if (previous < 0) return;
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
         glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
+        if (scissored) glScissorIndexed(0, previousScissor[0], previousScissor[1], previousScissor[2], previousScissor[3]);
         for (int i = 0; i < blends.length; i++) blends[i].restore(i);
         previous = -1;
     }
