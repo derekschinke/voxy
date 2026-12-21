@@ -22,6 +22,31 @@ optional Iris shader support and native libraries for Apple silicon.
 - **Nether and End fog** have separate distance controls. Each accepts 1 to 128
   chunks or **Vanilla** to follow Minecraft’s settings.
 
+## Multiplayer terrain caches
+
+Voxy keeps each dimension in its own folder. Ordinary servers keep their existing
+folders under `.voxy/saves`. Realms use the Realm ID and the active world slot
+or minigame. Voxy leaves old shared `realms` and `UNKNOWN` data in place because
+those folders can contain terrain from several worlds.
+
+If a proxy switches between worlds on the same address with the same dimension
+names, Voxy cannot tell them apart automatically. With Minecraft closed, set
+`"worldId": "survival"` in the server’s `config.json` and choose a different
+value before joining another world. Changing this value selects a separate cache.
+
+To reuse a cache from before 26.4, leave `worldId` unset and set `biomeSeed`
+to the old **obfuscated** biome seed if you know it. The server no longer sends
+this number at login. Keep a backup and leave both fields unset if you cannot
+confirm which world owns an older cache.
+
+## Pregenerate terrain with Chunky
+
+In singleplayer, enable Voxy and terrain ingestion before running a Chunky
+generation task. Voxy receives completed chunks from the integrated server,
+including chunks beyond your render distance. Allow Voxy’s ingestion queue to
+finish before leaving the world. A remote client cannot access another server’s
+generation tasks. Chunky is optional.
+
 ## Build and install
 
 Use Java Development Kit (JDK) 25. The [build configuration](gradle.properties)
@@ -50,10 +75,10 @@ select **Fog only** or **Fog and fade**. Choose **Vanilla** on either slider to
 restore the game’s fog distance for that dimension.
 
 The [Iris integration](docs/VULKAN_PORT.md#iris-on-vulkan-and-mac-opengl-41)
-targets Complementary Unbound and Complementary Reimagined r5.10.1 on Vulkan
-and Mac OpenGL 4.1. Other packs are unverified. If a pack lacks compatible
-Voxy shaders, Voxy uses its own lighting. Voxy reads the pack’s shadow maps
-and draws shadows from distant terrain separately.
+reads the pack’s Voxy configuration on Vulkan and Mac OpenGL 4.1.
+The pack supplies the terrain and water shaders and chooses the output buffers.
+Packs without Voxy support use Voxy’s own lighting. The graphics driver
+must also support the features that Iris and the pack request.
 
 ## Import terrain from Distant Horizons
 

@@ -38,6 +38,17 @@ public class MixinRenderSectionManager {
 
     @Shadow @Final private ClientLevel level;
 
+    // Include casters in adjacent, already meshed sections at the edge of a shadow pass.
+    // Sodium's normal terrain visibility and server chunk requests keep their original radius.
+    @Inject(method = "getRenderDistance", at = @At("RETURN"), cancellable = true, require = 0)
+    private void voxy$shadowOverlap(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Float> result) {
+        if (!IrisUtil.irisShadowActive() || !VoxyConfig.CONFIG.isRenderingEnabled()
+                || !IrisUtil.usesPackFragments() || Boolean.getBoolean("voxy.disableShadowOverlap")) return;
+        float base = result.getReturnValueF();
+        float limit = net.irisshaders.iris.shadows.ShadowRenderer.renderDistance * 16f;
+        if (limit > base) result.setReturnValue(Math.min(limit, base + 32f));
+    }
+
     // Iris can leave a buffer texture bound to several units. If Sodium releases
     // its backing buffer first, Apple's OpenGL driver can crash on the next
     // buffer allocation. Detach only buffer textures before teardown starts.

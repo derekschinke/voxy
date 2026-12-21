@@ -56,7 +56,9 @@ public class IrisUtil {
         if (supportsOpenGlShaders()) clearIrisSamplers0();
     }
     public static void reload() {
-        if (supportsOpenGlShaders()) reload0();
+        // Iris must rebuild the pack's VOXY branches when rendering changes.
+        if (supportsOpenGlShaders() || (IRIS_INSTALLED && VoxyGraphicsBackend.usesNativeVulkanRenderer()
+                && !Boolean.getBoolean("voxy.disableIrisIntegration"))) reload0();
     }
 
     private static void reload0() {

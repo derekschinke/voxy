@@ -9,6 +9,7 @@ import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
 import me.cortex.voxy.client.core.VoxyTerrainRendering;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.util.IrisUtil;
+import me.cortex.voxy.client.core.vk.VkCapturePreparation;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer;
@@ -36,6 +37,13 @@ public abstract class MixinDefaultChunkRenderer extends ShaderChunkRenderer {
 
     public MixinDefaultChunkRenderer(ChunkVertexType vertexType) {
         super(vertexType);
+    }
+
+    // The indirect buffer ring advances once per submitted image. Advancing it again
+    // during capture can wait on a slot whose fence belongs to the current submission.
+    @Inject(method = "rotate", at = @At("HEAD"), cancellable = true)
+    private void voxy$keepCaptureCommands(CallbackInfo ci) {
+        if (VkCapturePreparation.isRepeated()) ci.cancel();
     }
 
     @Inject(method = "render", at = @At(value = "HEAD"), cancellable = true)

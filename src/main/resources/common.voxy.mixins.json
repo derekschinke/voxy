@@ -7,6 +7,8 @@
     "defaultRequire": 1
   },
   "mixins": [
+    "chunky.MixinFabricWorld",
+    "minecraft.MixinServerLevel",
     "minecraft.MixinWorld"
   ],
   "overwrites": {

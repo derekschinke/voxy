@@ -2,18 +2,26 @@ package me.cortex.voxy.client.core;
 
 import me.cortex.voxy.client.iris.LeafLighting;
 
-/** Adapt Complementary's terrain outputs to the active Iris cutout pass and native GL 4.1 depth. */
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** Keep the pack’s fragment outputs in their declared locations. */
 final class Gl41PackShader {
+    private static final String DEPTH_ARGUMENT = "(depthtex[012]?|vxDepthTexOpaque|vxDepthTexTrans)\\s*,";
+
+    private static final Pattern OUTPUT = Pattern.compile(
+            "(layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*out\\s+)([iu]?vec[234]|float|uint|int)\\s+(\\w+)\\s*;");
+
     private Gl41PackShader() {}
 
-    static String fragment(String source, String layout, boolean water, boolean maps) {
+    static String fragment(String source, String layout, boolean water, boolean maps, Map<String, String> types) {
         // Interpolation gives the true position even when the vertex depth is clamped.
         String pack = source
-                .replaceAll("layout\\s*\\(location\\s*=\\s*[01]\\)\\s*out vec4 gbufferData", "vec4 gbufferData")
                 .replaceAll("vec3 viewPos = ScreenToView\\(.*?\\);", "vec3 viewPos = (vxModelView * vec4(position, 1.0)).xyz;")
                 .replace("gl_FragCoord.z", "vxDepth(gl_FragCoord.z)")
-                .replace("texture(depthtex, refPos.xy).r", "vxDepth(texture(depthtex, refPos.xy).r)")
-                .replace("texelFetch(vxDepthTexOpaque, texelCoord, 0).r", "vxDepth(texelFetch(vxDepthTexOpaque, texelCoord, 0).r)")
+                .replaceAll("\\b(?:texture|texture2D)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepth($1,")
+                .replaceAll("\\b(?:textureLod|texture2DLod)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepthLod($1,")
+                .replaceAll("\\btexelFetch\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxFetchDepth($1,")
                 .replace("miplevel", "vxMipLevel")
                 .replace("textureLod(tex, texCoord, 0)", "vxSample")
                 .replace("texture(colortex18, screenSpaceShadowPos.xy).r", "vxShadow(playerPos, worldGeoNormal, shadowMapBias)");
@@ -22,10 +30,24 @@ final class Gl41PackShader {
             pack = pack.replace("shadowMult *= skyLightShadowMult;",
                     "shadowMult *= skyLightShadowMult * vxShadow(playerPos, worldGeoNormal, shadowMapBias);");
         }
-        return INPUTS + Gl41TerrainRenderer.SURFACE + "\nlayout(std140) uniform PackUniforms " + layout + ";\n"
+        // Apple’s linker walks the global use graph even for unused sampler declarations.
+        // Keep the declared set small and have main alone write the framebuffer outputs.
+        var samplers = new StringBuilder();
+        for (var entry : types.entrySet()) {
+            if (!Pattern.compile("\\b" + Pattern.quote(entry.getKey()) + "\\b").matcher(pack).find()) continue;
+            samplers.append("uniform ").append(entry.getValue()).append(' ').append(entry.getKey()).append(";\n");
+        }
+        var stores = new StringBuilder();
+        pack = OUTPUT.matcher(pack).replaceAll(match -> {
+            String output = "vxFragmentOutput" + match.group(2);
+            stores.append(output).append(" = ").append(match.group(4)).append(";\n");
+            return match.group(1) + match.group(3) + " " + output + ";\n"
+                    + match.group(3) + " " + match.group(4) + ";";
+        });
+        return INPUTS + samplers + Gl41TerrainRenderer.SURFACE + "\nlayout(std140) uniform PackUniforms " + layout + ";\n"
                 + TerrainShadowMap.GLSL + "\n" + LeafLighting.GLSL
                 + (maps ? "#define VX_SHADOW_MAPS\n" : "") + SHADOWS + pack
-                + (water ? "" : "\n#define VX_OPAQUE\n") + MAIN;
+                + (water ? "" : "\n#define VX_OPAQUE\n") + MAIN + stores + "}\n";
     }
 
     private static final String INPUTS = """
@@ -39,16 +61,12 @@ final class Gl41PackShader {
             flat in uint vxFace;
             flat in int vxMaterial;
             uniform vec2 distanceRange;
-            uniform sampler2D noisetex;
-            uniform sampler2D gaux2;
-            uniform sampler2D gaux4;
-            uniform sampler2D vxDepthTexOpaque;
-            uniform sampler2D colortex19;
+            uniform sampler2D vxLoadedDepth;
+            uniform vec2 vxDepthExtent;
             uniform bool vxReversed;
             uniform sampler2D vxTerrainDepth;
             uniform mat4 vxTerrainTransform;
             uniform float vxShadowRange;
-            layout(location = 0) out vec4 vxOutput;
             struct VoxyFragmentParameters {
                 vec4 sampledColour;
                 vec2 tile;
@@ -63,6 +81,15 @@ final class Gl41PackShader {
             float vxDepth(float depth) {
                 return vxReversed ? 1.0 - depth : depth;
             }
+            #define shadow2D(s,c) vec4(texture(s,c))
+            vec4 vxForwardDepth(vec4 value) {
+                value.r = vxDepth(value.r);
+                return value;
+            }
+            vec4 vxReadDepth(sampler2D s, vec2 p) { return vxForwardDepth(texture(s,p)); }
+            vec4 vxReadDepth(sampler2D s, vec2 p, float b) { return vxForwardDepth(texture(s,p,b)); }
+            vec4 vxReadDepthLod(sampler2D s, vec2 p, float l) { return vxForwardDepth(textureLod(s,p,l)); }
+            vec4 vxFetchDepth(sampler2D s, ivec2 p, int l) { return vxForwardDepth(texelFetch(s,p,l)); }
             """;
 
     private static final String SHADOWS = """
@@ -99,9 +126,6 @@ final class Gl41PackShader {
 
     private static final String MAIN = """
 
-            #ifdef VX_OPAQUE
-            layout(location = 1) out vec4 vxProperties;
-            #endif
             void main() {
                 // Measure the footprint before any neighboring cutout can discard.
                 vec2 span = vec2(length(dFdx(localPosition)), length(dFdy(localPosition)));
@@ -125,12 +149,8 @@ final class Gl41PackShader {
                 #endif
                 float distanceXZ = length(position.xz);
                 vxSelectMesh(distanceXZ);
+                if (vxDepth(textureLod(vxLoadedDepth, gl_FragCoord.xy / vxDepthExtent, 0.0).r) < 1.0) discard;
                 voxy_emitFragment(VoxyFragmentParameters(vxSample, vec2(0.0), fract(localPosition.xz),
                         int(vxFace), 0u, vxLight, vec4(vxTint, vxShade), uint(vxMaterial)));
-                vxOutput = gbufferData0;
-                #ifdef VX_OPAQUE
-                vxProperties = gbufferData6;
-                #endif
-            }
             """;
 }

@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
@@ -151,9 +152,17 @@ public class WorldIdentifier {
     }
 
     public static String getWorldId(WorldIdentifier identifier) {
-        String data = identifier.biomeSeed + identifier.key.toString();
+        return identifier.getWorldId(null, null);
+    }
+
+    public String getWorldId(@Nullable String worldId, @Nullable Long legacyBiomeSeed) {
+        // Preserve the existing seed + ResourceKey format when no world name was configured.
+        String prefix = worldId != null && !worldId.isBlank()
+                ? "world:" + worldId + ":"
+                : Long.toString(legacyBiomeSeed == null ? biomeSeed : legacyBiomeSeed);
+        String data = prefix + key;
         try {
-            return bytesToHex(MessageDigest.getInstance("SHA-256").digest(data.getBytes())).substring(0, 32);
+            return bytesToHex(MessageDigest.getInstance("SHA-256").digest(data.getBytes(StandardCharsets.UTF_8))).substring(0, 32);
         } catch (
                 NoSuchAlgorithmException e) {
             throw new RuntimeException(e);

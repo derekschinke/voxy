@@ -1,9 +1,10 @@
 package me.cortex.voxy.client.iris;
 
+import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.config.VoxyConfig;
+import me.cortex.voxy.client.core.Gl41VoxyFrame;
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
 import me.cortex.voxy.client.core.RenderProperties;
-import me.cortex.voxy.client.core.VoxyRenderSystem;
 import net.irisshaders.iris.gl.uniform.UniformHolder;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -14,31 +15,37 @@ import java.util.function.Supplier;
 import static net.irisshaders.iris.gl.uniform.UniformUpdateFrequency.PER_FRAME;
 
 public class VoxyUniforms {
-    //TODO: fix this so that it directly capturesthe render system? (or atleast the holder?)
-
     public static Matrix4f getViewProjection() {
+        if (VulkanVoxyFrame.enabled() || VoxyClient.usesGl41()) return getProjection().mul(getModelView());
         var vrs = IVoxyRenderSystemHolder.getNullable();
         if (vrs == null) {
             return new Matrix4f();
         }
         var view = vrs.getViewport();
+        if (view == null || view.MVP == null) return new Matrix4f();
         return conditionallyReverseRevZ(view.properties, new Matrix4f(view.MVP));
     }
 
     public static Matrix4f getModelView() {
-        var vrs = IVoxyRenderSystemHolder.getNullable();
-        if (vrs == null) {
-            return new Matrix4f();
-        }
-        return new Matrix4f(vrs.getViewport().modelView);
-    }
-
-    public static Matrix4f getProjection() {
+        if (VoxyClient.usesGl41()) return new Matrix4f(Gl41VoxyFrame.modelView());
+        if (VulkanVoxyFrame.enabled()) return new Matrix4f(VulkanVoxyFrame.matrices().modelView());
         var vrs = IVoxyRenderSystemHolder.getNullable();
         if (vrs == null) {
             return new Matrix4f();
         }
         var view = vrs.getViewport();
+        return view == null || view.modelView == null ? new Matrix4f() : new Matrix4f(view.modelView);
+    }
+
+    public static Matrix4f getProjection() {
+        if (VoxyClient.usesGl41()) return new Matrix4f(Gl41VoxyFrame.projection());
+        if (VulkanVoxyFrame.enabled()) return new Matrix4f(VulkanVoxyFrame.matrices().projection());
+        var vrs = IVoxyRenderSystemHolder.getNullable();
+        if (vrs == null) {
+            return new Matrix4f();
+        }
+        var view = vrs.getViewport();
+        if (view == null) return new Matrix4f();
         var mat = view.projection;
         if (mat == null) {
             return new Matrix4f();
@@ -63,26 +70,30 @@ public class VoxyUniforms {
 
     public static void addUniforms(UniformHolder uniforms) {
         uniforms
-                .uniform1i(PER_FRAME, "vxRenderDistance", ()->Math.round(VoxyConfig.CONFIG.sectionRenderDistance*32))//In chunks
+                .uniform1i(PER_FRAME, "vxRenderDistance", () -> Math.round(VoxyConfig.CONFIG.renderSections() * 32))
                 .uniform1f(PER_FRAME, "vxFarPlane", ()->{
+                    if (VoxyClient.usesGl41()) return Gl41VoxyFrame.farPlane();
+                    if (VulkanVoxyFrame.enabled()) return VulkanVoxyFrame.matrices().far();
                     var vrs = IVoxyRenderSystemHolder.getNullable();
                     if (vrs == null) {
-                        return 16.0f;
+                        return 48000.0f;
                     }
                     var view = vrs.getViewport();
                     if (view == null) {
-                        return 16.0f;
+                        return 48000.0f;
                     }
                     return view.farPlane;
                 })
                 .uniform1f(PER_FRAME, "vxNearPlane", ()->{
+                    if (VoxyClient.usesGl41()) return Gl41VoxyFrame.nearPlane();
+                    if (VulkanVoxyFrame.enabled()) return VulkanVoxyFrame.matrices().near();
                     var vrs = IVoxyRenderSystemHolder.getNullable();
                     if (vrs == null) {
-                        return 3000.0f;
+                        return 16.0f;
                     }
                     var view = vrs.getViewport();
                     if (view == null) {
-                        return 3000.0f;
+                        return 16.0f;
                     }
                     return view.nearPlane;
                 })

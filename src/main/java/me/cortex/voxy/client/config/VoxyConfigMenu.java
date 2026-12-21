@@ -38,10 +38,7 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                         if (instance != null) {
                             instance.updateDedicatedThreads();
                         }
-                    }, "voxy:enabled").register("voxy:iris_reload", () -> {
-                        // The Vulkan compositor runs independently of the pack's shaders.
-                        if (!VoxyGraphicsBackend.usesNativeVulkanRenderer()) IrisUtil.reload();
-                    });
+                    }, "voxy:enabled").register("voxy:iris_reload", IrisUtil::reload);
                 },
                 new Page(Component.translatable("voxy.config.general"),
                         new Group(
@@ -112,8 +109,8 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
                                 new IntOption(
                                         "voxy:render_distance",
                                         Component.translatable("voxy.config.general.renderDistance"),
-                                        ()->Math.round(CFG.sectionRenderDistance*16), v->CFG.sectionRenderDistance=((float)v)/16,
-                                        new Range(10/*1*16*/, 64*16, 1))
+                                        ()->Math.round(CFG.renderSections()*16), v->CFG.sectionRenderDistance=((float)v)/16,
+                                        new Range(10, CFG.maxRenderSections()*16, 1))
                                         //The value is stored as a float with respect to the size of top level lods, it its increment is a fraction with respect to the size of the bottom level lod
                                         // the value is displayed as a chunk render distance
                                         .setFormatter(v->Component.literal(Integer.toString(v*2)))

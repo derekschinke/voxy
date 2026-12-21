@@ -1,6 +1,9 @@
 package me.cortex.voxy.client.core.vk.render;
 
+import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.core.TerrainShadowMap;
+import me.cortex.voxy.client.core.rendering.bounding.ColumnStreamedBoundStore;
+import me.cortex.voxy.client.core.vk.VkRenderPasses;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.DimensionFog;
@@ -44,8 +47,8 @@ import static org.lwjgl.vulkan.VK10.*;
 // shares the CPU-side services (node manager, mesh generation, model bakery,
 // render-distance tracking) with the GL path.
 //
-// With Iris shaders, draw after the pack finishes the scene. Otherwise draw before
-// classic transparency so the seabed remains visible through the water.
+// Compatible packs consume Voxy's terrain before deferred shading. Other packs
+// use the late composite. Without Iris, draw before classic transparency.
 public class VkRenderCore {
     private final WorldEngine worldIn;
     private static final java.util.concurrent.atomic.AtomicInteger FRAME_LOGS = new java.util.concurrent.atomic.AtomicInteger(3);
@@ -65,9 +68,12 @@ public class VkRenderCore {
     private final VkTerrainRenderer terrainRenderer;
     private final TerrainShadowMap terrainShadows;
     private final VkCompositor compositor;
+    private final VkIrisTerrain irisTerrain;
     private final VkSSAO ssao;
     private final VkBoundRenderer boundRenderer;
     private final StreamedBoundStore visibleSectionStream;
+    private ColumnStreamedBoundStore captureBounds;
+    private boolean warnedCaptureLimit;
     private final VkGpuTimer gpuTimer;
     private boolean shutDown = false;
     private final RenderDistanceTracker renderDistanceTracker;
@@ -144,6 +150,8 @@ public class VkRenderCore {
             this.compositor = new VkCompositor(this.frameCtx, this.uploadStream, this.properties,
                     VoxyConfig.CONFIG.getFogMode());
             gpuRollback.addFirst(this.compositor::free);
+            this.irisTerrain = new VkIrisTerrain(this.frameCtx, this.properties);
+            gpuRollback.addFirst(this.irisTerrain::free);
             this.ssao = new VkSSAO(this.frameCtx, this.uploadStream, this.properties, VoxyConfig.CONFIG.getSSAOMode());
             gpuRollback.addFirst(this.ssao::free);
             //Depth-bound culling: Sodium's visibility mixins feed the store; the bound
@@ -261,6 +269,20 @@ public class VkRenderCore {
 
     public void renderFrame(RenderTarget target, MinecraftVkHostAdapter adapter, ChunkRenderMatrices matrices,
                             double camX, double camY, double camZ, VkFaceMask faceMask) {
+        renderFrame(target, adapter, matrices, camX, camY, camZ, faceMask, null);
+    }
+
+    public boolean prepareIris(VkIrisTerrain.Targets targets, RenderTarget target) {
+        return irisTerrain.prepare(targets, target.width, target.height, viewportSelector.getViewport(), terrainRenderer);
+    }
+
+    public void renderBeforeDeferred(RenderTarget target, MinecraftVkHostAdapter adapter, ChunkRenderMatrices matrices,
+                                     double camX, double camY, double camZ, VkIrisTerrain.Targets targets) {
+        renderFrame(target, adapter, matrices, camX, camY, camZ, VkFaceMask.NONE, targets);
+    }
+
+    private void renderFrame(RenderTarget target, MinecraftVkHostAdapter adapter, ChunkRenderMatrices matrices,
+                             double camX, double camY, double camZ, VkFaceMask faceMask, VkIrisTerrain.Targets targets) {
         me.cortex.voxy.client.core.VoxyTerrainRendering.onFrameRecorded();
         var frameCmd = adapter.frameCommandBuffer();
         if (frameCmd == null) {
@@ -275,32 +297,46 @@ public class VkRenderCore {
             me.cortex.voxy.common.Logger.info("Voxy VK frame cmd=0x" + Long.toHexString(frameCmd.address()));
         }
         this.frameCtx.flushImmediateAtFrameStart();
+        if (me.cortex.voxy.commonImpl.VoxyCommon.IS_MINE_IN_ABYSS) {//same camera trickery as the GL setupViewport
+            int sector = (((int) Math.floor(camX) >> 4) + 512) >> 10;
+            camX -= sector << 14;//10+4
+            camY += (16 + (256 - 32 - sector * 30)) * 16;
+        }
+
+        var viewport = this.viewportSelector.getViewport();
+        float far = targets == null ? 48000 : me.cortex.voxy.client.iris.VulkanVoxyFrame.farPlane();
+        var voxyProjection = VoxyRenderSystem.computeProjectionMat(this.properties, matrices.projection(),
+                VoxyRenderSystem.getNearPlane(), far);
+        var fog = crs.fogData == null ? null : new FogParameters(
+                crs.fogData.color.x, crs.fogData.color.y, crs.fogData.color.z, crs.fogData.color.w,
+                crs.fogData.environmentalStart, crs.fogData.environmentalEnd,
+                crs.fogData.renderDistanceStart, crs.fogData.renderDistanceEnd);
+        viewport.setVanillaProjection(matrices.projection())
+                .setProjection(voxyProjection, VoxyRenderSystem.getNearPlane(), far)
+                .setModelView(matrices.modelView())//setModelView copies into the viewport's own matrix
+                .setCamera(camX, camY, camZ)
+                .setScreenSize(targets == null ? target.width : viewport.width, targets == null ? target.height : viewport.height)
+                .setFogParameters(fog)
+                .setFogStretch(this.clearAirFogStretch)
+                .update();
+        viewport.frameId++;
+        if (viewport.width <= 0 || viewport.height <= 0) return;
+        viewport.ensureTargets();
+        boolean capture = VoxyClient.isFrexActive();
+        if (capture && captureBounds == null) {
+            captureBounds = new ColumnStreamedBoundStore(size -> new VkBuffer(frameCtx, size));
+        } else if (!capture && captureBounds != null) {
+            captureBounds.free();
+            captureBounds = null;
+            warnedCaptureLimit = false;
+        }
+        boolean prepared = capture && frameCtx.canPrepareCapture();
+        if (prepared) prepareCapture(viewport);
+        else if (capture) warnIncompleteCapture("the previous host submission is still open");
+
         this.frameCtx.beginFrame(frameCmd);
         try {
             this.gpuTimer.beginFrame();
-            if (me.cortex.voxy.commonImpl.VoxyCommon.IS_MINE_IN_ABYSS) {//same camera trickery as the GL setupViewport
-                int sector = (((int) Math.floor(camX) >> 4) + 512) >> 10;
-                camX -= sector << 14;//10+4
-                camY += (16 + (256 - 32 - sector * 30)) * 16;
-            }
-
-            var viewport = this.viewportSelector.getViewport();
-            var voxyProjection = VoxyRenderSystem.computeProjectionMat(this.properties, matrices.projection());
-            var fog = crs.fogData == null ? null : new FogParameters(
-                    crs.fogData.color.x, crs.fogData.color.y, crs.fogData.color.z, crs.fogData.color.w,
-                    crs.fogData.environmentalStart, crs.fogData.environmentalEnd,
-                    crs.fogData.renderDistanceStart, crs.fogData.renderDistanceEnd);
-            viewport.setVanillaProjection(matrices.projection())
-                    .setProjection(voxyProjection, VoxyRenderSystem.getNearPlane(), 16 * 3000)
-                    .setModelView(matrices.modelView())//setModelView copies into the viewport's own matrix
-                    .setCamera(camX, camY, camZ)
-                    .setScreenSize(target.width, target.height)
-                    .setFogParameters(fog)
-                    .setFogStretch(this.clearAirFogStretch)
-                    .update();
-            viewport.frameId++;
-            if (viewport.width <= 0 || viewport.height <= 0) return;
-            viewport.ensureTargets();
 
             var rt = new VkCompositor.VkViewportRT(viewport,
                     target.getColorTextureView(), target.getDepthTextureView(), target.width, target.height);
@@ -318,39 +354,43 @@ public class VkRenderCore {
 
             //1.5 raster the vanilla-visible chunk bounds into the depth-bound image
             // (sampled by the terrain draws below to cull LOD fragments behind vanilla)
-            this.boundRenderer.render(viewport, this.visibleSectionStream);
+            if (!prepared) this.boundRenderer.render(viewport, capture ? captureBounds : visibleSectionStream);
 
-            //2. opaque LOD terrain (draw calls generated LAST frame)
-            this.terrainRenderer.renderOpaque(viewport);
+            // Captures already have current draw commands. Normal frames use the previous set.
+            this.terrainRenderer.renderOpaque(viewport, targets != null);
 
-            //3. HiZ + node management + hierarchical traversal
-            this.compositor.offscreenToSampled(viewport);
-            viewport.hiZ.buildMipChain(viewport.depthSampleView, viewport.width, viewport.height);
-            //In the same frame as buildMipChain: this records the copy of the check's counts.
-            viewport.hiZ.pollReferenceCheck(this.downloadStream);
-            this.compositor.offscreenToAttachment(viewport);
-
-            this.downloadStream.tick();
-            this.nodeManager.tick(this.traversal.getNodeBuffer(), this.nodeCleaner);
-            this.nodeCleaner.tick(this.traversal.getNodeBuffer());
-            this.traversal.doTraversal(viewport);
-
-            //4. build the draw commands for this frame (prep, raster cull, cmdgen, translucency sort)
-            this.terrainRenderer.buildDrawCalls(viewport);
-
-            //5. temporal, then SSAO (reads colour+depth, writes colourSSAO with
-            // sanitized alpha), then translucents onto the SSAO output — the same
-            // opaque->temporal->SSAO->translucent order as the GL pipeline
-            this.terrainRenderer.renderTemporal(viewport);
-            this.ssao.compute(viewport, rt);
+            if (!prepared) {
+                this.compositor.offscreenToSampled(viewport);
+                viewport.hiZ.buildMipChain(viewport.depthSampleView, viewport.width, viewport.height);
+                viewport.hiZ.pollReferenceCheck(this.downloadStream);
+                this.compositor.offscreenToAttachment(viewport);
+                this.downloadStream.tick();
+                traverse(viewport);
+                this.terrainRenderer.buildDrawCalls(viewport);
+                this.terrainRenderer.renderTemporal(viewport);
+            }
+            if (targets == null) {
+                this.ssao.compute(viewport, rt);
+            } else {
+                this.compositor.offscreenToSampled(viewport);
+                this.irisTerrain.captureOpaque(viewport);
+                this.compositor.offscreenToAttachment(viewport);
+            }
             this.terrainRenderer.renderTranslucent(viewport);
             //Flat ocean pass: last write to the SSAO colour image, the one the composite samples.
             //Called here so no early return inside a pass can skip it.
-            this.terrainRenderer.renderFlatWaterFinal(viewport);
+            if (targets == null) this.terrainRenderer.renderFlatWaterFinal(viewport);
 
             //6. composite into MC's frame
             this.compositor.offscreenToSampled(viewport);
-            this.compositor.composite(rt, this.terrainRenderer.hasPackLighting());
+            if (targets != null) {
+                irisTerrain.publish(viewport, targets);
+                if (targets.writeVanillaDepth(target.width, target.height, viewport)) {
+                    this.compositor.writePackDepth(rt);
+                }
+            } else {
+                this.compositor.composite(rt, this.terrainRenderer.hasPackLighting());
+            }
 
             //6.5 face masking: hand this face's depth to the next face, and report how
             //many fragments the mask threw away. Nothing runs when the index is 0.
@@ -382,8 +422,80 @@ public class VkRenderCore {
                     VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
             this.gpuTimer.endFrame();
         } finally {
+            if (targets != null) this.terrainRenderer.finishIris();
             this.frameCtx.endFrame();
             this.frameCtx.pollRetired();
+        }
+    }
+
+    private void traverse(VkViewport viewport) {
+        this.nodeManager.tick(this.traversal.getNodeBuffer(), this.nodeCleaner);
+        this.nodeCleaner.tick(this.traversal.getNodeBuffer());
+        this.traversal.doTraversal(viewport);
+    }
+
+    // Run before adopting Minecraft's recording buffer. Only Voxy-owned images and buffers
+    // participate. The empty depth conservatively includes terrain behind Minecraft geometry.
+    private void prepareCapture(VkViewport viewport) {
+        long start = System.nanoTime();
+        var cmd = frameCtx.cmd();
+        compositor.offscreenToAttachment(viewport);
+        frameCtx.passes().begin(cmd, VkRenderPasses.DEPTH_CLEAR, 0, VK_FORMAT_UNDEFINED,
+                viewport.depthStencil.view, viewport.depthStencil.format, viewport.width, viewport.height,
+                0, 0, 0, 0, properties.clearDepth(), 1);
+        frameCtx.passes().end(cmd);
+        compositor.offscreenToSampled(viewport);
+        viewport.hiZ.buildMipChain(viewport.depthSampleView, viewport.width, viewport.height);
+        viewport.hiZ.pollReferenceCheck(downloadStream);
+        compositor.offscreenToAttachment(viewport);
+        boundRenderer.render(viewport, captureBounds);
+
+        // Require a second quiet traversal so the worker can publish results from the first.
+        // Bound retries for worlds still being generated or a worker waiting on the game thread.
+        int quiet = 0;
+        boolean moreColumns;
+        do {
+            moreColumns = renderDistanceTracker.setCenterAndProcess(viewport.cameraX, viewport.cameraZ);
+        } while (moreColumns && System.nanoTime() - start < 3_000_000_000L);
+        for (int batch = 0; batch < 512; batch++) {
+            // Let the CPU finish the current mesh batch before issuing another GPU
+            // request list. A model upload may unblock those workers, so keep ticking.
+            for (int i = 0; i < 8 && renderGen.getTaskCount() > 0 && modelService.areQueuesEmpty(); i++) {
+                java.util.concurrent.locks.LockSupport.parkNanos(500_000L);
+            }
+            modelService.tick();
+            traverse(viewport);
+            finishCaptureBatch();
+            if (moreColumns || nodeManager.hasWork() || renderGen.getTaskCount() != 0 || !modelService.areQueuesEmpty()) {
+                quiet = 0;
+            } else if (++quiet == 2) {
+                break;
+            }
+            if (System.nanoTime() - start >= 3_000_000_000L || Thread.currentThread().isInterrupted()) break;
+        }
+        if (quiet < 2) {
+            warnIncompleteCapture("terrain work is still pending (columns=" + moreColumns
+                    + ", nodes=" + nodeManager.hasWork() + ", mesh tasks=" + renderGen.getTaskCount()
+                    + ", models=" + modelService.getProcessingCount() + ")");
+        }
+
+        // Updating geometry invalidates last frame's offsets. Generate the replacement commands
+        // before drawing anything, including the current draw counts on MoltenVK.
+        terrainRenderer.buildDrawCalls(viewport);
+        compositor.offscreenToSampled(viewport);
+        finishCaptureBatch();
+    }
+
+    private void finishCaptureBatch() {
+        uploadStream.tick();
+        downloadStream.tick();
+        frameCtx.finishCaptureBatch();
+    }
+
+    private void warnIncompleteCapture(String reason) {
+        if (!warnedCaptureLimit) {
+            warnedCaptureLimit = true;
+            Logger.warn("Voxy Flawless Frames capture may omit pending terrain because " + reason);
         }
     }
 
@@ -510,6 +622,7 @@ public class VkRenderCore {
                 cleanupComponent("model service", this.modelService::shutdown);
                 cleanupComponent("bound renderer", this.boundRenderer::free);
                 cleanupComponent("visible section stream", this.visibleSectionStream::free);
+                if (captureBounds != null) cleanupComponent("capture columns", captureBounds::free);
                 cleanupComponent("traversal", this.traversal::free);
                 cleanupComponent("node cleaner", this.nodeCleaner::free);
                 cleanupComponent("geometry data", this.geometryData::free);
@@ -517,6 +630,7 @@ public class VkRenderCore {
                 cleanupComponent("GPU timer", this.gpuTimer::free);
                 cleanupComponent("SSAO", this.ssao::free);
                 cleanupComponent("compositor", this.compositor::free);
+                cleanupComponent("Iris terrain", this.irisTerrain::free);
                 cleanupComponent("viewport selector", this.viewportSelector::free);
                 cleanupComponent("upload stream", this.uploadStream::free);
                 cleanupComponent("download stream", this.downloadStream::free);

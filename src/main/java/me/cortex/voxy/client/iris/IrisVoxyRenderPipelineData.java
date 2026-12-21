@@ -276,6 +276,18 @@ public class IrisVoxyRenderPipelineData {
                 v3icu.writeTo(ret);
                 ((Vector3i)ret.objectReturn).getToAddress(ptr);
             };
+        } else if (uniform instanceof Float3MatrixCachedUniform matrix) {
+            return ptr -> {
+                matrix.writeTo(ret);
+                Matrix3fc value = (Matrix3fc) ret.objectReturn;
+                // std140 reserves a full 16-byte slot for each column, including the last.
+                for (int column = 0; column < 3; column++) {
+                    long base = ptr + offset + column * 16L;
+                    for (int row = 0; row < 3; row++) {
+                        MemoryUtil.memPutFloat(base + row * 4L, value.get(column, row));
+                    }
+                }
+            };
         } else if (uniform instanceof Float4MatrixCachedUniform f4mcu) {
             return ptr->{ptr += offset;
                 f4mcu.writeTo(ret);
@@ -293,7 +305,7 @@ public class IrisVoxyRenderPipelineData {
     private static int getSizeAndAlignment(UniformType type) {
         return switch (type) {
             case INT, FLOAT -> P(1,1);//Size, Alignment
-            case MAT3 -> P(4+4+3,4);//is funky as each row is a vec3 padded to a vec4
+            case MAT3 -> P(12,4);
             case MAT4 -> P(4*4,4);
             case VEC2, VEC2I -> P(2,2);
             case VEC3, VEC3I -> P(3,4);
@@ -302,9 +314,9 @@ public class IrisVoxyRenderPipelineData {
     }
     private static int getUniformOrdering(UniformType type) {
         return switch (type) {
-            case MAT4, VEC4, VEC4I -> 0;
+            case MAT3, MAT4, VEC4, VEC4I -> 0;
             case VEC2, VEC2I -> 1;
-            case VEC3, VEC3I, MAT3 -> 2;
+            case VEC3, VEC3I -> 2;
             case INT, FLOAT -> 3;
         };
     }
@@ -313,33 +325,33 @@ public class IrisVoxyRenderPipelineData {
 
     }
     private static List<UniformWritingHolder> createUniformSet(CustomUniforms cu, IrisShaderPatch patch) {
-        return createUniformSet(cu, patch, List.of());
+        return createUniformSet(cu, Set.copyOf(List.of(patch.getUniformList())), List.of());
     }
 
-    static List<UniformWritingHolder> createUniformSet(CustomUniforms cu, IrisShaderPatch patch,
+    static List<UniformWritingHolder> createUniformSet(CustomUniforms cu, Set<String> requested,
                                                        List<UniformWritingHolder> overrides) {
         List<UniformWritingHolder> uniforms = new ArrayList<>(overrides);
         Set<String> seenUniforms = new HashSet<>();
         for (var override : overrides) seenUniforms.add(override.name());
         //Iris 1.12 writes these uniforms itself for each draw call, so voxy reads the same captured state directly
-        addDynamicUniform(uniforms, seenUniforms, patch, "entityId", UniformType.INT, offset->ptr->{
+        addDynamicUniform(uniforms, seenUniforms, requested, "entityId", UniformType.INT, offset->ptr->{
             MemoryUtil.memPutInt(ptr+offset, CapturedRenderingState.INSTANCE.getCurrentRenderedEntity());
         });
-        addDynamicUniform(uniforms, seenUniforms, patch, "renderStage", UniformType.INT, offset->ptr->{
+        addDynamicUniform(uniforms, seenUniforms, requested, "renderStage", UniformType.INT, offset->ptr->{
             MemoryUtil.memPutInt(ptr+offset, GbufferPrograms.getCurrentPhase().ordinal());
         });
-        addDynamicUniform(uniforms, seenUniforms, patch, "gtextureId", UniformType.INT, offset->ptr->{
+        addDynamicUniform(uniforms, seenUniforms, requested, "gtextureId", UniformType.INT, offset->ptr->{
             MemoryUtil.memPutInt(ptr+offset, TextureTracker.INSTANCE.identity(TextureTracker.INSTANCE.getBoundTexture()));
         });
-        addDynamicUniform(uniforms, seenUniforms, patch, "iris_currentAlphaTest", UniformType.FLOAT, offset->ptr->{
+        addDynamicUniform(uniforms, seenUniforms, requested, "iris_currentAlphaTest", UniformType.FLOAT, offset->ptr->{
             MemoryUtil.memPutFloat(ptr+offset, CapturedRenderingState.INSTANCE.getCurrentAlphaTest());
         });
-        addDynamicUniform(uniforms, seenUniforms, patch, "alphaTestRef", UniformType.FLOAT, offset->ptr->{
+        addDynamicUniform(uniforms, seenUniforms, requested, "alphaTestRef", UniformType.FLOAT, offset->ptr->{
             MemoryUtil.memPutFloat(ptr+offset, CapturedRenderingState.INSTANCE.getCurrentAlphaTest());
         });
 
         //Frame uniforms: the common uniforms (camera, fog, voxy uniforms, ...) and the shader pack custom uniforms
-        Set<String> requestedUniforms = new HashSet<>(List.of(patch.getUniformList()));
+        Set<String> requestedUniforms = new HashSet<>(requested);
         requestedUniforms.removeAll(seenUniforms);
         FunctionReturn cachedReturn = new FunctionReturn();
         for (CachedUniform uniform : cu.frameUniforms()) {
@@ -359,16 +371,11 @@ public class IrisVoxyRenderPipelineData {
         return uniforms;
     }
 
-    private static void addDynamicUniform(List<UniformWritingHolder> uniforms, Set<String> seenUniforms, IrisShaderPatch patch, String name, UniformType type, Long2ObjectFunction<LongConsumer> supplier) {
-        var names = patch.getUniformList();
-        for (int i = 0; i < names.length; i++) {
-            if (names[i].equals(name)) {
-                if (!seenUniforms.add(name)) {
-                    throw new IllegalArgumentException("Already added uniform: " + name);
-                }
-                uniforms.add(new UniformWritingHolder(name, type, supplier));
-                break;
-            }
+    private static void addDynamicUniform(List<UniformWritingHolder> uniforms, Set<String> seenUniforms,
+                                          Set<String> requested, String name, UniformType type,
+                                          Long2ObjectFunction<LongConsumer> supplier) {
+        if (requested.contains(name) && seenUniforms.add(name)) {
+            uniforms.add(new UniformWritingHolder(name, type, supplier));
         }
     }
 

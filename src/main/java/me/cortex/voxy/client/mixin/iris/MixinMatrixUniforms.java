@@ -2,6 +2,8 @@ package me.cortex.voxy.client.mixin.iris;
 
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.util.IrisUtil;
+import me.cortex.voxy.client.iris.VulkanVoxyFrame;
+import me.cortex.voxy.client.core.Gl41VoxyFrame;
 import me.cortex.voxy.client.iris.IrisDimensionFog;
 import me.cortex.voxy.client.iris.VoxyUniforms;
 import net.irisshaders.iris.gl.uniform.UniformHolder;
@@ -20,13 +22,13 @@ public class MixinMatrixUniforms {
     @Inject(method = "addNonDynamicUniforms", at = @At("HEAD"))
     private static void voxy$InjectMatrixUniforms(UniformHolder uniforms, IdMap idMap, PackDirectives directives, FrameUpdateNotifier updateNotifier, CallbackInfo ci) {
         uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, "voxyDimensionFog", IrisDimensionFog::range);
-        if (IrisUtil.supportsOpenGlShaders() && VoxyConfig.CONFIG.isRenderingEnabled()) {
+        if (Gl41VoxyFrame.enabled() || VulkanVoxyFrame.enabled() || (IrisUtil.supportsOpenGlShaders() && VoxyConfig.CONFIG.isRenderingEnabled())) {
             VoxyUniforms.addUniforms(uniforms);
-        } else if (IrisUtil.usesPackFragments()) {
+        }
+        if (IrisUtil.usesPackFragments()) {
             uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, "voxyFogDistance", () -> {
                 if (!VoxyConfig.CONFIG.isRenderingEnabled()) return 0;
-                float distance = VoxyConfig.CONFIG.sectionRenderDistance * 512;
-                return me.cortex.voxy.client.VoxyClient.usesGl41() ? Math.min(distance, 8192) : distance;
+                return VoxyConfig.CONFIG.renderSections() * 512;
             });
         }
     }

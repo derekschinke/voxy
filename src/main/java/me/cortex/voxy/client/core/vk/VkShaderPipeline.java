@@ -41,6 +41,8 @@ public final class VkShaderPipeline {
     public final long descriptorSetLayout;
     public final long pipelineLayout;
     public final long pipeline;
+    public final boolean packOutputs;
+    public record Blend(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {}
     private boolean freed;
     private final boolean compute;
     private final int pushStages;
@@ -66,6 +68,7 @@ public final class VkShaderPipeline {
     public VkShaderPipeline(VkFrameCtx ctx, String name, String computeGlsl, int pushConstantBytes, List<Binding> bindings) {
         this.ctx = ctx;
         this.compute = true;
+        this.packOutputs = false;
         this.pushStages = VK_SHADER_STAGE_COMPUTE_BIT;
         this.bindings = List.copyOf(bindings);
         var vctx = ctx.vk();
@@ -96,6 +99,8 @@ public final class VkShaderPipeline {
         public int pushConstantBytes;
         public List<Binding> bindings = new ArrayList<>();
         public int colorFormat;           //VK_FORMAT_UNDEFINED for depth-only
+        public int[] packFormats;
+        public Blend[] packBlends;
         public int depthFormat;           //VK_FORMAT_UNDEFINED for no depth attachment
         public int stencilFormat;         //VK_FORMAT_UNDEFINED unless depth-stencil has stencil
         public boolean depthTest = true, depthWrite = true;
@@ -133,6 +138,8 @@ public final class VkShaderPipeline {
             c.pushConstantBytes = this.pushConstantBytes;
             c.bindings = new ArrayList<>(this.bindings);
             c.colorFormat = this.colorFormat;
+            c.packFormats = this.packFormats;
+            c.packBlends = this.packBlends;
             c.depthFormat = this.depthFormat;
             c.stencilFormat = this.stencilFormat;
             c.depthTest = this.depthTest;
@@ -172,6 +179,7 @@ public final class VkShaderPipeline {
     public VkShaderPipeline(VkFrameCtx ctx, GfxDesc d) {
         this.ctx = ctx;
         this.compute = false;
+        this.packOutputs = d.packFormats != null;
         this.pushStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         this.bindings = List.copyOf(d.bindings);
         var vctx = ctx.vk();
@@ -239,29 +247,29 @@ public final class VkShaderPipeline {
                 depthState.back(depthState.front());
             }
 
-            var blendAttach = VkPipelineColorBlendAttachmentState.calloc(1, stack)
-                    .colorWriteMask(d.colorWrite ? 0xF : 0)
-                    .blendEnable(d.blend);
-            if (d.blend) {
-                blendAttach.srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
-                        .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                        .colorBlendOp(VK_BLEND_OP_ADD)
-                        .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                        .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                        .alphaBlendOp(VK_BLEND_OP_ADD);
-            }
+            int[] formats = d.packFormats != null ? d.packFormats
+                    : d.colorFormat == VK_FORMAT_UNDEFINED ? new int[0] : new int[]{d.colorFormat};
             var blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-            if (d.colorFormat != VK_FORMAT_UNDEFINED) {
-                blend.pAttachments(blendAttach);
-            }
-
-            //Dynamic rendering: the pipeline carries the attachment formats instead
-            //of pointing at a VkRenderPass.
             var renderingInfo = VkPipelineRenderingCreateInfo.calloc(stack).sType$Default()
                     .depthAttachmentFormat(d.depthFormat)
                     .stencilAttachmentFormat(d.stencilFormat);
-            if (d.colorFormat != VK_FORMAT_UNDEFINED) {
-                renderingInfo.pColorAttachmentFormats(stack.ints(d.colorFormat));
+            if (formats.length > 0) {
+                var states = VkPipelineColorBlendAttachmentState.calloc(formats.length, stack);
+                for (int i = 0; i < formats.length; i++) {
+                    var state = states.get(i).colorWriteMask(d.colorWrite ? 0xf : 0);
+                    Blend rule = d.packBlends == null ? null : d.packBlends[i];
+                    if (rule != null) {
+                        state.blendEnable(true).srcColorBlendFactor(rule.srcRgb()).dstColorBlendFactor(rule.dstRgb())
+                                .srcAlphaBlendFactor(rule.srcAlpha()).dstAlphaBlendFactor(rule.dstAlpha());
+                    } else if (d.packBlends == null && d.blend) {
+                        state.blendEnable(true).srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
+                                .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+                                .srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
+                                .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+                    }
+                }
+                blend.pAttachments(states);
+                renderingInfo.pColorAttachmentFormats(stack.ints(formats));
             }
 
             var gpci = VkGraphicsPipelineCreateInfo.calloc(1, stack).sType$Default()

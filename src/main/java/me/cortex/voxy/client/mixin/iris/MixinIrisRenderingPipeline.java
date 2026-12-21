@@ -1,6 +1,9 @@
 package me.cortex.voxy.client.mixin.iris;
 
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
+import me.cortex.voxy.client.core.VoxyTerrainRendering;
+import me.cortex.voxy.client.core.vk.render.VkIrisTerrain;
+import me.cortex.voxy.client.iris.VulkanVoxyFrame;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.iris.PackUniforms;
 import me.cortex.voxy.client.iris.IGetIrisVoxyPipelineData;
@@ -11,6 +14,10 @@ import me.cortex.voxy.client.iris.IrisVoxyRenderPipelineData;
 import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shaderpack.programs.ProgramSet;
+import me.cortex.voxy.client.core.Gl41VoxyFrame;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import java.util.Arrays;
+import java.util.function.IntFunction;
 import net.irisshaders.iris.uniforms.custom.CustomUniforms;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -27,6 +34,7 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
     @Unique IrisShaderPatch patchData;
     @Unique private boolean voxy$dimensionFog;
     @Unique private boolean voxy$endBeams;
+    @Unique private boolean voxy$failedTargets;
     @Unique
     IrisVoxyRenderPipelineData pipeline;
 
@@ -38,6 +46,55 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
         if (this.voxy$dimensionFog && Boolean.getBoolean("voxy.debug")) {
             me.cortex.voxy.common.Logger.info("Iris is using Voxy fog in the deferred pass, End beams=" + this.voxy$endBeams);
         }
+    }
+
+    @Inject(method = "beginLevelRendering", at = @At(value = "INVOKE",
+            target = "Lnet/irisshaders/iris/pipeline/CompositeRenderer;renderAll()V", ordinal = 0))
+    private void voxy$beginVulkanFrame(CallbackInfo ci) {
+        if (!Gl41VoxyFrame.enabled() && !VulkanVoxyFrame.enabled()) return;
+        var targets = ((IrisRenderingPipelineAccessor) (Object) this).getRenderTargets();
+        if (Gl41VoxyFrame.enabled()) {
+            Gl41VoxyFrame.beginFrame(targets.getCurrentWidth(), targets.getCurrentHeight(), this.patchData);
+            return;
+        }
+        VulkanVoxyFrame.beginFrame(targets.getCurrentWidth(), targets.getCurrentHeight(), this.patchData);
+    }
+
+    // Iris has closed the world pass. Use its opaque targets before it flips
+    // them or runs fog, clouds and lighting on the scene.
+    @Inject(method = "beginTranslucents", at = @At(value = "INVOKE",
+            target = "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;removePhaseIfNeeded()V",
+            shift = At.Shift.AFTER))
+    private void voxy$beforeDeferred(CallbackInfo ci) {
+        if (this.voxy$failedTargets || this.patchData == null || !VulkanVoxyFrame.enabled()) return;
+        if (Boolean.getBoolean("voxy.disablePackLighting")) return;
+        VkIrisTerrain.Targets frame;
+        try {
+            var pipeline = (IrisRenderingPipeline) (Object) this;
+            var targets = ((IrisRenderingPipelineAccessor) pipeline).getRenderTargets();
+            var flipped = pipeline.getFlippedAfterPrepare();
+            var backend = (net.irisshaders.iris.vulkan.VulkanRenderBackend) net.irisshaders.iris.Iris.getRenderBackend();
+            IntFunction<GpuTextureView> view = id -> {
+                var output = targets.getOrCreate(id).getTextureView(flipped.contains(id), false);
+                backend.textures.beforeAccess(output.texture());
+                return output;
+            };
+            frame = new VkIrisTerrain.Targets(
+                    Arrays.stream(this.patchData.getOpqaueTargets()).mapToObj(view).toArray(GpuTextureView[]::new),
+                    Arrays.stream(this.patchData.getTranslucentTargets()).mapToObj(view).toArray(GpuTextureView[]::new),
+                    this.patchData);
+        } catch (RuntimeException | LinkageError failure) {
+            this.voxy$failedTargets = true;
+            me.cortex.voxy.common.Logger.warn("Unable to access the pack's terrain targets", failure);
+            return;
+        }
+        VoxyTerrainRendering.beforeDeferred(frame);
+    }
+
+    @Inject(method = "destroy", at = @At("HEAD"))
+    private void voxy$releaseVulkanDepth(CallbackInfo ci) {
+        if (me.cortex.voxy.client.VoxyClient.usesGl41()) Gl41VoxyFrame.clear();
+        VulkanVoxyFrame.clear();
     }
 
     @Override
@@ -58,11 +115,6 @@ public class MixinIrisRenderingPipeline implements IGetVoxyPatchData, IGetIrisVo
     @Inject(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/irisshaders/iris/uniforms/custom/CustomUniforms;optimise()V"))
     private void voxy$retainTerrainUniforms(ProgramSet programSet, CallbackInfo ci) {
         if (this.patchData != null && IrisUtil.usesPackFragments()) {
-            String shader = this.patchData.getPatchOpaqueSource();
-            if (!shader.contains("gbufferData0") || !shader.contains("gbufferData6")) {
-                this.patchData = null;
-                return;
-            }
             try {
                 PackUniforms.retain(this.customUniforms, this.patchData);
             } catch (RuntimeException | LinkageError failure) {

@@ -33,6 +33,7 @@
     "minecraft.MixinVulkanDevice",
     "minecraft.session.MixinClientPacketListener",
     "minecraft.session.MixinMinecraft",
+    "minecraft.session.MixinRealmsServer",
     "minecraft.util.MixinBlockableEventLoop",
     "minecraft.util.MixinClientCommonPacketListenerImpl",
     "minecraft.util.MixinGlDebug",

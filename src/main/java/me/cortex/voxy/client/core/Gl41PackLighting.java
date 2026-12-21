@@ -3,17 +3,22 @@ package me.cortex.voxy.client.core;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.iris.IGetVoxyPatchData;
 import me.cortex.voxy.client.iris.PackUniforms;
-import me.cortex.voxy.client.mixin.iris.IrisRenderingPipelineAccessor;
-import com.mojang.renderpearl.backend.opengl.GlTextureView;
+import me.cortex.voxy.client.iris.IrisShaderPatch;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.world.WorldEngine;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.lwjgl.opengl.GL41C.*;
 
@@ -22,12 +27,11 @@ final class Gl41PackLighting implements AutoCloseable {
     // The renderer reserves texture units 0 and 1 for the lightmap and block atlas.
     private static final int BLOCK = 3;
     private static final int FIRST_UNIT = 2;
-    private static final String[] SAMPLERS = {
-            "noisetex", "vxShadow0", "vxShadow1", "vxShadowColor", "vxTerrainDepth",
-            "vxDepthTexOpaque", "gaux4", "colortex19", "gaux2"
-    };
-    private final int[] oldTextures = new int[SAMPLERS.length];
-    private final int[] oldSamplers = new int[SAMPLERS.length];
+    private final Gl41PackTargets targets = new Gl41PackTargets();
+    private final Map<String, String> samplerTypes = new LinkedHashMap<>();
+    private final Map<Integer, List<String>> bindings = new LinkedHashMap<>();
+    private int[] oldTextures, oldSamplers, textureTargets;
+    private IrisShaderPatch patch;
     private int oldBuffer, oldIndexed, oldProgram, boundUnits;
     private long oldOffset, oldSize;
     private boolean bound, reversed, enabled;
@@ -40,8 +44,12 @@ final class Gl41PackLighting implements AutoCloseable {
     private final float[] shadowTransform = new float[16];
     private TerrainShadowMap.Frame uploaded;
     private int terrainDepth;
-    private boolean loggedAttachments;
-    private int attachedMaterial;
+    private Matrix4f projection;
+    private int depthProgram;
+
+    Matrix4fc projection() {
+        return projection;
+    }
 
     Gl41PackLighting(WorldEngine world) {
         shadows = new TerrainShadowMap(world);
@@ -49,7 +57,7 @@ final class Gl41PackLighting implements AutoCloseable {
 
     void refresh(ChunkRenderMatrices matrices, CameraTransform camera) {
         enabled = false;
-        if (Boolean.getBoolean("voxy.disablePackLighting") || !IrisUtil.IRIS_INSTALLED) return;
+        if (!IrisUtil.IRIS_INSTALLED || !Gl41VoxyFrame.enabled()) return;
         try {
             if (IrisUtil.irisShadowActive()) return;
             if (!IrisUtil.irisPipelineActive()) {
@@ -57,13 +65,13 @@ final class Gl41PackLighting implements AutoCloseable {
                 return;
             }
             refreshPack(matrices, camera);
-        } catch (RuntimeException | LinkageError | ReflectiveOperationException failure) {
+        } catch (RuntimeException | LinkageError failure) {
             Logger.warn("Voxy could not load OpenGL 4.1 pack lighting. Using terrain lighting.", failure);
             releasePrograms();
         }
     }
 
-    private void refreshPack(ChunkRenderMatrices matrices, CameraTransform camera) throws ReflectiveOperationException {
+    private void refreshPack(ChunkRenderMatrices matrices, CameraTransform camera) {
         var current = Iris.getPipelineManager().getPipelineNullable();
         if (!(current instanceof IrisRenderingPipeline iris) || !(current instanceof IGetVoxyPatchData data)
                 || data.voxy$getPatchData() == null) {
@@ -72,31 +80,47 @@ final class Gl41PackLighting implements AutoCloseable {
         }
         // Retry a failed program only when Iris has replaced its pipeline.
         if (pipeline == current && opaque == 0) return;
-        boolean changed = current != pipeline;
-        pipeline = current;
-        var frame = Gl41PackTextures.read(iris);
-        if (changed || textures == null || textures.hasShadows() != frame.hasShadows()
-                || (textures.water() == null) != (frame.water() == null)) {
+        if (current != pipeline) {
+            pipeline = current;
             releasePrograms();
-            var patch = data.voxy$getPatchData();
-            if (frame.noise() == null || !patch.getPatchOpaqueSource().contains("gbufferData6")) return;
+            patch = data.voxy$getPatchData();
+            if (!patch.getSSBOs().isEmpty()) {
+                throw new IllegalArgumentException("Shader storage buffers require newer OpenGL than 4.1");
+            }
+            if (patch.getSamplerSet() != null) samplerTypes.putAll(patch.getSamplerSet());
+            boolean maps = iris.hasShadowRenderTargets();
             uniforms = new PackUniforms(data.voxy$getCustomUniforms(), patch);
-            loggedAttachments = false;
-            opaque = compile(patch.getPatchOpaqueSource(), false, frame.hasShadows(), patch.getTAAShift());
-            if (frame.water() != null && patch.getPatchTranslucentSource() != null) {
-                try {
-                    water = compile(patch.getPatchTranslucentSource(), true, frame.hasShadows(), patch.getTAAShift());
-                } catch (RuntimeException failure) {
-                    Logger.warn("Voxy could not compile the OpenGL 4.1 water shader. Using terrain lighting for water.", failure);
+            int units = glGetInteger(GL_MAX_TEXTURE_IMAGE_UNITS) - FIRST_UNIT;
+            oldTextures = new int[units];
+            textureTargets = new int[units];
+            oldSamplers = new int[units];
+            opaque = compile(patch.getPatchOpaqueSource(), false, maps, patch.getTAAShift());
+            if (patch.getPatchTranslucentSource() != null) {
+                water = compile(patch.getPatchTranslucentSource(), true, maps, patch.getTAAShift());
+            }
+            var requested = new LinkedHashMap<String, String>();
+            for (var names : bindings.values()) {
+                for (String name : names) {
+                    switch (name) {
+                        case "vxShadow0" -> requested.put("shadowtex0", "sampler2DShadow");
+                        case "vxShadow1" -> requested.put("shadowtex1", "sampler2DShadow");
+                        case "vxShadowColor" -> requested.put("shadowcolor0", "sampler2D");
+                        default -> {
+                            if (samplerTypes.containsKey(name)) requested.put(name, samplerTypes.get(name));
+                        }
+                    }
                 }
+            }
+            textures = new Gl41PackTextures(iris, requested);
+            if (patch.emitToVanillaDepth()) {
+                depthProgram = Gl41TerrainRenderer.linkProgram(DEPTH_VERTEX, DEPTH_FRAGMENT);
             }
             staging = MemoryUtil.memAlloc(uniforms.size());
             buffer = glGenBuffers();
-            Logger.info("Voxy OpenGL 4.1 uses Iris pack lighting, shadow maps=" + frame.hasShadows()
-                    + ", water=" + (water != 0));
+            Logger.info("Voxy OpenGL 4.1 uses Iris pack lighting, shadow maps=" + maps
+                    + ", water=" + (water != 0) + ", opaque targets=" + java.util.Arrays.toString(patch.getOpqaueTargets())
+                    + ", translucent targets=" + java.util.Arrays.toString(patch.getTranslucentTargets()));
         }
-        textures = frame;
-        if (frame.noise() == null) return;
         var shadowFrame = shadows.update(camera.x, camera.y, camera.z);
         if (shadowFrame != null && shadowFrame != uploaded) {
             uploadTerrainDepth(shadowFrame.depth());
@@ -105,7 +129,10 @@ final class Gl41PackLighting implements AutoCloseable {
         shadows.transform(camera.x, camera.y, camera.z).get(shadowTransform);
         int compare = glGetInteger(GL_DEPTH_FUNC);
         reversed = compare == GL_GEQUAL || compare == GL_GREATER;
-        uniforms.updateGl41(MemoryUtil.memAddress(staging), matrices.projection(), matrices.modelView(), reversed);
+        projection = VoxyRenderSystem.computeProjectionMat(new RenderProperties(false, reversed, false),
+                matrices.projection(), Gl41VoxyFrame.nearPlane(), Gl41VoxyFrame.farPlane());
+        Gl41VoxyFrame.setMatrices(projection, matrices.modelView(), reversed);
+        uniforms.updateGl41(MemoryUtil.memAddress(staging), projection, matrices.modelView(), reversed);
         int previous = glGetInteger(GL_UNIFORM_BUFFER_BINDING);
         try {
             glBindBuffer(GL_UNIFORM_BUFFER, buffer);
@@ -157,18 +184,41 @@ final class Gl41PackLighting implements AutoCloseable {
     }
 
     private int compile(String source, boolean translucent, boolean shadows, String jitter) {
+        var loose = PackUniforms.UNIFORM.matcher(source);
+        while (loose.find()) {
+            if (loose.group(1).contains("sampler")) samplerTypes.putIfAbsent(loose.group(2), loose.group(1));
+        }
+        source = PackUniforms.removeDeclarations(source, uniforms.layout());
+        if (jitter != null) jitter = PackUniforms.removeDeclarations(jitter, uniforms.layout());
         String shift = jitter == null || jitter.isBlank() ? null
                 : "layout(std140) uniform PackUniforms " + uniforms.layout() + ";\nvec2 vxShift() " + jitter + "\n";
-        int program = Gl41TerrainRenderer.createProgram(Gl41PackShader.fragment(source, uniforms.layout(), translucent, shadows), shift);
+        int program = Gl41TerrainRenderer.createProgram(
+                Gl41PackShader.fragment(source, uniforms.layout(), translucent, shadows, samplerTypes), shift);
         int index = glGetUniformBlockIndex(program, "PackUniforms");
-        if (index == GL_INVALID_INDEX || glGetActiveUniformBlocki(program, index, GL_UNIFORM_BLOCK_DATA_SIZE) > uniforms.size()) {
+        if (index != GL_INVALID_INDEX && glGetActiveUniformBlocki(program, index, GL_UNIFORM_BLOCK_DATA_SIZE) > uniforms.size()) {
             glDeleteProgram(program);
             throw new IllegalStateException("OpenGL pack uniform layout does not fit the Voxy buffer");
         }
-        glUniformBlockBinding(program, index, BLOCK);
-        for (int i = 0; i < SAMPLERS.length; i++) {
-            glProgramUniform1i(program, glGetUniformLocation(program, SAMPLERS[i]), FIRST_UNIT + i);
+        if (index != GL_INVALID_INDEX) glUniformBlockBinding(program, index, BLOCK);
+        var names = new ArrayList<>(samplerTypes.keySet());
+        names.addAll(List.of("vxLoadedDepth", "vxShadow0", "vxShadow1", "vxShadowColor", "vxTerrainDepth"));
+        var active = new ArrayList<String>();
+        for (String name : names) {
+            int location = glGetUniformLocation(program, name);
+            if (location < 0) continue;
+            int unit = switch (name) {
+                case "tex" -> 1;
+                case "lightmap" -> 0;
+                default -> FIRST_UNIT + active.size();
+            };
+            if (unit >= FIRST_UNIT + oldTextures.length) {
+                glDeleteProgram(program);
+                throw new IllegalArgumentException("Too many active Voxy samplers on OpenGL 4.1");
+            }
+            glProgramUniform1i(program, location, unit);
+            if (unit >= FIRST_UNIT) active.add(name);
         }
+        bindings.put(program, active);
         return program;
     }
 
@@ -176,69 +226,97 @@ final class Gl41PackLighting implements AutoCloseable {
         return enabled;
     }
 
-    // Iris can reorder, replace or omit attachments when the pack or viewport changes.
-    // Only write material data to a texture verified to be colortex6.
-    int materialBuffer(int[] buffers) {
-        if (!enabled || buffers[0] == GL_NONE || !(pipeline instanceof IrisRenderingPipeline iris)) return GL_NONE;
-        var targets = ((IrisRenderingPipelineAccessor) iris).getRenderTargets();
-        var target = targets.get(6);
-        var color = targets.get(0);
-        int first = glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, buffers[0], GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-        int result = GL_NONE;
-        int free = GL_NONE;
-        if (target != null) {
-            // Disabled draw buffers can still have textures attached.
-            int limit = GL_COLOR_ATTACHMENT0 + glGetInteger(GL_MAX_COLOR_ATTACHMENTS);
-            for (int attachment = GL_COLOR_ATTACHMENT0; attachment < limit; attachment++) {
-                if (attachment == buffers[0]) continue;
-                int type = glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
-                if (type == GL_NONE && free == GL_NONE) free = attachment;
-                if (type != GL_TEXTURE) continue;
-                int texture = glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER,
-                        attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-                if (target.getTextureView(false, false) instanceof GlTextureView main && main.glId() == texture
-                        || target.getTextureView(true, false) instanceof GlTextureView alt && alt.glId() == texture) {
-                    result = attachment;
-                    break;
+    void begin(int width, int height) {
+        try {
+            targets.begin((IrisRenderingPipeline) pipeline, patch, width, height, reversed);
+            for (var entry : bindings.entrySet()) {
+                for (String name : entry.getValue()) {
+                    if (resolve(name, entry.getKey() == water, 1) == null) throw new IllegalStateException("Missing Iris sampler " + name);
                 }
             }
-        }
-        // Some Iris versions bind only the color target during Sodium's cutout pass.
-        // Borrow an empty slot for this draw and return it before the water pass.
-        if (result == GL_NONE && target != null && color != null && free != GL_NONE
-                && color.getWidth() == target.getWidth() && color.getHeight() == target.getHeight()
-                && color.getTextureView(false, false) instanceof GlTextureView main
-                && color.getTextureView(true, false) instanceof GlTextureView alt
-                && (main.glId() == first || alt.glId() == first)
-                && target.getTextureView(iris.getFlippedAfterPrepare().contains(6), false) instanceof GlTextureView properties
-                && !properties.isClosed()) {
-            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, free, GL_TEXTURE_2D, properties.glId(), 0);
-            attachedMaterial = free;
-            if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) result = free;
-            else detachMaterial();
-        }
-        if (!loggedAttachments && Boolean.getBoolean("voxy.debug")) {
-            Logger.info("Voxy OpenGL material attachment=" + result + " borrowed=" + attachedMaterial);
-            loggedAttachments = true;
-        }
-        return result;
-    }
-
-    void detachMaterial() {
-        if (attachedMaterial != GL_NONE) {
-            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, attachedMaterial, GL_TEXTURE_2D, 0, 0);
-            attachedMaterial = GL_NONE;
+        } catch (RuntimeException failure) {
+            Logger.warn("Voxy cannot bind OpenGL 4.1 pack targets. Using terrain lighting.", failure);
+            releasePrograms();
         }
     }
 
-    /** Returns zero if the renderer should use its own program for this pass. */
-    int bind(boolean translucent, int opaqueColor, int opaqueDepth) {
-        if (!enabled || (translucent && (water == 0 || opaqueColor == 0 || opaqueDepth == 0))) return 0;
-        Gl41PackTextures.Texture gaux2 = null;
-        if (translucent && glGetUniformLocation(water, "gaux2") >= 0) {
-            gaux2 = Gl41PackTextures.gaux2((IrisRenderingPipeline) pipeline);
-            if (gaux2 == null) return 0;
+    void beginWater() {
+        targets.beginWater(patch);
+    }
+
+    // Transform each visible LOD depth back into Minecraft's clip space. The world
+    // depth test protects closer surfaces. Leave all of Iris's color targets alone.
+    void finish(Matrix4fc vanilla) {
+        int w = targets.width(), h = targets.height();
+        int texture = (int) Gl41VoxyFrame.depthView(true, w, h);
+        targets.packed.draw(targets.solidDepth(), texture, reversed);
+        if (depthProgram == 0) return;
+        targets.end();
+        int[] viewport = new int[4];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        if ((w != viewport[2] || h != viewport[3]) && !patch.useViewportDims()) return;
+        int[] buffers = new int[glGetInteger(GL_MAX_DRAW_BUFFERS)];
+        for (int i = 0; i < buffers.length; i++) buffers[i] = glGetInteger(GL_DRAW_BUFFER0 + i);
+        try {
+            glDrawBuffer(GL_NONE);
+            glViewport(0, 0, w, h);
+            glUseProgram(depthProgram);
+            glActiveTexture(GL_TEXTURE0);
+            glBindSampler(0, 0);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            var transform = new Matrix4f(vanilla).mul(projection.invert(new Matrix4f()));
+            glUniformMatrix4fv(glGetUniformLocation(depthProgram, "transform"), false, transform.get(new float[16]));
+            glUniform1i(glGetUniformLocation(depthProgram, "depthTexture"), 0);
+            glUniform1f(glGetUniformLocation(depthProgram, "clearDepth"), reversed ? 0 : 1);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        } finally {
+            glDrawBuffers(buffers);
+            glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         }
+    }
+
+    static final String DEPTH_VERTEX = """
+            #version 410 core
+            out vec2 ndc;
+            void main() {
+                ndc = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+                gl_Position = vec4(ndc, 0.0, 1.0);
+            }
+            """;
+
+    private static final String DEPTH_FRAGMENT = """
+            #version 410 core
+            in vec2 ndc;
+            uniform sampler2D depthTexture;
+            uniform mat4 transform;
+            uniform float clearDepth;
+            void main() {
+                float z = texelFetch(depthTexture, ivec2(gl_FragCoord.xy), 0).r;
+                if (z == clearDepth) discard;
+                vec4 clip = transform * vec4(ndc, z * 2.0 - 1.0, 1.0);
+                gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0000001, 0.9999999);
+            }
+            """;
+
+    void end() {
+        targets.end();
+    }
+
+    private Gl41PackTextures.Texture resolve(String name, boolean translucent, int loadedDepth) {
+        return switch (name) {
+            case "vxLoadedDepth", "depthtex", "depthtex0", "depthtex1" -> new Gl41PackTextures.Texture(loadedDepth, 0);
+            case "vxDepthTexOpaque", "vxDepthTexTrans" -> new Gl41PackTextures.Texture(
+                    translucent ? targets.solidDepth() : loadedDepth, 0);
+            case "vxShadow0" -> textures.resolve("shadowtex0");
+            case "vxShadow1" -> textures.resolve("shadowtex1");
+            case "vxShadowColor" -> textures.resolve("shadowcolor0");
+            case "vxTerrainDepth" -> new Gl41PackTextures.Texture(terrainDepth == 0 ? loadedDepth : terrainDepth, 0);
+            default -> textures.resolve(name);
+        };
+    }
+
+    int bind(boolean translucent, int loadedDepth) {
+        if (!enabled || (translucent && water == 0)) return 0;
         int program = translucent ? water : opaque;
         oldProgram = glGetInteger(GL_CURRENT_PROGRAM);
         oldBuffer = glGetInteger(GL_UNIFORM_BUFFER_BINDING);
@@ -250,6 +328,7 @@ final class Gl41PackLighting implements AutoCloseable {
         try {
             glUseProgram(program);
             glBindBufferBase(GL_UNIFORM_BUFFER, BLOCK, buffer);
+            glUniform2f(glGetUniformLocation(program, "vxDepthExtent"), targets.width(), targets.height());
             glUniform1i(glGetUniformLocation(program, "vxReversed"), reversed ? 1 : 0);
             // The transition must stay fixed when only one shadow source is toggled.
             float range = PackUniforms.shadowRange();
@@ -257,19 +336,7 @@ final class Gl41PackLighting implements AutoCloseable {
             if (Boolean.getBoolean("voxy.disableDistantShadows")) range = 0;
             glUniform1f(glGetUniformLocation(program, "vxShadowRange"), range);
             glUniformMatrix4fv(glGetUniformLocation(program, "vxTerrainTransform"), false, shadowTransform);
-            bindTexture(textures.noise());
-            bindTexture(textures.depth0());
-            bindTexture(textures.depth1());
-            bindTexture(textures.shadowColor());
-            // The driver validates active samplers even while the zero transform skips terrain shadows.
-            // Pack lighting always has a noise texture. Borrow it until the first shadow atlas arrives.
-            bindTexture(terrainDepth == 0 ? textures.noise() : new Gl41PackTextures.Texture(terrainDepth, 0));
-            if (translucent) {
-                bindTexture(new Gl41PackTextures.Texture(opaqueDepth, 0));
-                bindTexture(textures.water());
-                bindTexture(new Gl41PackTextures.Texture(opaqueColor, 0));
-                if (gaux2 != null) bindTexture(gaux2);
-            }
+            for (String name : bindings.get(program)) bindTexture(resolve(name, translucent, loadedDepth));
             return program;
         } catch (RuntimeException failure) {
             unbind();
@@ -283,10 +350,11 @@ final class Gl41PackLighting implements AutoCloseable {
         int index = boundUnits++;
         int unit = FIRST_UNIT + index;
         glActiveTexture(GL_TEXTURE0 + unit);
-        oldTextures[index] = glGetInteger(GL_TEXTURE_BINDING_2D);
+        textureTargets[index] = texture.target();
+        oldTextures[index] = glGetInteger(texture.binding());
         oldSamplers[index] = glGetInteger(GL_SAMPLER_BINDING);
-        glBindTexture(GL_TEXTURE_2D, texture == null ? 0 : texture.id());
-        glBindSampler(unit, texture == null ? 0 : texture.sampler());
+        glBindTexture(texture.target(), texture.id());
+        glBindSampler(unit, texture.sampler());
     }
 
     void unbind() {
@@ -295,7 +363,7 @@ final class Gl41PackLighting implements AutoCloseable {
         while (boundUnits > 0) {
             int index = --boundUnits;
             glActiveTexture(GL_TEXTURE0 + FIRST_UNIT + index);
-            glBindTexture(GL_TEXTURE_2D, oldTextures[index]);
+            glBindTexture(textureTargets[index], oldTextures[index]);
             glBindSampler(FIRST_UNIT + index, oldSamplers[index]);
         }
         glActiveTexture(active);
@@ -311,6 +379,12 @@ final class Gl41PackLighting implements AutoCloseable {
 
     private void releasePrograms() {
         unbind();
+        targets.close();
+        samplerTypes.clear();
+        bindings.clear();
+        patch = null;
+        if (depthProgram != 0) glDeleteProgram(depthProgram);
+        depthProgram = 0;
         if (opaque != 0) glDeleteProgram(opaque);
         if (water != 0) glDeleteProgram(water);
         if (buffer != 0) glDeleteBuffers(buffer);

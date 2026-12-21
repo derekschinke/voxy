@@ -20,6 +20,7 @@ import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 
@@ -88,7 +89,7 @@ public class IrisShaderPatch {
 
     private static final class BlendStateDeserializer implements JsonDeserializer<Int2ObjectMap<BlendState>> {
         private static int parseType(String type) {
-            type = type.toUpperCase();
+            type = type.trim().toUpperCase(Locale.ROOT);
             if (!type.startsWith("GL_")) {
                 type = "GL_"+type;
             }
@@ -132,11 +133,11 @@ public class IrisShaderPatch {
                         if (val.isJsonArray()) {
                             bs = val.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList();
                         } else if (val.isJsonPrimitive()) {
-                            var str = val.getAsString();
+                            var str = val.getAsString().trim();
                             if (str.equalsIgnoreCase("off")) {
                                 state = new BlendState(buffer, true, 0,0,0,0);
                             } else {
-                                var parts = str.split(" ");
+                                var parts = str.split("\\s+");
                                 if (parts.length < 4) {
                                     state = new BlendState(buffer, true, -1, -1, -1, -1);
                                 } else {
@@ -184,9 +185,13 @@ public class IrisShaderPatch {
         public boolean useDynamicFarPlane;
         //public boolean deferTranslucentRendering;
         public String checkValid() {
+            if (this.translucentDrawBuffers == null) {
+                return "Translucent draw buffers are null";
+            }
             if (this.blending != null) {
                 int i = 0;
                 for (BlendState state : this.blending.values()) {
+                    if (state == null) return "Invalid blend rule at index " + i;
                     if (state.buffer != -1 && (state.buffer<0||this.translucentDrawBuffers.length<=state.buffer)) {
                         if (state.buffer<0) {
                             return "Blending buffer is <0 at index: " + i;
@@ -205,9 +210,6 @@ public class IrisShaderPatch {
             }
             if (this.opaqueDrawBuffers == null) {
                 return "Opaque draw buffers are null";
-            }
-            if (this.translucentDrawBuffers == null) {
-                return "Translucent draw buffers are null";
             }
             return null;
         }
@@ -282,6 +284,13 @@ public class IrisShaderPatch {
 
     public boolean useDynamicFarPlane() {
         return this.patchData.useDynamicFarPlane;
+    }
+
+    /** Resolve the pack's blend rule by fragment output location, before mapping to colortex indices. */
+    public BlendState getBlendState(int location) {
+        var blending = patchData.blending;
+        if (blending == null) return null;
+        return blending.getOrDefault(location, blending.get(-1));
     }
 
     public Runnable createBlendSetup() {
@@ -402,8 +411,11 @@ public class IrisShaderPatch {
         }
 
 
-        //TODO:FIXME, wrap in a conditional config attribute/flag to disable it
-        if (!me.cortex.voxy.client.core.util.IrisUtil.usesPackFragments()) {
+        if (me.cortex.voxy.client.core.util.IrisUtil.usesPackFragments()) {
+            patchData.opaquePatchData = PackUniforms.splitDeclarations(patchData.opaquePatchData);
+            patchData.translucentPatchData = PackUniforms.splitDeclarations(patchData.translucentPatchData);
+            patchData.taaOffset = PackUniforms.splitDeclarations(patchData.taaOffset);
+        } else {
             if (patchData.opaquePatchData != null) {
                 patchData.opaquePatchData = stupidEvilHackFixForRevZThatReallyShouldntExistOrBeDoneEverNeedsFixing(patchData.opaquePatchData);
             }

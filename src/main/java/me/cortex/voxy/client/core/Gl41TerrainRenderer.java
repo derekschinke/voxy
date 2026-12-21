@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core;
 
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
+import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.rendering.bounding.StreamedBoundStore;
 import me.cortex.voxy.client.core.util.IrisUtil;
@@ -27,7 +28,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private final Gl41TerrainMesh mesher;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofPlatform()
             .daemon().name("Voxy GL 4.1 terrain").factory());
-    private final Queue<Result> ready = new ConcurrentLinkedQueue<>();
+    private final BlockingQueue<Result> ready = new LinkedBlockingQueue<>();
     private final Set<Long> dirty = ConcurrentHashMap.newKeySet();
     private final Set<Long> pending = new HashSet<>();
     private final Map<Long, Long> retryAfter = new HashMap<>();
@@ -45,6 +46,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private final Set<Long> detailed = new HashSet<>();
     private final Set<Long> refined = new HashSet<>();
     private int vanillaDistance;
+    private float refinementDistance;
+    private boolean capture;
     private float seaLevelFromCamera;
     private boolean transition;
     private final int program = createProgram(Gl41TerrainRenderer.FRAGMENT);
@@ -85,9 +88,9 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     }
 
     private final Gl41PackLighting pack;
+    private final Gl41AmbientOcclusion ambient = new Gl41AmbientOcclusion();
     private final List<Draw> draws = new ArrayList<>();
-    private final int opaqueDepth = glGenTextures();
-    private final int opaqueColor = glGenTextures();
+    private int loadedDepth;
     private int copyWidth, copyHeight;
     private int waterFaces;
     private record Draw(Mesh mesh, float x, float y, float z, int size) {
@@ -99,7 +102,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
 
     public void render(ChunkRenderMatrices matrices, CameraTransform camera, FogParameters fog) {
         transition = !Boolean.getBoolean("voxy.disableTransition");
-        updateSelection(camera);
+        updateSelection(camera, matrices);
         int oldArray = glGetInteger(GL_ARRAY_BUFFER_BINDING);
         int oldVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int oldProgram = glGetInteger(GL_CURRENT_PROGRAM);
@@ -122,7 +125,6 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         int texture = glGetInteger(GL_TEXTURE_BINDING_2D);
         int sampler = glGetInteger(GL_SAMPLER_BINDING);
         int[] drawBuffers = null;
-        boolean restoreMaterialBlend = false;
         try {
             glBindVertexArray(vao);
             updateMeshes();
@@ -146,50 +148,47 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             var atlas = client.getTextureManager().getTexture(Identifier.fromNamespaceAndPath("minecraft", "textures/atlas/blocks.png")).textureView();
             glBindTexture(GL_TEXTURE_2D, ((GlTextureView) atlas).glId());
             glActiveTexture(GL_TEXTURE0);
-            var matrix = new Matrix4f(matrices.projection()).mul(matrices.modelView()).get(new float[16]);
             glEnableVertexAttribArray(0);
             glVertexAttribDivisor(0, 1);
             glEnableVertexAttribArray(1);
             glVertexAttribDivisor(1, 1);
-            if (iris && glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING) != 0) {
+            if (pack.active()) {
+                copyLoadedDepth();
+                pack.begin(copyWidth, copyHeight);
+            }
+            if (!pack.active() && iris && glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING) != 0) {
                 drawBuffers = new int[glGetInteger(GL_MAX_DRAW_BUFFERS)];
                 for (int i = 0; i < drawBuffers.length; i++) {
                     drawBuffers[i] = glGetInteger(GL_DRAW_BUFFER0 + i);
                 }
-                int material = pack.materialBuffer(drawBuffers);
-                if (material == GL_NONE) {
-                    glDrawBuffer(drawBuffers[0]);
-                } else {
-                    restoreMaterialBlend = glIsEnabledi(GL_BLEND, 1);
-                    glDisablei(GL_BLEND, 1);
-                    glDrawBuffers(new int[]{drawBuffers[0], material});
-                }
+                glDrawBuffer(drawBuffers[0]);
             }
+            var clip = pack.active() ? pack.projection() : matrices.projection();
+            var matrix = new Matrix4f(clip).mul(matrices.modelView()).get(new float[16]);
             boolean countSamples = beginSampleCheck();
             try {
                 renderPass(false, matrix, reversed, fog, iris);
+                if (!iris && ambient.available()) {
+                    copyLoadedDepth();
+                    ambient.draw(matrix, loadedDepth,
+                            () -> drawPass(ambient.program(), false, matrix, reversed, fog, false));
+                }
                 if (waterFaces != 0) {
-                    if (drawBuffers != null) glDrawBuffer(drawBuffers[0]);
-                    pack.detachMaterial();
-                    if (pack.active()) {
-                        copyOpaque(false);
-                        copyOpaque(true);
-                    }
                     glDepthFunc(reversed ? GL_GREATER : GL_LESS);
                     if (!Boolean.getBoolean("voxy.opaqueWater")) {
                         glEnablei(GL_BLEND, 0);
                         glBlendEquationSeparatei(0, GL_FUNC_ADD, GL_FUNC_ADD);
                         glBlendFuncSeparatei(0, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
                     }
-                    // Water writes depth after blending so Minecraft's later sky copy respects it.
+                    if (pack.active()) pack.beginWater();
                     renderPass(true, matrix, reversed, fog, iris);
                 }
             } finally {
                 if (countSamples) glEndQuery(GL_SAMPLES_PASSED);
             }
+            if (pack.active()) pack.finish(matrices.projection());
         } finally {
-            pack.detachMaterial();
-            if (restoreMaterialBlend) glEnablei(GL_BLEND, 1);
+            pack.end();
             if (drawBuffers != null) glDrawBuffers(drawBuffers);
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_2D, oldAtlas);
@@ -213,7 +212,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     }
 
     private void renderPass(boolean water, float[] matrix, boolean reversed, FogParameters fog, boolean iris) {
-        int id = pack.active() ? pack.bind(water, water ? opaqueColor : 0, water ? opaqueDepth : 0) : 0;
+        int id = pack.active() ? pack.bind(water, loadedDepth) : 0;
         try {
             drawPass(id == 0 ? program : id, water, matrix, reversed, fog, iris);
         } finally {
@@ -232,7 +231,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         glUniformMatrix4fv(glGetUniformLocation(id, "viewProjection"), false, matrix);
         glUniform2f(glGetUniformLocation(id, "distanceRange"), innerRadius(), radius);
         if (id == program) {
-            float haze = !iris && VoxyConfig.CONFIG.getFogMode().hasFog ? 1f : 0f;
+            var mode = VoxyConfig.CONFIG.getFogMode();
+            float haze = !iris && mode.hasFog ? 1f : 0f;
+            float fadeEnd = Math.max(vanillaDistance, radius - 32);
+            float fadeStart = Math.max(vanillaDistance, fadeEnd * .9f);
+            glUniform2f(glGetUniformLocation(id, "fadeRange"), fadeStart,
+                    !iris && mode.hasFade ? fadeEnd : 0);
             glUniform4f(glGetUniformLocation(id, "fogColor"), fog.red(), fog.green(), fog.blue(), haze);
             glUniform2f(glGetUniformLocation(id, "fogRange"), fog.environmentalStart(), fog.environmentalEnd());
         }
@@ -240,6 +244,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         // Sort the water surfaces back to front. Opaque geometry draws front to back.
         for (int i = 0; i < draws.size(); i++) {
             Draw draw = draws.get(water ? draws.size() - i - 1 : i);
+            if (id == ambient.program() && draw.size == 32) continue;
             Mesh mesh = draw.mesh;
             int count = water ? mesh.faces - mesh.opaqueCount : mesh.opaqueCount;
             if (count == 0) continue;
@@ -253,43 +258,32 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         }
     }
 
-    private void copyOpaque(boolean color) {
+    private void copyLoadedDepth() {
         int read = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
         int previousTexture = glGetInteger(GL_TEXTURE_BINDING_2D);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING));
-        int previousRead = glGetInteger(GL_READ_BUFFER);
         try {
             int[] viewport = new int[4];
             glGetIntegerv(GL_VIEWPORT, viewport);
-            if (copyWidth != viewport[2] || copyHeight != viewport[3]) {
-                copyWidth = viewport[2];
-                copyHeight = viewport[3];
+            int w = viewport[2], h = viewport[3];
+            if (w != copyWidth || h != copyHeight) {
                 int unpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
                 glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
                 try {
-                    allocateCopy(opaqueDepth, GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT);
-                    allocateCopy(opaqueColor, GL_RGBA16F, GL_RGBA);
+                    if (loadedDepth != 0) glDeleteTextures(loadedDepth);
+                    loadedDepth = Gl41PackTargets.allocate(w, h);
+                    copyWidth = w;
+                    copyHeight = h;
                 } finally {
                     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack);
                 }
             }
-            if (color) glReadBuffer(glGetInteger(GL_DRAW_BUFFER0));
-            glBindTexture(GL_TEXTURE_2D, color ? opaqueColor : opaqueDepth);
-            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, viewport[0], viewport[1], copyWidth, copyHeight);
+            glBindTexture(GL_TEXTURE_2D, loadedDepth);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, viewport[0], viewport[1], w, h);
         } finally {
             glBindTexture(GL_TEXTURE_2D, previousTexture);
-            if (color) glReadBuffer(previousRead);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
         }
-    }
-
-    private void allocateCopy(int id, int format, int channels) {
-        glBindTexture(GL_TEXTURE_2D, id);
-        glTexImage2D(GL_TEXTURE_2D, 0, format, copyWidth, copyHeight, 0, channels, GL_FLOAT, 0L);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 
     // A draw call can submit faces while every fragment fails the depth test.
@@ -314,7 +308,9 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     }
 
     private int innerRadius() {
-        return Math.max(8, vanillaDistance - 24);
+        // A teleport can reach a captured frame before Sodium receives the new chunks.
+        // Keep the cached terrain beneath the camera until actual world depth covers it.
+        return capture ? 0 : Math.max(8, vanillaDistance - 24);
     }
 
     private void collectDraws(CameraTransform camera, ChunkRenderMatrices matrices) {
@@ -325,7 +321,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         drawn = 0;
         // Both 4.1 fragment shaders discard everything inside this circle.
         // Leave a block of slack for interpolation at its edge.
-        int inner = StreamedBoundStore.CULL_COVERED ? innerRadius() - 1 : 0;
+        int inner = StreamedBoundStore.CULL_COVERED ? Math.max(0, innerRadius() - 1) : 0;
         // Replace a whole section at once. A per-pixel mix of surfaces at
         // different depths can discard both layers along tree silhouettes.
         refined.clear();
@@ -383,13 +379,24 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         return any;
     }
 
-    private void updateSelection(CameraTransform camera) {
+    private void updateSelection(CameraTransform camera, ChunkRenderMatrices matrices) {
         int x = (int) Math.floor(camera.x / 64) * 64 + 32;
         int z = (int) Math.floor(camera.z / 64) * 64 + 32;
         // Bound the cache on machines where CPU and GPU share memory.
-        int distance = Math.clamp((int) (VoxyConfig.CONFIG.sectionRenderDistance * 512), 512, 8192);
+        int distance = (int) (VoxyConfig.CONFIG.renderSections() * 512);
+        // Project a section edge into pixels. CPU meshes cover the entire ring, so
+        // keep the default budget near two section lengths at 960p and 70 degrees.
+        int[] viewport = new int[4];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        float pixels = Math.abs(matrices.projection().m11()) * viewport[3] * .5f;
+        float detail = Math.clamp(pixels / VoxyConfig.CONFIG.subDivisionSize * (2f * 64 / 686), 1f, 4.5f);
+        detail = Math.round(detail * 8) / 8f;
         int vanilla = (int) VoxyRenderSystem.getVanillaRenderDistance();
-        if (x == centerX && z == centerZ && radius == distance && vanillaDistance == vanilla) return;
+        boolean recording = VoxyClient.isFrexActive();
+        if (x == centerX && z == centerZ && radius == distance && vanillaDistance == vanilla
+                && refinementDistance == detail && recording == capture) return;
+        capture = recording;
+        refinementDistance = detail;
         centerX = x;
         centerZ = z;
         radius = distance;
@@ -419,7 +426,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         for (long key : keys) {
             if (WorldEngine.getLevel(key) != 1) continue;
             double d = Math.hypot((WorldEngine.getX(key) + .5) * 64 - x, (WorldEngine.getZ(key) + .5) * 64 - z);
-            if (d < vanilla - 112 || d > vanilla + CANOPY_RANGE) continue;
+            if ((!capture && d < vanilla - 112) || d > vanilla + CANOPY_RANGE) continue;
             if (d > vanilla + 144) {
                 canopyCandidates.add(key);
                 continue;
@@ -486,7 +493,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         if (distance > radius + size) return;
         // Preserve individual blocks across the loaded chunk boundary, with a
         // two-block mesh behind them when the finer data has yet to arrive.
-        if (level > 1 && distance < Math.max(2 * size, vanillaDistance + CANOPY_RANGE + size * .71)) {
+        if (level > 1 && distance < Math.max(refinementDistance * size, vanillaDistance + CANOPY_RANGE + size * .71)) {
             for (int i = 0; i < 4; i++) select(keys, level - 1, x * 2 + (i & 1), z * 2 + (i >> 1));
             return;
         }
@@ -529,9 +536,28 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     }
 
     private void updateMeshes() {
+        if (!VoxyClient.isFrexActive()) {
+            uploadBatch(null);
+            return;
+        }
+        // Finish one snapshot of the selected terrain before a replay captures it.
+        // Changes arriving during capture remain dirty for the following frame.
+        Set<Long> scheduled = new HashSet<>();
+        do {
+            uploadBatch(scheduled);
+        } while (!pending.isEmpty() && !closed && VoxyClient.isFrexActive() && !Thread.currentThread().isInterrupted());
+    }
+
+    private void uploadBatch(Set<Long> scheduled) {
         boolean canopyChanged = false;
         for (int i = 0; i < 48; i++) {
-            var result = ready.poll();
+            Result result;
+            try {
+                result = scheduled != null && !pending.isEmpty() ? ready.take() : ready.poll();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
             if (result == null) break;
             pending.remove(result.key);
             if (!visible.contains(result.key)) continue;
@@ -560,12 +586,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         if (canopyChanged) updateCanopies();
         if (!replacements.isEmpty()) finishReplacements();
         dirty.retainAll(visible);
-        schedule(nearby);
-        schedule(extraChildren);
-        schedule(distant);
+        schedule(nearby, scheduled);
+        schedule(extraChildren, scheduled);
+        schedule(distant, scheduled);
     }
 
-    private void schedule(Collection<Long> keys) {
+    private void schedule(Collection<Long> keys, Set<Long> scheduled) {
         for (Long key : keys) {
             if (pending.size() >= 64) break;
             if (pending.contains(key) || (meshes.containsKey(key) && !dirty.contains(key))) continue;
@@ -574,15 +600,17 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 if (System.nanoTime() - retry < 0) continue;
                 retryAfter.remove(key);
             }
+            if (scheduled != null && !scheduled.add(key)) continue;
             dirty.remove(key);
             pending.add(key);
             worker.execute(() -> {
-                if (closed) return;
+                Gl41TerrainMesh.Data data = null;
                 try {
-                    ready.add(new Result(key, mesher.build(key)));
+                    if (!closed) data = mesher.build(key);
                 } catch (RuntimeException ex) {
                     Logger.error("Could not mesh section " + WorldEngine.pprintPos(key), ex);
-                    ready.add(new Result(key, null));
+                } finally {
+                    ready.add(new Result(key, data));
                 }
             });
         }
@@ -597,12 +625,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         closed = true;
         world.setDirtyCallback(null);
         worker.close();
+        ambient.close();
         pack.close();
         world.releaseRef();
         meshes.values().forEach(Mesh::free);
         if (sampleQuery != 0) glDeleteQueries(sampleQuery);
-        glDeleteTextures(opaqueColor);
-        glDeleteTextures(opaqueDepth);
+        glDeleteTextures(loadedDepth);
         glDeleteSamplers(atlasFilter);
         glDeleteVertexArrays(vao);
         glDeleteProgram(program);
@@ -613,9 +641,13 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     }
 
     static int createProgram(String fragment, String jitter) {
+        String vertex = jitter == null ? VERTEX : VERTEX.replace("vec2 vxShift() { return vec2(0.0); }", jitter);
+        return linkProgram(vertex, fragment);
+    }
+
+    static int linkProgram(String vertex, String fragment) {
         int program = glCreateProgram();
         try {
-            String vertex = jitter == null ? VERTEX : VERTEX.replace("vec2 vxShift() { return vec2(0.0); }", jitter);
             attach(program, GL_VERTEX_SHADER, vertex);
             attach(program, GL_FRAGMENT_SHADER, fragment);
             glLinkProgram(program);
@@ -823,6 +855,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             uniform vec2 distanceRange;
             uniform vec4 fogColor;
             uniform vec2 fogRange;
+            uniform vec2 fadeRange;
             layout(location = 0) out vec4 result;
             """ + SURFACE + """
             void main() {
@@ -832,7 +865,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 // Sodium and distant terrain share the environmental fog curve.
                 float span = max(fogRange.y - fogRange.x, 0.001);
                 float air = clamp((length(position) - fogRange.x) / span, 0., 1.);
-                float haze = fogColor.a * max(air, smoothstep(distanceRange.y * .9, distanceRange.y, distanceXZ));
+                float fade = fadeRange.y > fadeRange.x ? smoothstep(fadeRange.x, fadeRange.y, distanceXZ) : 0.;
+                float haze = max(fogColor.a * air, fade);
                 result = vec4(mix(color * vxShade * surface.rgb, fogColor.rgb, haze), surface.a);
             }
             """;

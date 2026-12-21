@@ -50,12 +50,8 @@ public abstract class MixinClientLevel {
         this.bottomSectionY = ((Level)(Object)this).getMinY()>>4;
     }
 
-    //Since 26.4 the server no longer sends the biome seed, so the client only knows it when it also hosts the world.
-    // In singleplayer the identifier, and so the folder the world data is stored in, then uses the real seed.
-    // On a remote server the seed stays 0. Data that older versions stored for that server is then not found,
-    // and worlds behind one server address that share a dimension name share one store.
-    // This must run before anything reads the identifier: LevelExtractor.setLevel and chunk ingest only see
-    // this level after its constructor returns
+    // 26.4 no longer sends a biome seed. Set it before the renderer and chunk ingest see the
+    // integrated level. VoxyClientInstance selects a remote cache by server and optional world ID.
     @Inject(method = "<init>", at = @At("TAIL"))
     private void voxy$setBiomeSeedFromLocalServer(CallbackInfo cir) {
         var minecraft = Minecraft.getInstance();

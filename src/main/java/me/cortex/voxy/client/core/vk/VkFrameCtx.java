@@ -220,6 +220,30 @@ public final class VkFrameCtx {
         }
     }
 
+    /** A capture can reuse Voxy buffers only after all previous host submissions have retired. */
+    public boolean canPrepareCapture() {
+        if (this.frameCmd != null) return false;
+        if (!this.inFlight.isEmpty()) {
+            // Wait for our own queue marker only. A previous face may still be in a host
+            // command buffer that has not been submitted. Never wait for that host fence.
+            this.cmd();
+            this.flushImmediate();
+            this.pollRetired();
+        }
+        return this.inFlight.isEmpty();
+    }
+
+    /** Deliver readbacks and recycle staging for a completed, Voxy-only capture batch. */
+    public void finishCaptureBatch() {
+        if (this.frameCmd != null || !this.inFlight.isEmpty()) {
+            throw new IllegalStateException("A host frame still owns the capture buffers");
+        }
+        this.flushImmediate();
+        this.anyWorkThisFrame = false;
+        this.retiredCounter = this.frameCounter++;
+        this.runRetirement();
+    }
+
     /** Hard sync: device idle, then retire EVERYTHING (shutdown / teardown). */
     public void waitIdleRetireAll() {
         this.flushImmediate();

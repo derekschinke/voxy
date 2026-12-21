@@ -142,6 +142,9 @@ public final class VulkanDevicePatcher {
         return dynamicRenderingExtensionEnabled;
     }
 
+    public static boolean independentBlend;
+    public static int maxColorAttachments = 1;
+
     private static void patch(VkPhysicalDevice physicalDevice, VkDeviceCreateInfo info, MemoryStack stack) {
         var supported = VkPhysicalDeviceFeatures.calloc(stack);
         VK10.vkGetPhysicalDeviceFeatures(physicalDevice, supported);
@@ -155,7 +158,12 @@ public final class VulkanDevicePatcher {
         boolean vertexStores = false;
         boolean fragmentStores = false;
         boolean shaderInt64 = false;
+        var properties = org.lwjgl.vulkan.VkPhysicalDeviceProperties.calloc(stack);
+        VK10.vkGetPhysicalDeviceProperties(physicalDevice, properties);
+        maxColorAttachments = properties.limits().maxColorAttachments();
+        independentBlend = features != null && supported.independentBlend();
         if (features != null) {
+            if (independentBlend) features.independentBlend(true);
             if (supported.vertexPipelineStoresAndAtomics()) {
                 features.vertexPipelineStoresAndAtomics(true);
                 vertexStores = true;

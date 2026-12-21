@@ -14,6 +14,7 @@ import me.cortex.voxy.client.core.vk.VkCmd;
 import me.cortex.voxy.client.core.vk.VkDownloadStream;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkImage2D;
+import me.cortex.voxy.client.core.vk.VkRenderPasses;
 import me.cortex.voxy.client.core.vk.VkShaderPipeline;
 import me.cortex.voxy.client.core.vk.VkShaderSource;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
@@ -614,6 +615,19 @@ public class VkTerrainRenderer {
                     + " noStencil=" + noStencil);
         }
         fluidPass.bindings = bindings;
+        // Match desktop Voxy. The pack handles all translucent materials in one draw.
+        if (this.terrainOpaque.packOutputs) {
+            fluidPass.vertGlsl = this.translucentVertexSource(cardinalLight, null, false, smoothLighting);
+            fluidPass.depthWrite = true;
+            fluidPass.stencilConsumeOnce = false;
+            fluidPass.stencilTestEqual1 = !noStencil;
+            this.irisTranslucent = this.packLighting.translucent(this.ctx, fluidPass);
+            this.pipelineColorFormat = cf;
+            this.pipelineDepthFormat = df;
+            this.pipelineTranslucentSkipBound = translucentSkipBound;
+            this.pipelineSmoothLighting = smoothLighting;
+            return;
+        }
         this.terrainTranslucentFluid = this.packLighting.translucent(this.ctx, fluidPass);
 
         //The other translucent quads (ice, glass, slime and the rest) blend on every layer, as
@@ -1068,14 +1082,32 @@ public class VkTerrainRenderer {
         return this.terrainOpaque != null && this.terrainOpaque.hasBinding(13);
     }
 
-    public void renderOpaque(VkViewport viewport) {
+    private VkShaderPipeline irisTranslucent;
+    private VkIrisTerrain.Targets frameTargets;
+    private long irisOpaqueDepth;
+
+    boolean prepareIris(VkViewport viewport, VkIrisTerrain.Targets targets, long opaqueDepth) {
+        this.ensureTerrainPipelines(viewport, this.packLighting.refresh(true));
+        if (!this.terrainOpaque.packOutputs) return false;
+        if (targets.blended().length > 0 && !irisTranslucent.packOutputs) return false;
+        frameTargets = targets;
+        irisOpaqueDepth = opaqueDepth;
+        return true;
+    }
+
+    void finishIris() {
+        frameTargets = null;
+        irisOpaqueDepth = 0;
+    }
+
+    public void renderOpaque(VkViewport viewport, boolean beforeDeferred) {
         if ((this.pathCalls++ % 120) == 0) me.cortex.voxy.common.Logger.info("Voxy path: opaque");
         //Build pipelines BEFORE the section-count guard: within a frame geometry is
         // uploaded after this call (nodeManager.tick/buildDrawCalls), so renderTemporal/
         // renderTranslucent can see sectionCount>0 later this same frame. If we skipped
         // ensure here when the count is momentarily 0, those calls would bind a null
         // pipeline. ensureTerrainPipelines is idempotent (no-op once built for the format).
-        this.ensureTerrainPipelines(viewport, this.packLighting.refresh());
+        if (!beforeDeferred) this.ensureTerrainPipelines(viewport, this.packLighting.refresh(false));
         this.packLighting.upload(this.uploadStream, viewport);
         if (this.geometry.getSectionCount() == 0) return;
         this.uploadUniform(viewport);
@@ -1164,7 +1196,7 @@ public class VkTerrainRenderer {
                 : this.translucentPassPipelines();
         this.gpuTimer.mark(VkGpuTimer.Mark.TRANSLUCENT_START);
         for (var pipeline : passPipelines) {
-            if (pipeline.hasBinding(OPAQUE_DEPTH_COPY_BINDING)) {
+            if (frameTargets == null && pipeline.hasBinding(OPAQUE_DEPTH_COPY_BINDING)) {
                 this.copyOpaqueDepth(viewport);
                 break;
             }
@@ -1267,6 +1299,7 @@ public class VkTerrainRenderer {
      * timer's log.
      */
     private VkShaderPipeline[] translucentPassPipelines() {
+        if (frameTargets != null) return new VkShaderPipeline[] {this.irisTranslucent};
         boolean depthPass = Boolean.parseBoolean(System.getProperty("voxy.translucentDepthPass", "true"));
         boolean behindWater = this.behindWaterOrderAllowed
                 && Boolean.parseBoolean(System.getProperty("voxy.translucentBehindWater", "true"));
@@ -1330,6 +1363,11 @@ public class VkTerrainRenderer {
     }
 
     private void freeTranslucentPipelines() {
+        if (this.irisTranslucent != null) {
+            this.irisTranslucent.free();
+            this.irisTranslucent = null;
+            return;
+        }
         this.terrainTranslucentFluidDepth.free();
         this.terrainTranslucentOtherBehindWater.free();
         this.terrainTranslucentFluidNearest.free();
@@ -1473,9 +1511,18 @@ public class VkTerrainRenderer {
                 VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
                 VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDEX_READ_BIT);
 
-        //Always LOAD: the compositor's setup pass clears colour and depth at the start of
-        //the frame, and every terrain pass draws on what the earlier passes left.
-        this.beginRendering(cmd, viewport, color);
+        if (frameTargets != null) {
+            boolean water = color == viewport.colourSSAO;
+            long[] views = frameTargets.views(water);
+            if (views.length == 0) return;
+            this.ctx.barrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT);
+            this.ctx.passes().begin(cmd, VkRenderPasses.PACK, views, viewport.depthStencil.view, viewport.depthStencil.format,
+                    viewport.width, viewport.height, 0, 0, 0, 0, 1, 0);
+        } else {
+            this.beginRendering(cmd, viewport, color);
+        }
         for (var pipeline : pipelines) {
             pipeline.bind(cmd);
             VkCmd.setViewportScissor(cmd, viewport.width, viewport.height);
@@ -1490,10 +1537,11 @@ public class VkTerrainRenderer {
                         .sampler(8, this.modelStore.atlas.view, this.modelStore.atlasSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                         .sampler(9, lightmapView, this.lightmapSampler, MinecraftVkHost.IMAGE_LAYOUT)
                         .sampler(10, viewport.depthBoundSampleView, this.depthBoundSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                if (pipeline.hasBinding(13)) this.packLighting.bind(b, viewport, this.depthBoundSampler, pipeline.hasBinding(18));
+                if (pipeline.hasBinding(13)) this.packLighting.bind(b, viewport, this.depthBoundSampler, pipeline.hasBinding(OPAQUE_DEPTH_COPY_BINDING));
                 if (pipeline.hasBinding(OPAQUE_DEPTH_COPY_BINDING)) {
-                    b.sampler(OPAQUE_DEPTH_COPY_BINDING, viewport.opaqueDepthCopy().view, this.depthBoundSampler,
-                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                    // The exported Iris snapshot clears Minecraft's stencil sentinel to empty sky.
+                    b.sampler(OPAQUE_DEPTH_COPY_BINDING, frameTargets == null ? viewport.opaqueDepthCopy().view : irisOpaqueDepth,
+                            this.depthBoundSampler, frameTargets == null ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL);
                 }
                 b.push(cmd);
             }
@@ -1526,16 +1574,9 @@ public class VkTerrainRenderer {
         this.ctx.passes().end(cmd);
     }
 
-    /**
-     * Begin the offscreen LOD render pass over the offscreen targets (always LOAD; clears
-     * happen in the depth-setup pass). {@code colorView} selects the colour
-     * attachment (main colour vs SSAO output); 0 = depth-only.
-     */
-    private void beginRendering(VkCommandBuffer cmd, VkViewport viewport,
-                                me.cortex.voxy.client.core.vk.VkImage2D color) {
-        this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.LOAD,
-                color == null ? 0 : color.view,
-                color == null ? VK_FORMAT_UNDEFINED : color.format,
+    private void beginRendering(VkCommandBuffer cmd, VkViewport viewport, VkImage2D color) {
+        this.ctx.passes().begin(cmd, VkRenderPasses.LOAD,
+                color == null ? 0 : color.view, color == null ? VK_FORMAT_UNDEFINED : color.format,
                 viewport.depthStencil.view, viewport.depthStencil.format,
                 viewport.width, viewport.height,
                 0f, 0f, 0f, 0f, 1f, 0);

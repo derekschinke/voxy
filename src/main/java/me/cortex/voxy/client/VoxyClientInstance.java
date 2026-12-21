@@ -4,7 +4,6 @@ import me.cortex.voxy.client.compat.FlashbackCompat;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.RenderResourceReuse;
 import me.cortex.voxy.client.mixin.sodium.AccessorSodiumWorldRenderer;
-import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.StorageConfigUtil;
 import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.common.config.section.SectionStorage;
@@ -67,7 +66,7 @@ public class VoxyClientInstance extends VoxyInstance {
     protected SectionStorage createStorage(WorldIdentifier identifier) {
         var ctx = new ConfigBuildCtx();
         ctx.setProperty(ConfigBuildCtx.BASE_SAVE_PATH, this.basePath.toString());
-        ctx.setProperty(ConfigBuildCtx.WORLD_IDENTIFIER, identifier.getWorldId());
+        ctx.setProperty(ConfigBuildCtx.WORLD_IDENTIFIER, identifier.getWorldId(this.config.worldId, this.config.biomeSeed));
         ctx.setProperty(ConfigBuildCtx.PLAYER_UUID, Minecraft.getInstance().getUser().getProfileId().toString().replace(':','-'));
         ctx.pushPath(ConfigBuildCtx.DEFAULT_STORAGE_PATH);
         return this.config.sectionStorageConfig.build(ctx);
@@ -92,6 +91,9 @@ public class VoxyClientInstance extends VoxyInstance {
     private static class Config {
         public int version = 1;
         public boolean disabled = false;
+        // Optional overrides for worlds behind one proxy and caches made before 26.4.
+        public String worldId;
+        public Long biomeSeed;
         public SectionStorageConfig sectionStorageConfig;
     }
 
@@ -108,23 +110,12 @@ public class VoxyClientInstance extends VoxyInstance {
         if (iserver != null) {
             basePath = iserver.getWorldPath(LevelResource.ROOT).resolve("voxy");
         } else {
-            var netHandle = Minecraft.getInstance().gameMode;
-            if (netHandle == null) {
-                Logger.error("Network handle null");
-                basePath = basePath.resolve("UNKNOWN");
-            } else {
-                var info = netHandle.connection.getServerData();
-                if (info == null) {
-                    Logger.error("Server info null");
-                    basePath = basePath.resolve("UNKNOWN");
-                } else {
-                    if (info.isRealm()) {
-                        basePath = basePath.resolve("realms");
-                    } else {
-                        basePath = basePath.resolve(info.ip.replace(":", "_"));
-                    }
-                }
-            }
+            var minecraft = Minecraft.getInstance();
+            var listener = minecraft.gameMode == null ? minecraft.getConnection() : minecraft.gameMode.connection;
+            var info = listener == null ? null : listener.getServerData();
+            var endpoint = listener == null ? null : listener.getConnection().getRemoteAddress();
+            basePath = basePath.resolve(ServerCachePath.resolve(ClientSessionEvents.realmPath(info),
+                    info != null && info.isRealm(), info == null ? null : info.ip, endpoint));
         }
         return basePath.toAbsolutePath();
     }

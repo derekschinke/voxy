@@ -4,6 +4,7 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
+import me.cortex.voxy.client.VoxyClient;
 import me.cortex.voxy.client.core.NormalRenderPipeline;
 import me.cortex.voxy.client.core.SSAO;
 import me.cortex.voxy.common.Logger;
@@ -41,6 +42,15 @@ public class VoxyConfig {
     public int endFogDistance = 0;
     public boolean dontUseSodiumBuilderThreads = false;
     public String ssaoMode;
+
+    /** GL 4.1 keeps the CPU mesh cache within 512 chunks on machines with shared memory. */
+    public int maxRenderSections() {
+        return VoxyClient.usesGl41() ? 16 : 64;
+    }
+
+    public float renderSections() {
+        return Math.clamp(sectionRenderDistance, 10 / 16f, maxRenderSections());
+    }
 
     public SSAO.SSAOMode getSSAOMode() {
         var DEFAULT = SSAO.SSAOMode.AUTO;

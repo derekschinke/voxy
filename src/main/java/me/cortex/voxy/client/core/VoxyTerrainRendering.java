@@ -4,6 +4,7 @@ import me.cortex.voxy.client.core.backend.VoxyGraphicsBackend;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.core.vk.MinecraftVkHost;
 import me.cortex.voxy.client.core.vk.MinecraftVkHostAdapter;
+import me.cortex.voxy.client.core.vk.render.VkIrisTerrain;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.minecraft.client.Minecraft;
@@ -19,12 +20,13 @@ public final class VoxyTerrainRendering {
 
     private static boolean waitForIris;
 
-    // Count the three possible recording points separately to detect duplicate frames.
+    // Count each recording point separately to detect duplicate frames.
     private static final int REPORT_EVERY = 600;
     private static long images;
     private static long recordedAtCutout;
     private static long recordedAtPass;
     private static long recordedAfterIris;
+    private static long recordedBeforeDeferred;
     private static long frames;
     private static long passOpenAtHook;
     private static boolean callerLogged;
@@ -71,7 +73,11 @@ public final class VoxyTerrainRendering {
      * closed there. With Sodium 0.9.4 it is still open, so this defers every frame.
      */
     public static void renderOpaqueFromCutout() {
-        if (!waitForIris) renderOpaque(true);
+        if (!waitForIris) renderOpaque(true, null);
+    }
+
+    public static void beforeDeferred(VkIrisTerrain.Targets targets) {
+        if (waitForIris) renderOpaque(false, targets);
     }
 
     public static void finishTerrainPass() {
@@ -84,7 +90,7 @@ public final class VoxyTerrainRendering {
 
     private static void finishFrame() {
         try {
-            renderOpaque(false);
+            renderOpaque(false, null);
         } finally {
             matrices = null;
             camera = null;
@@ -93,7 +99,7 @@ public final class VoxyTerrainRendering {
         }
     }
 
-    private static void renderOpaque(boolean fromCutout) {
+    private static void renderOpaque(boolean fromCutout, @Nullable VkIrisTerrain.Targets targets) {
         if (matrices == null || opaqueRendered || IrisUtil.irisShadowActive()) return;
         if (!VoxyGraphicsBackend.usesNativeVulkanRenderer()) return;
         var adapter = adapter();
@@ -105,11 +111,18 @@ public final class VoxyTerrainRendering {
             passOpenAtHook++;
             return;
         }
-        opaqueRendered = true;
         var renderer = IVoxyRenderSystemHolder.getNullable();
         if (renderer != null && renderer.vkCore != null) {
             var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-            renderer.vkCore.renderFrame(target, adapter, matrices, camera.x, camera.y, camera.z);
+            if (targets != null) {
+                if (!renderer.vkCore.prepareIris(targets, target)) return;
+                renderer.vkCore.renderBeforeDeferred(target, adapter, matrices, camera.x, camera.y, camera.z, targets);
+                recordedBeforeDeferred++;
+            } else {
+                renderer.vkCore.renderFrame(target, adapter, matrices, camera.x, camera.y, camera.z);
+            }
+            opaqueRendered = true;
+            if (targets != null) return;
             if (waitForIris) {
                 recordedAfterIris++;
             } else if (fromCutout) {
@@ -121,7 +134,7 @@ public final class VoxyTerrainRendering {
     }
 
     private static void report() {
-        long recorded = recordedAtCutout + recordedAtPass + recordedAfterIris;
+        long recorded = recordedAtCutout + recordedAtPass + recordedAfterIris + recordedBeforeDeferred;
         //The first image can run before the render core exists, so it may have no frame.
         String verdict = (frames == images || frames == images - 1) && recorded == frames
                 ? "one frame per image (atCutout=" + recordedAtCutout + ")"
@@ -132,6 +145,7 @@ public final class VoxyTerrainRendering {
                 + " atCutout=" + recordedAtCutout
                 + " atPass=" + recordedAtPass
                 + " afterIris=" + recordedAfterIris
+                + " beforeDeferred=" + recordedBeforeDeferred
                 + " passOpenAtHook=" + passOpenAtHook
                 + " -> " + verdict);
     }

@@ -53,6 +53,17 @@ public final class IrisDimensionFog {
         return new Vector3f(fog.environmentalStart, fog.environmentalEnd, level.dimension() == Level.NETHER ? 1f : 2f);
     }
 
+    // With VOXY defined, Complementary scales its End rays by the entire
+    // cache radius. Keep its normal End beam distribution for both near and
+    // distant blocks. The pack still traces each ray against both depth maps.
+    public static String preserveEndBeamRange(String source) {
+        if (!source.contains("DrawEnderBeams(vlFactor") || !source.contains("vxDepthTexOpaque")
+                || !source.contains("float fog = lViewPos0 / renderDistance;")
+                || !source.contains("float maxDistance = max(1536.0, renderDistance * 0.5);")) return source;
+        return source.replace("float fog = lViewPos0 / renderDistance;", "float fog = lViewPos0 / far;")
+                .replace("float maxDistance = max(1536.0, renderDistance * 0.5);", "float maxDistance = 1536.0;");
+    }
+
     // Iris has already expanded the pack's includes and conditional options here.
     // Replace only the air part of Complementary's fog, even with border fog disabled.
     public static String applyToPack(String source) {

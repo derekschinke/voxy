@@ -1,0 +1,14 @@
+#version 460 core
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D terrainDepth;
+layout(binding = 1, r32f) uniform writeonly image2D packDepth;
+layout(push_constant) uniform DepthOptions { int keepMaskedDepth; };
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, imageSize(packDepth)))) return;
+    float depth = texelFetch(terrainDepth, pixel, 0).r;
+    // Iris's DepthTransformer inverts vxDepthTexOpaque and vxDepthTexTrans.
+    // Export reversed depth and mark pixels owned by Minecraft as empty.
+    imageStore(packDepth, pixel, vec4(keepMaskedDepth != 0 || depth < 1.0 ? depth : 0.0));
+}

@@ -1,80 +1,109 @@
 package me.cortex.voxy.client.core;
 
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
-import me.cortex.voxy.client.mixin.iris.IrisRenderingPipelineAccessor;
+import net.irisshaders.iris.backend.IrisImage;
+import net.irisshaders.iris.gl.image.ImageHolder;
 import net.irisshaders.iris.gl.sampler.GlSampler;
-import net.irisshaders.iris.gl.texture.TextureAccess;
-import net.irisshaders.iris.pipeline.CustomTextureManager;
+import net.irisshaders.iris.gl.sampler.SamplerHolder;
+import net.irisshaders.iris.gl.texture.InternalTextureFormat;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
-import net.irisshaders.iris.shaderpack.texture.TextureStage;
-import net.irisshaders.iris.shadows.ShadowRenderTargets;
+import net.irisshaders.iris.targets.WorldRenderTargets;
 
-import java.lang.reflect.Field;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Supplier;
 
-/** Borrow Iris textures only for this frame. Reloads and framebuffer swaps can change their names. */
-record Gl41PackTextures(Texture noise, Texture water, Texture depth0, Texture depth1, Texture shadowColor) {
-    record Texture(int id, int sampler) {}
+import static org.lwjgl.opengl.GL41C.*;
 
-    private static Field managerField;
-    private static Field shadowsField;
+/** Ask Iris to resolve pack aliases, custom textures and flipped targets as it does for terrain. */
+final class Gl41PackTextures implements SamplerHolder, ImageHolder {
+    record Texture(int id, int sampler, int target, int binding) {
+        Texture(int id, int sampler) {
+            this(id, sampler, GL_TEXTURE_2D, GL_TEXTURE_BINDING_2D);
+        }
+    }
 
-    static Gl41PackTextures read(IrisRenderingPipeline pipeline) throws ReflectiveOperationException {
-        if (managerField == null) managerField = field("customTextureManager");
-        var manager = (CustomTextureManager) managerField.get(pipeline);
-        Texture noise = manager == null ? null : texture(manager.getNoiseTexture());
-        Texture water = manager == null ? null
-                : texture(manager.getCustomTextureIdMap(TextureStage.GBUFFERS_AND_SHADOW).get("gaux4"));
-        if (pipeline.hasShadowRenderTargets()) {
-            if (shadowsField == null) shadowsField = field("shadowRenderTargets");
-            var maps = (ShadowRenderTargets) shadowsField.get(pipeline);
-            if (maps.getRenderTargetCount() > 0 && maps.get(0) != null) {
-                var target = maps.get(0);
-                boolean flipped = maps.isFlipped(0);
-                var sampler = flipped ? target.getAltSampler() : target.getMainSampler();
-                if (target.getTextureView(flipped, false) instanceof GlTextureView view && !view.isClosed()) {
-                    var color = new Texture(view.glId(), sampler.getId());
-                    return new Gl41PackTextures(noise, water, depth(maps, 0), depth(maps, 1), color);
-                }
+    private final Map<String, String> types;
+    private final Map<String, TextureBinding> bindings = new HashMap<>();
+
+    Gl41PackTextures(IrisRenderingPipeline iris, Map<String, String> types) {
+        this.types = types;
+        iris.addGbufferOrShadowSamplers(this, this, iris::getFlippedAfterPrepare,
+                false, true, true, false, WorldRenderTargets.Phase.OPAQUE);
+    }
+
+    @Override
+    public boolean hasSampler(String name) {
+        return types.containsKey(name);
+    }
+
+    @Override
+    public boolean addTextureSampler(TextureBinding binding, boolean defaultSampler, String... names) {
+        boolean used = false;
+        for (String name : names) {
+            if (hasSampler(name)) {
+                bindings.put(name, binding);
+                used = true;
             }
         }
-        return new Gl41PackTextures(noise, water, null, null, null);
+        return used;
     }
 
-    boolean hasShadows() {
-        return depth0 != null && depth1 != null && shadowColor != null && shadowColor.id() != 0;
+    @Override
+    public void addExternalSampler(int texture, String... names) {
+        // The renderer already binds the lightmap and block atlas.
     }
 
-    // Complementary reads the End's light level from colortex5 for water reflections.
-    // Resolve the current view at draw time because Iris can swap or recreate it.
-    static Texture gaux2(IrisRenderingPipeline pipeline) {
-        var target = ((IrisRenderingPipelineAccessor) pipeline).getRenderTargets().get(5);
-        if (target == null) return null;
-        var flipped = pipeline.isBeforeTranslucent ? pipeline.getFlippedAfterPrepare() : pipeline.getFlippedAfterTranslucent();
-        boolean alternate = flipped.contains(5);
-        if (!(target.getTextureView(alternate, false) instanceof GlTextureView view) || view.isClosed()) return null;
-        var sampler = alternate ? target.getAltSampler() : target.getMainSampler();
-        return new Texture(view.glId(), sampler.getId());
-    }
+    @Override
+    public boolean hasImage(String name) { return false; }
 
-    private static Field field(String name) throws NoSuchFieldException {
-        var field = IrisRenderingPipeline.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-    }
+    @Override
+    public void addTextureImage(Supplier<GpuTextureView> texture, InternalTextureFormat format, String name) {}
 
-    private static Texture texture(TextureAccess access) {
-        if (access == null) return null;
-        int id = access.getTextureId().getAsInt();
-        return id == 0 ? null : new Texture(id, access.getSampling().getId());
-    }
+    @Override
+    public void addImage(Supplier<IrisImage> image, InternalTextureFormat format, String name) {}
 
-    private static Texture depth(ShadowRenderTargets maps, int index) {
-        if (!(maps.getDepthTextureView(index) instanceof GlTextureView view) || view.isClosed()) return null;
-        // sampler2DShadow requires comparison enabled even for packs that normally compare raw depth.
-        var settings = maps.getSamplerFor(index).description();
-        GlSampler sampler = settings.linear()
-                ? (settings.mipmapped() ? GlSampler.MIPPED_LINEAR_HW : GlSampler.LINEAR_HW)
-                : (settings.mipmapped() ? GlSampler.MIPPED_NEAREST_HW : GlSampler.NEAREST_HW);
-        return new Texture(view.glId(), sampler.getId());
+    Texture resolve(String name) {
+        var binding = bindings.get(name);
+        if (binding == null) return null;
+        int id;
+        if (binding.image() != null) {
+            var image = binding.image().get();
+            if (image == null) return null;
+            id = Math.toIntExact(image.getView());
+        } else {
+            if (!(binding.texture().get() instanceof GlTextureView view) || view.isClosed()) return null;
+            id = view.glId();
+        }
+        var sampler = binding.sampler().get();
+        boolean compare = types.get(name).endsWith("Shadow");
+        if (sampler != null && sampler.description().hardwareShadow() != compare) {
+            var settings = sampler.description();
+            if (compare) {
+                sampler = settings.linear()
+                        ? (settings.mipmapped() ? GlSampler.MIPPED_LINEAR_HW : GlSampler.LINEAR_HW)
+                        : (settings.mipmapped() ? GlSampler.MIPPED_NEAREST_HW : GlSampler.NEAREST_HW);
+            } else {
+                sampler = GlSampler.NEAREST;
+            }
+        }
+        if (id == 0) return null;
+        int filter = sampler == null ? 0 : sampler.getId();
+        // Unlike desktop glBindTextureUnit, GL 4.1 needs the target for both binding and restoration.
+        String type = types.get(name);
+        if (type.endsWith("Shadow")) type = type.substring(0, type.length() - 6);
+        return switch (type.substring(type.indexOf("sampler") + 7)) {
+            case "1D" -> new Texture(id, filter, GL_TEXTURE_1D, GL_TEXTURE_BINDING_1D);
+            case "2D" -> new Texture(id, filter);
+            case "3D" -> new Texture(id, filter, GL_TEXTURE_3D, GL_TEXTURE_BINDING_3D);
+            case "1DArray" -> new Texture(id, filter, GL_TEXTURE_1D_ARRAY, GL_TEXTURE_BINDING_1D_ARRAY);
+            case "2DArray" -> new Texture(id, filter, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BINDING_2D_ARRAY);
+            case "Cube" -> new Texture(id, filter, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BINDING_CUBE_MAP);
+            case "CubeArray" -> new Texture(id, filter, GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_BINDING_CUBE_MAP_ARRAY);
+            case "Buffer" -> new Texture(id, filter, GL_TEXTURE_BUFFER, GL_TEXTURE_BINDING_BUFFER);
+            case "2DRect" -> new Texture(id, filter, GL_TEXTURE_RECTANGLE, GL_TEXTURE_BINDING_RECTANGLE);
+            default -> throw new IllegalArgumentException("Unsupported OpenGL 4.1 sampler " + type);
+        };
     }
 }

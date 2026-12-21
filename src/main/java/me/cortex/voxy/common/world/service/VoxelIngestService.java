@@ -10,8 +10,10 @@ import me.cortex.voxy.common.voxelization.WorldVoxilizedSectionMipper;
 import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.world.WorldUpdater;
 import me.cortex.voxy.commonImpl.VoxyCommon;
+import me.cortex.voxy.commonImpl.VoxyInstance;
 import me.cortex.voxy.commonImpl.WorldIdentifier;
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -101,6 +103,9 @@ public class VoxelIngestService {
 
         engine.markActive();
 
+        // Chunky releases its ticket after this call. Workers must see the server
+        // palette as it was when we copied the light data, even if a tick changes it.
+        boolean snapshot = chunk.getLevel() instanceof ServerLevel;
         var lightingProvider = chunk.getLevel().getLightEngine();
         boolean gotLighting = false;
 
@@ -123,6 +128,7 @@ public class VoxelIngestService {
             for (var section : chunk.getSections()) {
                 i++;
                 if (section == null || !shouldIngestSection(section, chunk.getPos().x(), i, chunk.getPos().z())) continue;
+                if (snapshot) section = section.copy();
                 engine.acquireRef();
                 this.ingestQueue.add(new IngestSection(chunk.getPos().x(), i, chunk.getPos().z(), engine, section, null, null));
                 try {
@@ -164,8 +170,9 @@ public class VoxelIngestService {
             //if (blNone && slNone) {
             //    continue;
             //}
-            engine.acquireRef();//This is not great but dont really have a better solution as all the others have there own problem
-            this.ingestQueue.add(new IngestSection(chunk.getPos().x(), i, chunk.getPos().z(), engine, section, bl, sl));//TODO: fixme, this is technically not safe todo on the chunk load ingest, we need to copy the section data so it cant be modified while being read
+            if (snapshot) section = section.copy();
+            engine.acquireRef();
+            this.ingestQueue.add(new IngestSection(chunk.getPos().x(), i, chunk.getPos().z(), engine, section, bl, sl));
             try {
                 this.service.execute();
             } catch (Exception e) {
@@ -192,9 +199,13 @@ public class VoxelIngestService {
 
     //Utility method to ingest a chunk into the given WorldIdentifier or world
     public static boolean tryIngestChunk(WorldIdentifier worldId, LevelChunk chunk) {
-        if (worldId == null) return false;
-        var instance = VoxyCommon.getInstance();
-        if (instance == null) return false;
+        return tryIngestChunk(VoxyCommon.getInstance(), worldId, chunk);
+    }
+
+    // A pregeneration request can complete after a disconnect. Never enqueue the old
+    // server's result on a newly connected session.
+    public static boolean tryIngestChunk(VoxyInstance instance, WorldIdentifier worldId, LevelChunk chunk) {
+        if (worldId == null || instance == null || !instance.isRunning()) return false;
         if (!instance.isIngestEnabled(worldId)) return false;
         var engine = instance.getOrCreate(worldId);
         if (engine == null) return false;

@@ -23,9 +23,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import java.util.regex.Pattern;
 
 /** One std140 block per pack pipeline. Update it on the render thread before each draw. */
 public final class PackUniforms {
+    public static final Pattern UNIFORM = Pattern.compile("\\buniform\\s+(?:(?:highp|mediump|lowp)\\s+)?(\\w+)\\s+(\\w+)\\s*;");
+    private static final Pattern GROUP = Pattern.compile(
+            "\\buniform\\s+((?:(?:lowp|mediump|highp)\\s+)?\\w+)\\s+(\\w+(?:\\s*,\\s*\\w+)+)\\s*;");
+
+    // Uniform discovery, sampler binding and GLSL rewriting must see the same names.
+    static String splitDeclarations(String source) {
+        if (source == null) return null;
+        return GROUP.matcher(source).replaceAll(match -> {
+            var declarations = new StringBuilder();
+            for (String name : match.group(2).split("\\s*,\\s*")) {
+                declarations.append("uniform ").append(match.group(1)).append(' ').append(name).append(';');
+            }
+            return declarations.toString();
+        });
+    }
+
+    private static final Pattern COMMENTS = Pattern.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/");
     private final StructLayout block;
     private final Matrix4f projection = new Matrix4f();
     private final Matrix4f modelView = new Matrix4f();
@@ -44,9 +62,33 @@ public final class PackUniforms {
     private float farPlane;
     private boolean glInitialized;
 
+    // Includes can declare uniforms that the pack did not repeat in voxy.json.
+    private static Set<String> requestedUniforms(IrisShaderPatch patch) {
+        var names = new LinkedHashSet<>(List.of(patch.getUniformList()));
+        addDeclarations(names, patch.getPatchOpaqueSource());
+        addDeclarations(names, patch.getPatchTranslucentSource());
+        addDeclarations(names, patch.getTAAShift());
+        return names;
+    }
+
+    private static void addDeclarations(Set<String> names, String source) {
+        if (source == null) return;
+        var declarations = UNIFORM.matcher(COMMENTS.matcher(source).replaceAll(" "));
+        while (declarations.find()) {
+            if (!declarations.group(1).contains("sampler")) names.add(declarations.group(2));
+        }
+    }
+
+    /** The renderer emits its own sampler declarations and one shared block for both terrain passes. */
+    public static String removeDeclarations(String source, String layout) {
+        return UNIFORM.matcher(source).replaceAll(match ->
+                match.group(1).contains("sampler") || layout.contains(" " + match.group(2) + ";")
+                        ? "" : match.group());
+    }
+
     /** Register pack-only dependencies before Iris removes unused frame uniforms. */
     public static void retain(CustomUniforms uniforms, IrisShaderPatch patch) {
-        var requested = Set.copyOf(List.of(patch.getUniformList()));
+        var requested = requestedUniforms(patch);
         // Iris records the names reported by bindCachedUniform. Voxy writes its own buffer.
         try (var holder = new BufferUniformHolder(new ShaderResourceLayout(16, Map.of(), List.of())) {
             @Override
@@ -59,12 +101,12 @@ public final class PackUniforms {
     }
 
     public PackUniforms(CustomUniforms uniforms, IrisShaderPatch patch) {
-        var requested = new LinkedHashSet<>(List.of(patch.getUniformList()));
+        var requested = requestedUniforms(patch);
         var dynamic = new ArrayList<UniformWritingHolder>();
         for (String name : requested) {
             switch (name) {
                 case "vxRenderDistance" -> dynamic.add(writer(name, UniformType.INT,
-                        ptr -> MemoryUtil.memPutInt(ptr, Math.round(VoxyConfig.CONFIG.sectionRenderDistance * 32))));
+                        ptr -> MemoryUtil.memPutInt(ptr, Math.round(VoxyConfig.CONFIG.renderSections() * 32))));
                 case "vxNearPlane" -> dynamic.add(writer(name, UniformType.FLOAT,
                         ptr -> MemoryUtil.memPutFloat(ptr, nearPlane)));
                 case "vxFarPlane" -> dynamic.add(writer(name, UniformType.FLOAT,
@@ -93,7 +135,7 @@ public final class PackUniforms {
         dynamic.add(writer("shadowModelView", UniformType.MAT4, shadowModelView::getToAddress));
         dynamic.add(writer("voxyShadowRange", UniformType.FLOAT, ptr -> MemoryUtil.memPutFloat(ptr,
                 Boolean.getBoolean("voxy.disableShadowMaps") ? 0 : shadowRange())));
-        var members = IrisVoxyRenderPipelineData.createUniformSet(uniforms, patch, dynamic);
+        var members = IrisVoxyRenderPipelineData.createUniformSet(uniforms, requested, dynamic);
         block = IrisVoxyRenderPipelineData.createUniformLayoutStructAndUpdater(members);
     }
 

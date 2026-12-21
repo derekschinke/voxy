@@ -14,18 +14,19 @@ import me.cortex.voxy.common.Logger;
 import net.irisshaders.iris.Iris;
 import org.lwjgl.system.MemoryUtil;
 
-import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+import java.util.regex.Pattern;
 
-/** Adapts Complementary's Voxy fragment entry point to the single Vulkan terrain target. */
+/** Adapts the active pack's Voxy fragment entry point to the Vulkan terrain targets. */
 final class VkPackLighting {
+    private boolean materialEnabled;
     private boolean shadowsEnabled;
     private IGetVoxyPatchData pipeline;
     private IrisShadowMaps maps;
-    private IrisPackTextures textures;
+    private IrisPackTextures opaqueTextures, translucentTextures;
+    private IrisPackBuffers storage;
     private PackUniforms uniforms;
     private VkBuffer buffer;
     private boolean waterEnabled;
-    private boolean needsGaux2;
     private final TerrainShadowMap terrain;
     private TerrainShadowMap.Frame uploaded;
     private VkBuffer depths, transform;
@@ -35,33 +36,25 @@ final class VkPackLighting {
     }
 
     // Called once per frame. Never reuse a borrowed image across a resize or a pack change.
-    boolean refresh() {
+    boolean refresh(boolean beforeDeferred) {
         IGetVoxyPatchData active = null;
         if (IrisUtil.irisPipelineActive() && !Boolean.getBoolean("voxy.disablePackLighting")
                 && Iris.getPipelineManager().getPipelineNullable() instanceof IGetVoxyPatchData data
-                && data.voxy$getPatchData() != null) {
+                && data.voxy$getPatchData() != null && data.voxy$getPatchData().getPatchOpaqueSource() != null) {
             active = data;
         }
-        boolean enabled = active != null && !Boolean.getBoolean("voxy.disableDistantShadows");
+        boolean enabled = active != null && !Boolean.getBoolean("voxy.disableDistantShadows")
+                && active.voxy$getPatchData().getPatchOpaqueSource().contains("screenSpaceShadowPos");
         var shadows = enabled ? IrisShadowMaps.current() : null;
-        if (active != pipeline) {
-            String water = active == null ? null : active.voxy$getPatchData().getPatchTranslucentSource();
-            needsGaux2 = water != null && water.contains("gaux2");
-        }
-        var current = active == null ? null : IrisPackTextures.current(needsGaux2);
-        boolean changed = pipeline != active || shadowsEnabled != enabled || (maps == null) != (shadows == null)
-                || textureMask(current) != textureMask(textures);
+        boolean material = active != null && beforeDeferred;
+        boolean changed = materialEnabled != material || pipeline != active || shadowsEnabled != enabled
+                || (maps == null) != (shadows == null);
+        materialEnabled = material;
         shadowsEnabled = enabled;
         pipeline = active;
-        textures = current;
         maps = shadows;
         if (changed) free();
         return changed;
-    }
-
-    private static int textureMask(IrisPackTextures set) {
-        if (set == null) return 0;
-        return (set.noise() == null ? 0 : 1) | (set.water() == null ? 0 : 2) | (set.gaux2() == null ? 0 : 4);
     }
 
     VkShaderPipeline opaque(VkFrameCtx ctx, VkShaderPipeline.GfxDesc base) {
@@ -70,6 +63,7 @@ final class VkPackLighting {
                 var patch = pipeline.voxy$getPatchData();
                 String shader = patch.getPatchOpaqueSource();
                 uniforms = new PackUniforms(pipeline.voxy$getCustomUniforms(), patch);
+                storage = new IrisPackBuffers(patch);
                 if (buffer == null) buffer = new VkBuffer(ctx, uniforms.size());
                 if (shadowsEnabled && depths == null) {
                     depths = new VkBuffer(ctx, (long) TerrainShadowMap.SIZE * TerrainShadowMap.SIZE
@@ -77,9 +71,9 @@ final class VkPackLighting {
                     transform = new VkBuffer(ctx, 80);
                 }
                 var result = compile(ctx, base, shader, false);
-                waterEnabled = textures != null && textures.noise() != null && textures.water() != null
-                        && (!needsGaux2 || textures.gaux2() != null) && patch.getPatchTranslucentSource() != null;
-                Logger.info("Voxy Vulkan terrain is using the Iris pack lighting shader, shadow maps=" + (maps != null));
+                waterEnabled = patch.getPatchTranslucentSource() != null;
+                Logger.info("Voxy Vulkan terrain is using the Iris pack lighting shader, samplers="
+                        + opaqueTextures.names() + ", additional terrain shadow maps=" + (maps != null));
                 return result;
             } catch (Exception | LinkageError failure) {
                 Logger.warn("Voxy could not compile the Iris terrain shader. Using default lighting.", failure);
@@ -90,10 +84,16 @@ final class VkPackLighting {
     }
 
     VkShaderPipeline translucent(VkFrameCtx ctx, VkShaderPipeline.GfxDesc base) {
+        if (materialEnabled && pipeline.voxy$getPatchData().getPatchTranslucentSource() == null) {
+            // Desktop Voxy keeps its built-in translucent shader when only opaque is patched.
+            var standard = base.copy();
+            VkIrisTerrain.configure(standard, true, pipeline.voxy$getPatchData());
+            return new VkShaderPipeline(ctx, standard);
+        }
         if (waterEnabled) {
             try {
                 var result = compile(ctx, base, pipeline.voxy$getPatchData().getPatchTranslucentSource(), true);
-                if (base.name.equals("terrain-translucent-fluid")) Logger.info("Voxy Vulkan water uses Iris pack lighting");
+                if (base.name.equals("terrain-translucent-fluid")) Logger.info("Voxy Vulkan water uses Iris pack lighting, samplers=" + translucentTextures.names());
                 return result;
             } catch (RuntimeException | LinkageError failure) {
                 Logger.warn("Voxy could not compile the translucent Iris shader. Using default lighting.", failure);
@@ -105,6 +105,7 @@ final class VkPackLighting {
 
     private VkShaderPipeline compile(VkFrameCtx ctx, VkShaderPipeline.GfxDesc base, String shader, boolean translucent) {
         var desc = base.copy();
+        if (materialEnabled) VkIrisTerrain.configure(desc, translucent, pipeline.voxy$getPatchData());
         desc.bindings.add(VkShaderPipeline.ubo(13));
         if (shadowsEnabled) {
             desc.bindings.add(VkShaderPipeline.ssbo(20));
@@ -115,15 +116,17 @@ final class VkPackLighting {
             desc.bindings.add(VkShaderPipeline.sampler(15));
             desc.bindings.add(VkShaderPipeline.sampler(16));
         }
-        if (textures != null && textures.noise() != null) desc.bindings.add(VkShaderPipeline.sampler(17));
-        if (translucent) {
-            if (desc.bindings.stream().noneMatch(b -> b.binding() == 12)) desc.bindings.add(VkShaderPipeline.sampler(12));
-            desc.bindings.add(VkShaderPipeline.sampler(18));
-            desc.bindings.add(VkShaderPipeline.sampler(19));
-            if (needsGaux2) desc.bindings.add(VkShaderPipeline.sampler(22));
+        if (translucent && desc.bindings.stream().noneMatch(b -> b.binding() == 12)) {
+            desc.bindings.add(VkShaderPipeline.sampler(12));
         }
         desc.vertGlsl = patched(base.vertGlsl);
-        desc.fragGlsl = patched(base.fragGlsl) + fragment(shader, translucent);
+        String shift = pipeline.voxy$getPatchData().getTAAShift();
+        if (materialEnabled && shift != null && !shift.isBlank()) {
+            desc.vertGlsl = desc.vertGlsl.replace("#version 460 core", "#version 460 core\n#define TAA_PATCH")
+                    + "\nlayout(std140, binding=13) uniform PackUniforms " + uniforms.layout() + ";\n"
+                    + "vec2 taaShift() " + PackUniforms.removeDeclarations(shift, uniforms.layout()) + "\n";
+        }
+        desc.fragGlsl = patched(base.fragGlsl) + fragment(shader, translucent, desc);
         return new VkShaderPipeline(ctx, desc);
     }
 
@@ -132,32 +135,52 @@ final class VkPackLighting {
         return source.replace("#version 460 core", "#version 460 core\n#define PATCHED_SHADER\n#define PATCHED_SHADER_ALLOW_DERIVATIVES\n#define VOXY_WATER_VANILLA");
     }
 
-    private String fragment(String source, boolean translucent) {
+    private String fragment(String source, boolean translucent, VkShaderPipeline.GfxDesc desc) {
         // Iris's OpenGL patch sees forward depth. Vulkan's Voxy pass uses reversed depth.
-        String pack = source.replace("gl_FragCoord.z", "(1.0 - gl_FragCoord.z)")
-                .replace("miplevel", "max(0.0, textureQueryLod(blockModelAtlas, uv).x)")
-                .replace("TAAJitter(screenPos.xy, -0.5)", "screenPos.xy")
-                .replace("TAAJitter(screenPosT.xy, -0.5)", "screenPosT.xy")
-                .replace("texture(depthtex, refPos.xy).r", "(1.0 - texture(depthtex, refPos.xy).r)")
-                .replace("texelFetch(vxDepthTexOpaque, texelCoord, 0).r", "(1.0 - texelFetch(vxDepthTexOpaque, texelCoord, 0).r)")
-                .replaceAll("layout\\s*\\(location\\s*=\\s*[01]\\)\\s*out vec4 gbufferData", "vec4 gbufferData")
+        // OpenGL permits a parameter named sampler. Vulkan GLSL reserves it as a type.
+        String pack = source.replaceAll("\\bsampler\\b", "voxySamplerParam")
+                .replace("gl_FragCoord", "(vec4(gl_FragCoord.xy, 1.0 - gl_FragCoord.z, gl_FragCoord.w))")
+                .replaceAll("\\bmiplevel\\b", "max(0.0, textureQueryLod(blockModelAtlas, uv).x)")
+                .replaceAll("\\b(?:texture|texture2D)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepth($1,")
+                .replaceAll("\\b(?:textureLod|texture2DLod)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepthLod($1,")
+                .replaceAll("\\btexelFetch\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxFetchDepth($1,")
                 .replace("void voxy_emitFragment", "void voxy_packFragment")
                 .replace("texture(colortex18, screenSpaceShadowPos.xy).r",
                         !shadowsEnabled ? "1.0" : "voxyShadow(playerPos, worldGeoNormal, shadowMapBias)");
+        if (!materialEnabled) {
+            pack = pack.replace("TAAJitter(screenPos.xy, -0.5)", "screenPos.xy")
+                    .replace("TAAJitter(screenPosT.xy, -0.5)", "screenPosT.xy");
+        }
         if (!translucent) pack = LeafLighting.matchTransmission(pack);
         if (translucent && shadowsEnabled) {
             pack = pack.replace("shadowMult *= skyLightShadowMult;", "shadowMult *= skyLightShadowMult * voxyShadow(playerPos, worldGeoNormal, shadowMapBias);");
         }
+        String output = "";
+        if (!materialEnabled) {
+            // Only the late fallback needs to collapse the pack's targets to one color.
+            var outputs = OUTPUT.matcher(pack);
+            while (outputs.find()) {
+                if ("0".equals(outputs.group(1))) output = outputs.group(2);
+            }
+            if (output.isEmpty()) throw new IllegalArgumentException("Missing Voxy fragment output at location 0");
+            pack = outputs.replaceAll("vec4 $2");
+        }
+        var textures = new IrisPackTextures(pipeline.voxy$getPatchData(), pack, translucent,
+                materialEnabled, storage.nextBinding(), desc);
+        pack = PackUniforms.removeDeclarations(pack, uniforms.layout());
+        if (translucent) translucentTextures = textures;
+        else opaqueTextures = textures;
         return "\nlayout(std140, binding=13) uniform PackUniforms " + uniforms.layout() + ";\n"
-                + "#define tex blockModelAtlas\n"
+                + (materialEnabled ? "" : "#define VX_LATE_COLOR " + output + "\n")
                 + (uniforms.layout().matches("(?s).*\\bmat4\\s+vxProj\\b.*") ? "#define VX_LEAF_PROJECTION\n" : "")
                 + (translucent ? WATER_INPUTS : "")
-                + (translucent && needsGaux2 ? "layout(binding=22) uniform sampler2D gaux2;\n" : "")
-                + (textures != null && textures.noise() != null ? "layout(binding=17) uniform sampler2D noisetex;\n" : "")
+                + DEPTH_READS + storage.layout(desc) + textures.layout()
                 + (shadowsEnabled ? TERRAIN_SHADER + (maps == null ? "" : "#define VX_SHADOW_MAPS\n") + SHADOW_SHADER : "")
                 + LeafLighting.GLSL + pack + """
 
+                #ifdef VX_LATE_COLOR
                 layout(location=0) out vec4 voxyLit;
+                #endif
                 void voxy_emitFragment(VoxyFragmentParameters p) {
                     #ifndef TRANSLUCENT
                     if ((interData.x & 2u) != 0u) {
@@ -181,28 +204,40 @@ final class VkPackLighting {
                     }
                     #endif
                     voxy_packFragment(p);
+                    #ifdef VX_LATE_COLOR
                     #ifdef TRANSLUCENT
-                    voxyLit = gbufferData0;
+                    voxyLit = VX_LATE_COLOR;
                     #else
                     // The SSAO pass expects metadata in alpha. The pack has already shaded the face.
                     // Bit 7 survives in the opaque attachment until history resolve.
                     uint leaf = (interData.x & 2u) << 6u;
-                    voxyLit = vec4(gbufferData0.rgb, float(p.face | 8u | leaf) / 255.0);
+                    voxyLit = vec4(VX_LATE_COLOR.rgb, float(p.face | 8u | leaf) / 255.0);
+                    #endif
                     #endif
                 }
                 """;
     }
 
-    // Use the matching opaque Voxy images for screen-space reflections. The Iris
-    // final pass has already run, and its color history only contains near terrain.
+    private static final Pattern OUTPUT = Pattern.compile(
+            "layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*out\\s+vec4\\s+(\\w+)");
+    private static final String DEPTH_ARGUMENT = "(depthtex[012]?|vxDepthTexOpaque|vxDepthTexTrans)\\s*,";
+    private static final String DEPTH_READS = """
+            #define shadow2D(s,c) vec4(texture(s,c))
+            vec4 vxForwardDepth(vec4 sampleValue) {
+                sampleValue.r = 1.0 - sampleValue.r;
+                return sampleValue;
+            }
+            vec4 vxReadDepth(sampler2D s, vec2 p) { return vxForwardDepth(texture(s,p)); }
+            vec4 vxReadDepth(sampler2D s, vec2 p, float b) { return vxForwardDepth(texture(s,p,b)); }
+            vec4 vxReadDepthLod(sampler2D s, vec2 p, float l) { return vxForwardDepth(textureLod(s,p,l)); }
+            vec4 vxFetchDepth(sampler2D s, ivec2 p, int l) { return vxForwardDepth(texelFetch(s,p,l)); }
+            """;
     private static final String WATER_INPUTS = """
             #ifdef TRANSLUCENT_BEHIND_WATER
-            #define vxDepthTexOpaque opaqueDepthCopy
+            #define vxOpaqueSnapshot opaqueDepthCopy
             #else
-            layout(binding=12) uniform sampler2D vxDepthTexOpaque;
+            layout(binding=12) uniform sampler2D vxOpaqueSnapshot;
             #endif
-            layout(binding=18) uniform sampler2D gaux4;
-            layout(binding=19) uniform sampler2D colortex19;
             """;
 
     // Complementary normally reads its previous deferred pass. That pass cannot see
@@ -263,22 +298,13 @@ final class VkPackLighting {
 
     void bind(VkShaderPipeline.Binder binder, VkViewport viewport, long sampler, boolean translucent) {
         binder.ubo(13, buffer);
+        storage.bind(binder);
         if (depths != null) binder.ssbo(20, depths).ubo(21, transform);
-        if (textures != null && textures.noise() != null) {
-            binder.sampler(17, textures.noise().view(), textures.noise().sampler(), IrisShadowMaps.LAYOUT);
-        }
+        (translucent ? translucentTextures : opaqueTextures).bind(binder, sampler);
         if (maps != null) {
             binder.sampler(14, maps.depth0(), maps.depthSampler(), IrisShadowMaps.LAYOUT)
                     .sampler(15, maps.depth1(), maps.depthSampler1(), IrisShadowMaps.LAYOUT)
                     .sampler(16, maps.color0(), maps.colorSampler(), IrisShadowMaps.LAYOUT);
-        }
-        if (translucent) {
-            binder.sampler(18, textures.water().view(), textures.water().sampler(), IrisShadowMaps.LAYOUT)
-                    .sampler(19, viewport.colour.view, sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            if (needsGaux2) {
-                var gaux2 = textures.gaux2();
-                binder.sampler(22, gaux2.view(), gaux2.sampler(), IrisShadowMaps.LAYOUT);
-            }
         }
     }
 
@@ -290,6 +316,8 @@ final class VkPackLighting {
         if (buffer != null) buffer.free();
         buffer = null;
         uniforms = null;
+        storage = null;
+        opaqueTextures = translucentTextures = null;
         waterEnabled = false;
     }
 }

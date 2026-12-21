@@ -2,11 +2,14 @@ package me.cortex.voxy.client.mixin.iris;
 
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import me.cortex.voxy.client.config.VoxyConfig;
+import me.cortex.voxy.client.core.Gl41PackedDepth;
+import me.cortex.voxy.client.core.Gl41VoxyFrame;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.iris.IGetVoxyPatchData;
 import me.cortex.voxy.client.iris.IrisDimensionFog;
 import me.cortex.voxy.client.iris.IrisShaderPatch;
 import me.cortex.voxy.client.iris.LeafLighting;
+import me.cortex.voxy.client.iris.VulkanVoxyFrame;
 import net.irisshaders.iris.shaderpack.ShaderPack;
 import net.irisshaders.iris.shaderpack.include.AbsolutePackPath;
 import net.irisshaders.iris.shaderpack.programs.ProgramSet;
@@ -36,6 +39,17 @@ public class MixinProgramSet implements IGetVoxyPatchData {
             String fogShader = IrisDimensionFog.applyToPack(shader);
             if (fogShader != shader && Boolean.getBoolean("voxy.debug")) {
                 me.cortex.voxy.common.Logger.info("Voxy enabled Iris dimension fog in " + path);
+            }
+            // Match both depth samplers before GL 4.1 combines them into one texture.
+            if (adaptFragments && (VulkanVoxyFrame.enabled() || Gl41VoxyFrame.enabled())) {
+                fogShader = IrisDimensionFog.preserveEndBeamRange(fogShader);
+            }
+            if (Gl41VoxyFrame.enabled()) {
+                String packed = Gl41PackedDepth.adapt(fogShader);
+                if (packed != fogShader && Boolean.getBoolean("voxy.debug")) {
+                    me.cortex.voxy.common.Logger.info("Voxy combined depth samplers in " + path);
+                }
+                fogShader = packed;
             }
             if (!adaptFragments) return fogShader;
             shader = fogShader;

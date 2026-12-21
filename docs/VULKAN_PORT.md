@@ -361,20 +361,41 @@ and pick up neither.
 last frame it read back. That number is after culling: a section the traversal
 drops is not counted.
 
-## Regressions against 26.3
+## Debug overlay, world caches and pregeneration
 
-* F3 debug entries (`DebugEntries`/`VoxyDebugScreenEntry`) were removed.
-* The Chunky pregeneration hook was removed.
+The [F3 entries](../src/main/java/me/cortex/voxy/client/DebugEntries.java)
+include the Voxy version and `voxy:debug`. Enable `voxy:debug` to see the
+ingest and save queues, active worlds and renderer status. The renderer
+determines which counters appear. `voxy:gpu_debug` controls timing collection.
+
+The integrated server and client use the same obfuscated biome seed and
+dimension key. Remote connections use the [server address or Realm and slot](../src/main/java/me/cortex/voxy/client/ServerCachePath.java).
+The [multiplayer cache instructions](../README.md#multiplayer-terrain-caches)
+cover older caches and worlds behind a proxy. Run `./gradlew checkWorldIdentity`
+to check folder selection in all three dimensions.
+
+With Chunky installed, the [Fabric hook](../src/main/java/me/cortex/voxy/commonImpl/mixin/chunky/MixinFabricWorld.java)
+passes fully generated chunks to Voxy before Chunky releases its ticket.
+Workers receive copies of the server's section palettes and light data.
+Use `-Dvoxy.debugChunky=true` to log the first queued chunk at INFO level.
+
+In a singleplayer test with Chunky Fabric 1.5.123, preloading a square of
+radius 64 blocks at (12000, 12000) completed 81 Overworld chunks. After
+shutdown, the same cache the client had opened contained 300 full-detail
+sections across all 25 affected Voxy columns. The original copy had none
+at those coordinates.
 
 ## Iris on Vulkan and Mac OpenGL 4.1
 
 On Minecraft 26.4 with Sodium, open **Options > Video Settings > General > Graphics API**.
 Choose **Prefer Vulkan** or **Prefer OpenGL**, select **Apply**, and restart Minecraft.
 
-Both backends read Complementary's Voxy shaders through Iris. They use the pack's
-material IDs, frame uniforms, lighting, noise and water textures. The adapters
-target Complementary Unbound and Reimagined r5.10.1. Voxy falls back to its own
-lighting when the shader pack lacks a compatible patch.
+Both backends read the pack's `voxy.json` and shader sources through Iris.
+The pack supplies the material IDs, frame uniforms, textures, output buffers
+and blending rules. Unbound and Reimagined r5.10.1 write terrain to buffers
+0 and 6 and water to buffer 0. BSL 10.1.10 uses buffers 16 and 1 for water
+with its default settings. Voxy falls back to its own lighting when the
+shader pack lacks a compatible patch.
 
 Voxy uses the shorter of the loaded terrain distance and Iris's shadow coverage
 as the crossover distance. From 82% to 126% of that distance, it blends Iris
@@ -405,11 +426,39 @@ With Complementary Unbound or Reimagined r5.10.1, these distances apply even
 when the pack's border fog is off. Voxy changes the fog calculation in memory
 and keeps the pack's sky colors. Other packs may use their own fog calculations.
 
-On Vulkan, Voxy draws distant terrain after Iris has added the End's light
-beams. With a compatible Complementary pack, Voxy estimates this light
-from nearby sky samples before applying the selected fog distance.
-This keeps the effect visible as pillars cross the loaded terrain boundary.
-The result can differ from the pack's full lighting pass on nearby blocks.
+### How Vulkan and Mac OpenGL share distant terrain with Iris
+
+On Vulkan with Iris 1.12.4, Voxy draws after
+Minecraft's opaque terrain pass closes and before Iris starts deferred
+shading. The [Iris hook](../src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java)
+selects the current color and material targets after Iris prepares them.
+The [Vulkan renderer](../src/main/java/me/cortex/voxy/client/core/vk/render/VkIrisTerrain.java)
+then supplies the pack with three sets of data.
+
+1. The pack's opaque shader writes directly to the active Iris buffers
+   in the order declared by `opaqueDrawBuffers`. Voxy saves opaque depth.
+2. Water and other translucent materials use `translucentDrawBuffers` and
+   the blend rule for each output location. Voxy saves depth again and
+   writes projected depth to Minecraft when the pack requests it.
+3. Iris exposes both depth textures and the matching camera matrices to
+   the pack. Iris converts Vulkan's reversed depth when the pack samples
+   `vxDepthTexOpaque` and `vxDepthTexTrans`. The pack can now apply fog
+   and End beams across both sides of the terrain boundary.
+
+Voxy keeps Complementary's normal End beam range in memory. Scaling the
+beam calculation to the whole terrain cache made the beams too faint.
+This adjustment depends on the pack's shader source. It leaves the files
+in the shader pack unchanged.
+
+Mac OpenGL 4.1 attaches the selected Iris buffers to separate opaque and
+translucent framebuffers. On hardware limited to 16 fragment samplers, Voxy
+can combine two depth reads in a pack pass into one two-channel texture.
+OpenGL 4.1 lacks compute shaders and shader storage buffers. A pack that
+requires those features still needs a backend that provides them.
+
+On Vulkan, if the layout is unsupported or the terrain shader fails to compile, Voxy
+can still draw after Iris finishes. On that path it estimates End beam
+lighting from the surrounding sky when the pack supports it.
 
 In the Overworld, with Complementary's border fog enabled, Voxy moves the pack's border fog
 to the larger of the two terrain distances. This keeps the ridge visible
@@ -418,7 +467,8 @@ sources. The pack still controls weather, atmospheric fog and exposure.
 On Mac OpenGL the pack's cloud pass respects terrain depth beyond the
 loaded chunks. This keeps clouds behind the ridge when the camera is low.
 
-Vulkan draws into a separate target after Iris finishes. Voxy measures color,
+On the fallback path, Vulkan draws into a separate target after Iris finishes.
+Voxy measures color,
 brightness and local contrast on both sides of the boundary in 48-pixel tiles.
 A second pass combines nearby measurements. The compositor interpolates the
 correction between tiles and fades it by three times the loaded terrain
@@ -478,7 +528,7 @@ If the wider sample fills the gap, it supplies the missing color. The compositor
 also compares each bright point with its four neighbors. At the loaded edge it
 uses the local background estimate for neighbors in Minecraft's active framebuffer.
 The filter skips sky and translucent neighbors and reduces its effect at night.
-Vulkan also uses the previous frame when Iris pack lighting is active. It
+The Vulkan fallback also uses the previous frame when Iris pack lighting is active. It
 projects opaque terrain into the previous view and checks its depth. Linear
 interpolation preserves fractional camera motion between pixel centers.
 The shader measures how much of that sample comes from leaves at a compatible
@@ -509,6 +559,22 @@ clouds and highlights supported by earlier frames alone.
 Where the current leaf color is close to the previous frame's color, the
 filter keeps more of the earlier sample. It leaves the pack's blending
 unchanged on large brightness changes.
+
+### Mac rendering settings and frame capture
+
+Mac OpenGL 4.1 uses the subdivision setting to choose mesh detail. Its CPU
+mesh cache covers up to 512 chunks. Selecting this renderer preserves any
+higher distance saved for Vulkan. With shaders off, the fog and fade options
+control the outer edge. Screen-space ambient occlusion uses a fragment
+shader. Basic, Better and Best use 1, 12 and 24 samples respectively.
+
+Recording mods can enable Flawless Frames through the Fabric entrypoint.
+Mac OpenGL finishes pending meshes for the selected terrain and keeps
+cached coverage near the camera during a teleport. Vulkan prepares the
+current view in separate Voxy command buffers. It advances Sodium's indirect
+buffer once per frame, including when capture requires several terrain updates.
+Vulkan limits retries and logs a warning if terrain is still pending.
+New chunks can still add detail after the first frame on either backend.
 
 On Mac OpenGL 4.1, Voxy builds meshes on the CPU. It retains individual blocks
 near loaded chunks and uses the block's biome tint, corner shading and skylight.
@@ -549,6 +615,7 @@ Java properties one at a time, then remove them to restore normal rendering.
 
 | Property | Effect |
 | --- | --- |
+| `-Dvoxy.disableIrisIntegration=true` | Draws Vulkan terrain after Iris for comparison with the earlier renderer. |
 | `-Dvoxy.disableTransition=true` | Skips Vulkan color and detail matching or uses coarse OpenGL meshes and center samples. |
 | `-Dvoxy.disableShadowMaps=true` | Disables Iris shadow map sampling on distant terrain. |
 | `-Dvoxy.disableTerrainShadows=true` | Disables shadows cast by cached terrain. |
@@ -556,13 +623,22 @@ Java properties one at a time, then remove them to restore normal rendering.
 
 ### Check the Vulkan rendering order
 
+Run `bash tools/check-iris-vulkan.sh` with `glslangValidator` and `spirv-val`
+on your path to validate both transfer shaders. To check rendering order and
+pack lighting too, pass one or more Vulkan test driver logs that include
+active shader checks, frame counters and a completed run.
+
 1. **Populate the cache** by visiting terrain beyond eight chunks in a test world.
 2. **Set render distance** to eight chunks. From a fixed viewpoint, check that
    distant terrain appears beyond nearby blocks with the pack active.
-3. **Toggle shaders** off and on in the same world. In the log, check the
-   `Voxy frames` entries every 600 images. Only `afterIris` should advance with
-   shaders on. With shaders off or Iris absent, only `atPass` should advance
-   on Sodium 0.9.4. Both paths should report one frame per image.
+3. **Toggle shaders** off and on in the same world. Check the `Voxy frames`
+   entries every 600 images. With a compatible pack, `beforeDeferred` should
+   advance. With the fallback, `afterIris` should advance. With shaders off
+   or Iris absent, `atPass` should advance on Sodium 0.9.4. Each image
+   should use only one path.
+4. **Switch packs and reload** while looking across a water surface and
+   an End pillar at two chunks. Confirm the water stays visible and the
+   lighting stays continuous across the loaded terrain boundary.
 
 ### Check the MoltenVK primitive restart warning
 
@@ -594,8 +670,6 @@ creation messages around each warning before changing the renderer.
 | Item | What is missing |
 | --- | --- |
 | Iris | Other packs and versions need separate testing. Distant geometry does not populate the Iris shadow maps. |
-| F3 | No Voxy entries in the debug screen (no LOD section, node or memory counters there). The `Voxy VK stats` log line is the only live readout for now. |
-| Chunky | No pregeneration hook, so Chunky cannot drive Voxy to fill a region ahead of time. |
 | Window resize | Only exercised by `/voxyresize` on a headless session; a real compositor resize (drag, maximise) is untested. |
 | Memory budget | `vramUsedMb` needs `VK_EXT_memory_budget`; without it the field is absent from the stats line. |
 

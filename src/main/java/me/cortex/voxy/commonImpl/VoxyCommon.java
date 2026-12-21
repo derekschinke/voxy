@@ -52,7 +52,7 @@ public class VoxyCommon implements ModInitializer {
     }
 
     public interface IInstanceFactory {VoxyInstance create();}
-    private static VoxyInstance INSTANCE;
+    private static volatile VoxyInstance INSTANCE;
     private static IInstanceFactory FACTORY = null;
 
     public static void setInstanceFactory(IInstanceFactory factory) {

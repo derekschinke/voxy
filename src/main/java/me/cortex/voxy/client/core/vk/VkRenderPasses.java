@@ -41,14 +41,23 @@ public final class VkRenderPasses {
                       int width, int height,
                       float red, float green, float blue, float alpha,
                       float depthClear, int stencilClear) {
-        boolean color = colorFormat != VK_FORMAT_UNDEFINED;
+        begin(cmd, usage, colorFormat == VK_FORMAT_UNDEFINED ? null : new long[]{colorView},
+                depthView, depthFormat, width, height, red, green, blue, alpha, depthClear, stencilClear);
+    }
+
+    public static final String PACK = "iris";
+
+    public void begin(VkCommandBuffer cmd, String usage, long[] colors,
+                      long depthView, int depthFormat, int width, int height,
+                      float red, float green, float blue, float alpha, float depthClear, int stencilClear) {
+        boolean color = colors != null && colors.length != 0;
         boolean depth = depthFormat != VK_FORMAT_UNDEFINED;
         boolean stencil = depth && hasStencil(depthFormat);
         boolean clear = usage.equals(DEPTH_CLEAR) || usage.equals(SETUP);
         //Only the composite draws into Minecraft's own images. They are in Minecraft's
         //one layout and must stay there; Voxy's own images use the optimal layouts.
         boolean minecraftTargets = usage.equals(COMPOSITE);
-        int colorLayout = minecraftTargets ? MinecraftVkHost.IMAGE_LAYOUT : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        int colorLayout = minecraftTargets || PACK.equals(usage) ? MinecraftVkHost.IMAGE_LAYOUT : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         int depthLayout = minecraftTargets ? MinecraftVkHost.IMAGE_LAYOUT : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         try (MemoryStack stack = stackPush()) {
@@ -57,14 +66,18 @@ public final class VkRenderPasses {
             info.renderArea().extent().set(width, height);
 
             if (color) {
-                var attachment = VkRenderingAttachmentInfo.calloc(1, stack).sType$Default()
-                        .imageView(colorView)
-                        .imageLayout(colorLayout)
-                        .loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
-                        .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
-                attachment.clearValue().color().float32(0, red).float32(1, green)
-                        .float32(2, blue).float32(3, alpha);
-                info.pColorAttachments(attachment);
+                int count = colors.length;
+                var attachments = VkRenderingAttachmentInfo.calloc(count, stack);
+                for (int i = 0; i < count; i++) {
+                    var attachment = attachments.get(i).sType$Default()
+                            .imageView(colors[i])
+                            .imageLayout(colorLayout)
+                            .loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
+                            .storeOp(VK_ATTACHMENT_STORE_OP_STORE);
+                    attachment.clearValue().color().float32(0, red).float32(1, green)
+                            .float32(2, blue).float32(3, alpha);
+                }
+                info.pColorAttachments(attachments);
             }
 
             if (depth) {

@@ -67,6 +67,8 @@ public class VkCompositor {
 
     private VkShaderPipeline depthSetup;
     private VkShaderPipeline composite;
+    private VkShaderPipeline packDepth;
+    private int packColourFormat, packDepthFormat;
     private VkShaderPipeline rainEdge;
     private int setupDepthFormat = -1;
     private int compositeColorFormat = -1, compositeDepthFormat = -1;
@@ -458,7 +460,7 @@ public class VkCompositor {
     /** Transition Voxy's offscreen targets for sampling (HiZ build / composite). */
     public void offscreenToSampled(VkViewport viewport) {
         viewport.depthStencil.transition(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
 
@@ -467,6 +469,52 @@ public class VkCompositor {
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+    }
+
+    // Some packs read the combined scene through Minecraft's own depth sampler.
+    void writePackDepth(VkViewportRT rt) {
+        var viewport = rt.viewport;
+        int colour = VkFrameHost.vkFormat(rt.mcColour);
+        int depth = VkFrameHost.vkFormat(rt.mcDepth);
+        if (packDepth == null || colour != packColourFormat || depth != packDepthFormat) {
+            var d = new VkShaderPipeline.GfxDesc();
+            d.name = "iris-vanilla-depth";
+            var defs = VkShaderSource.defs().props(properties).build();
+            d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", defs);
+            d.fragGlsl = VkShaderSource.load("voxy:post/blit_texture_depth_cutout.frag", defs);
+            d.colorFormat = colour;
+            d.colorWrite = false;
+            d.depthFormat = depth;
+            d.depthTest = d.depthWrite = true;
+            d.depthCompare = VkCmd.closerEqual(properties);
+            d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+            d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1));
+            d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.COMPOSITE;
+            var pipeline = new VkShaderPipeline(ctx, d);
+            if (packDepth != null) packDepth.free();
+            packDepth = pipeline;
+            packColourFormat = colour;
+            packDepthFormat = depth;
+        }
+        long address = uploadStream.upload(compositeParams, 0, 128);
+        scratchA.set(viewport.MVP).invert().getToAddress(address);
+        scratchA.set(viewport.vanillaProjection).mul(viewport.modelView).getToAddress(address + 64);
+        uploadStream.commit();
+        var cmd = ctx.cmd();
+        ctx.barrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT
+                        | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.COMPOSITE,
+                VkFrameHost.vkView(rt.mcColour), colour, VkFrameHost.vkView(rt.mcDepth), depth,
+                rt.mcWidth, rt.mcHeight, 0f, 0f, 0f, 0f, 1f, 0);
+        VkCmd.setViewportScissor(cmd, Math.min(rt.mcWidth, viewport.width), Math.min(rt.mcHeight, viewport.height));
+        packDepth.bind(cmd);
+        try (var b = packDepth.binder()) {
+            b.sampler(0, viewport.depthSampleView, depthSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                    .ubo(1, compositeParams).push(cmd);
+        }
+        vkCmdDraw(cmd, 4, 1, 0, 0);
+        ctx.passes().end(cmd);
     }
 
     /** COMPOSITE pass into MC's frame attachments. */
@@ -773,6 +821,7 @@ public class VkCompositor {
     }
 
     public void free() {
+        if (packDepth != null) packDepth.free();
         if (this.depthSetup != null) this.depthSetup.free();
         if (this.depthCopy != null) this.depthCopy.free();
         if (this.faceDepthRing != null) {

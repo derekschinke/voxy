@@ -3,42 +3,65 @@ package me.cortex.voxy.client.core.rendering.bounding;
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.rendering.Viewport;
 import me.cortex.voxy.client.core.rendering.util.AbstractUploadStream;
-import me.cortex.voxy.common.util.MemoryBuffer;
+import me.cortex.voxy.client.core.rendering.util.IDeviceBuffer;
 import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTrackerHolder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import org.lwjgl.system.MemoryUtil;
 
-//This is a render subsystem, its very simple in what it does
-// it renders an AABB around loaded chunks, thats it
+import java.util.function.LongFunction;
+
+/** Capture bounds include all ready Sodium columns, even outside the previous visibility list. */
 public class ColumnStreamedBoundStore implements IBoundStore {
-    private static final int INIT_MAX_CHUNK_COUNT = 1<<12;
-    private GlBuffer chunkPosBuffer = new GlBuffer(INIT_MAX_CHUNK_COUNT*8);//Stored as ivec2
+    private final LongFunction<IDeviceBuffer> allocator;
+    private IDeviceBuffer chunkPosBuffer;
     private int count;
+
     public ColumnStreamedBoundStore() {
+        this(GlBuffer::new);
     }
 
-    //Bind and render, changing as little gl state as possible so that the caller may configure how it wants to render
+    public ColumnStreamedBoundStore(LongFunction<IDeviceBuffer> allocator) {
+        this.allocator = allocator;
+    }
+
     @Override
     public void preRender(Viewport<?> viewport) {
-        final float renderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance()*16;//In blocks
-        {
-            long addr = AbstractUploadStream.INSTANCE().uploadTo(this.chunkPosBuffer);
-            this.count = findEmitBoundingChunks(viewport, renderDistance, (int) (this.chunkPosBuffer.size() / 8), addr);
-            AbstractUploadStream.INSTANCE().commit();
+        float distance = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16;
+        count = 0;
+        var tracker = ChunkTrackerHolder.get(Minecraft.getInstance().level);
+        if (tracker == null) return;
+        int y = (int) Math.floor(viewport.cameraY);
+        float fraction = (float) (viewport.cameraY - y);
+        int first = y >> 4;
+        int last = first;
+        while (testYPos(y, fraction, first, distance)) first--;
+        while (testYPos(y, fraction, last, distance)) last++;
+        // Match the desktop bounds, which exclude both partially visible end sections.
+        first += 2;
+        last -= 2;
+        if (last < first) return;
+        var columns = tracker.getReadyChunks();
+        count = Math.multiplyExact(columns.size(), last - first + 1);
+        if (count == 0) return;
+        long bytes = 8L * count;
+        if (chunkPosBuffer == null || chunkPosBuffer.sizeBytes() < bytes) {
+            var replacement = allocator.apply(bytes);
+            if (chunkPosBuffer != null) chunkPosBuffer.free();
+            chunkPosBuffer = replacement;
         }
-        if (this.count<0) {
-            this.chunkPosBuffer.free();//Destroy old
-            var chunkPoss = new MemoryBuffer((-this.count) * 8L);
-            this.count = findEmitBoundingChunks(viewport, renderDistance, -this.count, chunkPoss.address);
-            if (this.count<0) {
-                chunkPoss.free();
-                throw new IllegalStateException("Not sure how this is possible, should have exact capacity. badness: " + this.count);
+        var stream = AbstractUploadStream.INSTANCE();
+        long address = stream.upload(chunkPosBuffer, 0, bytes);
+        var iter = columns.longIterator();
+        while (iter.hasNext()) {
+            long column = iter.nextLong();
+            for (int cy = first; cy <= last; cy++) {
+                putPos(address, SectionPos.asLong(ChunkPos.getX(column), cy, ChunkPos.getZ(column)));
+                address += 8;
             }
-            this.chunkPosBuffer = new GlBuffer(chunkPoss);//Setup new buffer with the new data
-            chunkPoss.free();
         }
+        stream.commit();
     }
 
     private static void putPos(long ptr, long pos) {
@@ -48,56 +71,9 @@ public class ColumnStreamedBoundStore implements IBoundStore {
     }
 
     public void free() {
-        this.chunkPosBuffer.free();
+        if (chunkPosBuffer != null) chunkPosBuffer.free();
     }
 
-
-    private static int findEmitBoundingChunks(Viewport<?> viewport, float searchDistance, int capacity, long writePtr) {
-        if (capacity == -1) {
-            writePtr = 0;
-            capacity = Integer.MAX_VALUE;
-        }
-        //WTAF IS THIS HORRIFIC CODE, _screams_ this is so so bad, and jank and slow and orrible but
-        // headache hard think
-        int by = (int)Math.floor(viewport.cameraY);
-        float fy = (float) (viewport.cameraY - (int)viewport.cameraY);
-
-
-        //Inclusive
-        int mincy = by>>4;
-        int maxcy = by>>4;
-        {
-            while (testYPos(by, fy, mincy, searchDistance)) {
-                mincy--;
-            }
-            mincy++;
-            while (testYPos(by, fy, maxcy, searchDistance)) {
-                maxcy++;
-            }
-            maxcy--;
-        }
-
-        int count = 0;
-        var tracker = ChunkTrackerHolder.get(Minecraft.getInstance().level);
-        if (tracker != null) {
-            var iter = tracker.getReadyChunks().longIterator();
-            while (iter.hasNext()) {
-                long column = iter.nextLong();
-                //Emit column
-                for (int cy = mincy + 1; cy < maxcy; cy++) {
-                    if (count++ < capacity && writePtr != 0) {
-                        putPos(writePtr, SectionPos.asLong(ChunkPos.getX(column), cy, ChunkPos.getZ(column)));
-                        writePtr += 8;
-                    }
-                }
-            }
-        }
-
-        if (count>capacity) {
-            return -count;
-        }
-        return count;
-    }
 
     private static boolean testYPos(int by, float fy, int cy, float d) {
         int ry =  cy*16-by;
@@ -119,7 +95,7 @@ public class ColumnStreamedBoundStore implements IBoundStore {
     }
 
     @Override
-    public GlBuffer getBuffer() {
+    public IDeviceBuffer getBuffer() {
         return this.chunkPosBuffer;
     }
 
