@@ -53,7 +53,7 @@ public final class FlatWaterRegressionTest {
         System.out.println("100000 wet replacements in " + (System.nanoTime() - start) / 1_000_000
                 + " ms, disabled overlay = 0 bytes, enabled payload = " + overlay.byteSize());
         var data = ByteBuffer.allocate(96);
-        check(overlay.writeTo(bytes -> {
+        check(overlay.writeTo(0, 0, 0, bytes -> {
             check(bytes == 96);
             return data;
         }) == 4);
@@ -61,6 +61,21 @@ public final class FlatWaterRegressionTest {
         for (int q = 0; q < 4; q++) {
             check(data.getInt() == 64 && data.getInt() == -128 && data.getInt() == 2);
             check(data.getInt() == (4 | q) && data.getFloat() == 63 && data.getInt() == 0);
+        }
+
+        data.clear();
+        check(overlay.writeTo(3, -1, -5, bytes -> data) == 4);
+        check(data.getInt(0) == -32 && data.getInt(4) == 32 && data.getFloat(16) == 95);
+        // The X, Y and Z mesh paths all convert containing states through this helper.
+        int[] types = {4, 0, 2};
+        for (int i = 0; i < types.length; i++) {
+            for (int biome = 0; biome < 512; biome++) {
+                long parent = 0xfedcba9876543210L;
+                long fluid = RenderDataFactory.containedFluidQuad(parent, 1234, (long) i << 49, (long) biome << 47);
+                check(((fluid >>> 46) & 511) == biome && ((fluid >>> 26) & 65535) == 1234);
+                check((fluid & 6) == types[i]);
+                check(((fluid ^ parent) & ~((511L << 46) | (65535L << 26) | 6)) == 0);
+            }
         }
 
         var cached = mesh(1, 1, 2, true);
@@ -79,7 +94,7 @@ public final class FlatWaterRegressionTest {
             ByteBuffer dst = ByteBuffer.allocate(96 * 1024);
             for (int i = 0; i < 2500; i++) {
                 dst.clear();
-                int instances = overlay.writeTo(bytes -> dst.limit(bytes));
+                int instances = overlay.writeTo(0, 0, 0, bytes -> dst.limit(bytes));
                 check(instances * 24 == dst.position() && instances % 4 == 0);
             }
             return null;
@@ -99,11 +114,11 @@ public final class FlatWaterRegressionTest {
         }
         check(!overlay.retain(WorldEngine.getWorldSectionId(1, -1, 0, 0)));
         check(overlay.byteSize() == FlatWaterQuads.MAX_BYTES);
-        check(overlay.writeTo(ByteBuffer::allocate) == 200_000);
+        check(overlay.writeTo(0, 0, 0, ByteBuffer::allocate) == 200_000);
         var anotherWorld = new FlatWaterQuads();
         check(anotherWorld.byteSize() == 0);
         overlay.clear();
-        check(overlay.writeTo(bytes -> { throw new AssertionError("empty upload"); }) == 0);
+        check(overlay.writeTo(0, 0, 0, bytes -> { throw new AssertionError("empty upload"); }) == 0);
         System.out.println("20 distance cycles, concurrent snapshots, cap = " + FlatWaterQuads.MAX_BYTES
                 + ", shutdown = " + overlay.byteSize() + ", native geometry delta = " + (MemoryBuffer.getTotalSize() - initial));
     }

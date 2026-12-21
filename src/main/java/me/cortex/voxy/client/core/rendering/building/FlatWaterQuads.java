@@ -70,7 +70,7 @@ public final class FlatWaterQuads {
      * Reserve and fill the exact staging range in one transaction with the geometry thread.
      * No second copy of the payload is retained. Returns the instance count for this draw.
      */
-    public synchronized int writeTo(IntFunction<ByteBuffer> reserve) {
+    public synchronized int writeTo(int cameraX, int cameraY, int cameraZ, IntFunction<ByteBuffer> reserve) {
         int bytes = byteSize();
         if (bytes == 0) return 0;
         var target = reserve.apply(bytes).order(ByteOrder.nativeOrder());
@@ -79,11 +79,13 @@ public final class FlatWaterQuads {
         while (keys.hasNext()) {
             long position = keys.nextLong();
             int level = WorldEngine.getLevel(position);
-            int originX = WorldEngine.getX(position) << (level + 5);
-            int originZ = WorldEngine.getZ(position) << (level + 5);
+            // The terrain MVP already contains the camera's offset within its section.
+            // Subtract the whole section in integer space before converting to float.
+            int originX = ((WorldEngine.getX(position) << level) - cameraX) << 5;
+            int originZ = ((WorldEngine.getZ(position) << level) - cameraZ) << 5;
             for (int quad = 0; quad < QUADS_PER_SECTION; quad++) {
                 target.putInt(originX).putInt(originZ).putInt(1 << level)
-                        .putInt((level << 2) | quad).putFloat(SEA_LEVEL).putInt(0);
+                        .putInt((level << 2) | quad).putFloat(SEA_LEVEL - (cameraY << 5)).putInt(0);
             }
         }
         return bytes / ENTRY_BYTES;

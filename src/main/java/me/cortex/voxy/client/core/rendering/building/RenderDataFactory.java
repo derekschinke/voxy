@@ -365,9 +365,10 @@ public class RenderDataFactory {
     //the biome stays cleared: kelp and other untinted plants reset their water to biome
     //id 0, so those cells drew with another biome's water colour. Take the biome back
     //from the raw cell (sectionData index 2*i is the cell with raw index i).
-    private long restoreFluidBiome(long quad, int rawIndex) {
-        long biome = Mapper.getBiomeId(this.rawSectionData[rawIndex]);
-        return (quad & ~(0x1FFL<<46)) | (biome<<46);
+    static long containedFluidQuad(long quad, int fluidId, long fluidMeta, long rawCell) {
+        long biome = Mapper.getBiomeId(rawCell);
+        return (quad & ~((0x1FFL << 46) | (0xFFFFL << 26) | 0b110L))
+                | (biome << 46) | ((long) fluidId << 26) | getQuadTyping(fluidMeta);
     }
 
     private static long packPartialQuadData(int modelId, long state, long metadata) {
@@ -385,7 +386,7 @@ public class RenderDataFactory {
     }
 
     private int prepareSectionData(final long[] rawSectionData, boolean keepLeafLayers) {
-        //Kept so a fluid quad can take its biome back from the real cell, see restoreFluidBiome.
+        //Kept so a fluid quad can take its biome back from the real cell, see containedFluidQuad.
         this.rawSectionData = rawSectionData;
         final var sectionData = this.sectionData;
         if (sectionData.length!=32*32*32*2) throw new IllegalStateException();
@@ -1152,14 +1153,9 @@ public class RenderDataFactory {
                         //If it isnt a fluid but contains one,
                         if (ModelQueries.containsFluid(Am)) {
                             int modelId = (int) ((A>>26)&0xFFFF);
-                            A &= ~(0xFFFFL<<26);
                             int fluidId = this.modelMan.getFluidClientStateId(modelId);
-                            A |= Integer.toUnsignedLong(fluidId)<<26;
                             Am = this.modelMan.getModelMetadataFromClientId(fluidId);
-
-                            //Update quad typing info
-                            A &= ~0b110L; A |= getQuadTyping(Am);
-                            A = this.restoreFluidBiome(A, ai>>1);
+                            A = containedFluidQuad(A, fluidId, Am, this.rawSectionData[ai >> 1]);
                         }
 
                         //For a side face (axis 1) the block that owns the face is at x index, y other and z aZ
@@ -1238,14 +1234,9 @@ public class RenderDataFactory {
 
                         if (ModelQueries.containsFluid(Am)) {
                             int modelId = (int) ((A>>26)&0xFFFF);
-                            A &= ~(0xFFFFL<<26);
                             int fluidId = this.modelMan.getFluidClientStateId(modelId);
-                            A |= Integer.toUnsignedLong(fluidId)<<26;
                             Am = this.modelMan.getModelMetadataFromClientId(fluidId);
-
-                            //We need to update the typing info for A
-                            A &= ~0b110L; A |= getQuadTyping(Am);
-                            A = this.restoreFluidBiome(A, idx);
+                            A = containedFluidQuad(A, fluidId, Am, this.rawSectionData[idx]);
                         }
 
                         //For a side face (axis 1) the block that owns the face is at x index, y other and z layer, and
@@ -1838,13 +1829,9 @@ public class RenderDataFactory {
                         //TODO: check if must cull against next entries face
                         if (ModelQueries.containsFluid(Am)) {
                             int modelId = (int) ((A>>26)&0xFFFF);
-                            A &= ~(0xFFFFL<<26);
                             int fluidId = this.modelMan.getFluidClientStateId(modelId);
-                            A |= Integer.toUnsignedLong(fluidId)<<26;
                             Am = this.modelMan.getModelMetadataFromClientId(fluidId);
-
-                            //Update quad typing info to be the fluid type
-                            A &= ~0b110L; A |= getQuadTyping(Am);
+                            A = containedFluidQuad(A, fluidId, Am, this.rawSectionData[ai >> 1]);
                         }
 
                         //The block that owns the face is at x aX, the block it looks into at x bX
@@ -1924,13 +1911,9 @@ public class RenderDataFactory {
 
                     if (ModelQueries.containsFluid(Am)) {
                         int modelId = (int) ((A>>26)&0xFFFF);
-                        A &= ~(0xFFFFL<<26);
                         int fluidId = this.modelMan.getFluidClientStateId(modelId);
-                        A |= Integer.toUnsignedLong(fluidId)<<26;
                         Am = this.modelMan.getModelMetadataFromClientId(fluidId);
-
-                        //Update quad typing info to be the fluid type
-                        A &= ~0b110L; A |= getQuadTyping(Am);
+                        A = containedFluidQuad(A, fluidId, Am, this.rawSectionData[sidx >> 1]);
                     }
 
 
@@ -1989,13 +1972,9 @@ public class RenderDataFactory {
                     //TODO: check if must cull against next entries face
                     if (ModelQueries.containsFluid(Am)) {
                         int modelId = (int) ((A>>26)&0xFFFF);
-                        A &= ~(0xFFFFL<<26);
                         int fluidId = this.modelMan.getFluidClientStateId(modelId);
-                        A |= Integer.toUnsignedLong(fluidId)<<26;
                         Am = this.modelMan.getModelMetadataFromClientId(fluidId);
-
-                        //Update quad typing info to be the fluid type
-                        A &= ~0b110L; A |= getQuadTyping(Am);
+                        A = containedFluidQuad(A, fluidId, Am, this.rawSectionData[sidx >> 1]);
                     }
 
 

@@ -1411,8 +1411,9 @@ public class VkTerrainRenderer {
     /** Draw the current world's ocean quads after translucency and before composition. */
     public void renderFlatWaterFinal(VkViewport viewport) {
         if (this.flatWaterPipeline == null || this.flatWaterBuffer == null) return;
-        int quads = this.geometry.flatWater().writeTo(bytes -> MemoryUtil.memByteBuffer(
-                this.uploadStream.upload(this.flatWaterBuffer, 0, bytes), bytes));
+        var camera = viewport.section;
+        int quads = this.geometry.flatWater().writeTo(camera.x, camera.y, camera.z,
+                bytes -> MemoryUtil.memByteBuffer(this.uploadStream.upload(this.flatWaterBuffer, 0, bytes), bytes));
         if (quads == 0) return;
         this.uploadStream.commit();
 
