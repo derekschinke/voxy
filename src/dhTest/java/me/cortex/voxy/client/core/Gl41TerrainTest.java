@@ -38,6 +38,20 @@ public final class Gl41TerrainTest {
         check(DimensionFog.airScale(768, 0, 8192) == 1, "unavailable vanilla distance");
         String opaque = fragment(false);
         String translucent = fragment(true);
+        for (String pack : new String[]{opaque, translucent}) {
+            check(pack.contains("uint face;") && pack.contains("uint axis = p.face >> 1u;"), "unsigned face ABI");
+            check(pack.contains("(p.face & 1u) == 0u"), "GL 4.1 signed face mask");
+            check(pack.contains("(p.face & 1U) == 0U"), "already unsigned face mask");
+            check(pack.contains("(p.modelId & 1u) == 0u"), "model ID mask");
+            check(pack.contains("(other.face & 1) == 0"), "unrelated signed face");
+        }
+        String wrapped = Gl41PackShader.fragment("""
+                void vxPackOutputFragment(VoxyFragmentParameters parameters) {
+                    if ((parameters.face & 1) == 0) discard;
+                }
+                void voxy_emitFragment(VoxyFragmentParameters p) { vxPackOutputFragment(p); }
+                """, "{ mat4 vxModelView; }", false, false, Map.of());
+        check(wrapped.contains("(parameters.face & 1u) == 0u"), "wrapped pack face mask");
         if (args.length != 0) {
             var out = Files.createDirectories(Path.of(args[0]));
             Files.writeString(out.resolve("terrain.vert"), source(Gl41TerrainRenderer.class, "VERTEX"));
@@ -200,8 +214,12 @@ public final class Gl41TerrainTest {
     static String fragment(boolean translucent) {
         String source = """
                 layout(location = 0) out vec4 testOutput;
+                struct Other { int face; };
                 void voxy_emitFragment(VoxyFragmentParameters p) {
                     uint axis = p.face >> 1u;
+                    Other other = Other(1);
+                    if ((other.face & 1) == 0) discard;
+                    if ((p . face&1)==0 && (p.face & 1U) == 0U && (p.modelId & 1u) == 0u) discard;
                     float z = gl_FragCoord.zyx.x;
                     testOutput = vec4(float(p.modelId)/512., p.uv, z);
                 }

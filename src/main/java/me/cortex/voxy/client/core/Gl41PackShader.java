@@ -11,12 +11,14 @@ final class Gl41PackShader {
 
     private static final Pattern OUTPUT = Pattern.compile(
             "(layout\\s*\\(\\s*location\\s*=\\s*(\\d+)\\s*\\)\\s*out\\s+)([iu]?vec[234]|float|uint|int)\\s+(\\w+)\\s*;");
+    private static final Pattern FRAGMENT_INPUT = Pattern.compile(
+            "\\b(?:voxy_emitFragment|vxPackOutputFragment)\\s*\\(\\s*VoxyFragmentParameters\\s+(\\w+)\\s*\\)");
 
     private Gl41PackShader() {}
 
     static String fragment(String source, String layout, boolean water, boolean maps, Map<String, String> types) {
         // Interpolation gives the true position even when the vertex depth is clamped.
-        String pack = source
+        String pack = unsignedFaceParity(source)
                 .replaceAll("vec3 viewPos = ScreenToView\\(.*?\\);", "vec3 viewPos = (vxModelView * vec4(position, 1.0)).xyz;")
                 .replaceAll("\\bgl_FragCoord\\b", "(vec4(gl_FragCoord.xy, vxDepth(gl_FragCoord.z), gl_FragCoord.w))")
                 .replaceAll("\\b(?:texture|texture2D)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepth($1,")
@@ -48,6 +50,18 @@ final class Gl41PackShader {
                 + TerrainShadowMap.GLSL + "\n" + LeafLighting.GLSL
                 + (maps ? "#define VX_SHADOW_MAPS\n" : "") + SHADOWS + pack
                 + (water ? "" : "\n#define VX_OPAQUE\n") + MAIN + stores + "}\n";
+    }
+
+    // Apple GLSL 4.10 rejects uint & int in the Complementary and BSL normal flip.
+    // Preserve the uint face ABI and match the pack argument even after depth wrapping.
+    private static String unsignedFaceParity(String source) {
+        var inputs = FRAGMENT_INPUT.matcher(source);
+        while (inputs.find()) {
+            String name = inputs.group(1);
+            source = source.replaceAll("\\(\\s*" + name + "\\s*\\.\\s*face\\s*&\\s*1\\s*\\)\\s*==\\s*0\\b(?!\\.)",
+                    "(" + name + ".face & 1u) == 0u");
+        }
+        return source;
     }
 
     private static final String INPUTS = """

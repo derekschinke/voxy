@@ -283,6 +283,8 @@ public final class Gl41OffscreenTest {
             String probe = """
                     layout(location = 0) out vec4 testOutput;
                     void voxy_emitFragment(VoxyFragmentParameters p) {
+                        // The test quad uses side 5, mapped to face 3 in the pack.
+                        if ((p.face & 1) == 0) discard;
                         testOutput = vec4(vec2(p.modelId, p.customId) / 512., p.uv);
                     }
                     """;
