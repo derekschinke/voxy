@@ -18,7 +18,7 @@ final class Gl41PackShader {
         // Interpolation gives the true position even when the vertex depth is clamped.
         String pack = source
                 .replaceAll("vec3 viewPos = ScreenToView\\(.*?\\);", "vec3 viewPos = (vxModelView * vec4(position, 1.0)).xyz;")
-                .replace("gl_FragCoord.z", "vxDepth(gl_FragCoord.z)")
+                .replaceAll("\\bgl_FragCoord\\b", "(vec4(gl_FragCoord.xy, vxDepth(gl_FragCoord.z), gl_FragCoord.w))")
                 .replaceAll("\\b(?:texture|texture2D)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepth($1,")
                 .replaceAll("\\b(?:textureLod|texture2DLod)\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxReadDepthLod($1,")
                 .replaceAll("\\btexelFetch\\s*\\(\\s*" + DEPTH_ARGUMENT, "vxFetchDepth($1,")
@@ -71,7 +71,7 @@ final class Gl41PackShader {
                 vec4 sampledColour;
                 vec2 tile;
                 vec2 uv;
-                int face;
+                uint face;
                 uint modelId;
                 vec2 lightMap;
                 vec4 tinting;
@@ -150,7 +150,7 @@ final class Gl41PackShader {
                 float distanceXZ = length(position.xz);
                 vxSelectMesh(distanceXZ);
                 if (vxDepth(textureLod(vxLoadedDepth, gl_FragCoord.xy / vxDepthExtent, 0.0).r) < 1.0) discard;
-                voxy_emitFragment(VoxyFragmentParameters(vxSample, vec2(0.0), fract(localPosition.xz),
-                        int(vxFace), 0u, vxLight, vec4(vxTint, vxShade), uint(vxMaterial)));
+                voxy_emitFragment(VoxyFragmentParameters(vxSample, vxTile, vxAtlasUV,
+                        vxFace, vxModelId, vxLight, vec4(vxTint, vxShade), uint(vxMaterial)));
             """;
 }

@@ -11,6 +11,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.resources.Identifier;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
@@ -26,6 +27,7 @@ import static org.lwjgl.opengl.GL41C.*;
 public final class Gl41TerrainRenderer implements AutoCloseable {
     private final WorldEngine world;
     private final Gl41TerrainMesh mesher;
+    private final Gl41ModelTable modelTable = new Gl41ModelTable(glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE));
     private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofPlatform()
             .daemon().name("Voxy GL 4.1 terrain").factory());
     private final BlockingQueue<Result> ready = new LinkedBlockingQueue<>();
@@ -48,6 +50,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     private int vanillaDistance;
     private float refinementDistance;
     private boolean capture;
+    private float fogStretch = 1;
     private float seaLevelFromCamera;
     private boolean transition;
     private final int program = createProgram(Gl41TerrainRenderer.FRAGMENT);
@@ -76,14 +79,14 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         glSamplerParameteri(atlasFilter, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glSamplerParameteri(atlasFilter, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
         this.pack = new Gl41PackLighting(world);
-        this.mesher = new Gl41TerrainMesh(world);
+        this.mesher = new Gl41TerrainMesh(world, modelTable);
         var level = Minecraft.getInstance().level;
         this.minY = level.getMinY();
         this.maxY = minY + level.getHeight() - 1;
         world.acquireRef();
         world.setDirtyCallback((section, flags, neighbors) -> {
             pack.shadows.invalidate(section.key);
-            if (!closed) dirty.add(section.key);
+            if (!closed) Gl41SectionEdges.changed(section.key, neighbors, dirty::add);
         });
     }
 
@@ -98,6 +101,10 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             double dx = x + size * .5, dy = y + size * .5, dz = z + size * .5;
             return dx * dx + dy * dy + dz * dz;
         }
+    }
+
+    public void stretchClearAirFog(FogData fog, boolean clearAir) {
+        fogStretch = DimensionFog.stretchClearAir(fog, clearAir);
     }
 
     public void render(ChunkRenderMatrices matrices, CameraTransform camera, FogParameters fog) {
@@ -125,11 +132,14 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         int texture = glGetInteger(GL_TEXTURE_BINDING_2D);
         int sampler = glGetInteger(GL_SAMPLER_BINDING);
         int[] drawBuffers = null;
+        boolean modelsBound = false;
         try {
             glBindVertexArray(vao);
             updateMeshes();
             collectDraws(camera, matrices);
             if (draws.isEmpty()) return;
+            modelTable.bind();
+            modelsBound = true;
             glDisable(GL_CULL_FACE);
             glDisablei(GL_BLEND, 0);
             glEnable(GL_DEPTH_TEST);
@@ -154,7 +164,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             glVertexAttribDivisor(1, 1);
             if (pack.active()) {
                 copyLoadedDepth();
-                pack.begin(copyWidth, copyHeight);
+                pack.begin(copyWidth, copyHeight, loadedDepth);
             }
             if (!pack.active() && iris && glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING) != 0) {
                 drawBuffers = new int[glGetInteger(GL_MAX_DRAW_BUFFERS)];
@@ -188,6 +198,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             }
             if (pack.active()) pack.finish(matrices.projection());
         } finally {
+            if (modelsBound) modelTable.unbind();
             pack.end();
             if (drawBuffers != null) glDrawBuffers(drawBuffers);
             glActiveTexture(GL_TEXTURE1);
@@ -213,9 +224,27 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
 
     private void renderPass(boolean water, float[] matrix, boolean reversed, FogParameters fog, boolean iris) {
         int id = pack.active() ? pack.bind(water, loadedDepth) : 0;
+        // An opaque-only pack still draws built-in translucency into an independent
+        // framebuffer. Protect loaded chunks just as the patched fragment path does.
+        boolean mask = id == 0 && pack.active();
+        int texture = 0, sampler = 0;
+        if (mask) {
+            glActiveTexture(GL_TEXTURE2);
+            texture = glGetInteger(GL_TEXTURE_BINDING_2D);
+            sampler = glGetInteger(GL_SAMPLER_BINDING);
+            glBindTexture(GL_TEXTURE_2D, loadedDepth);
+            glBindSampler(2, 0);
+            glActiveTexture(GL_TEXTURE0);
+        }
         try {
             drawPass(id == 0 ? program : id, water, matrix, reversed, fog, iris);
         } finally {
+            if (mask) {
+                glActiveTexture(GL_TEXTURE2);
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glBindSampler(2, sampler);
+                glActiveTexture(GL_TEXTURE0);
+            }
             if (id != 0) pack.unbind();
         }
     }
@@ -224,6 +253,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         glUseProgram(id);
         glUniform1i(glGetUniformLocation(id, "lightmap"), 0);
         glUniform1i(glGetUniformLocation(id, "vxAtlas"), 1);
+        glUniform1i(glGetUniformLocation(id, "vxModelTable"), modelTable.unit());
         glUniform1i(glGetUniformLocation(id, "vxTransition"), transition ? 1 : 0);
         glUniform1i(glGetUniformLocation(id, "vxAlignSea"), water && !iris ? 1 : 0);
         glUniform1f(glGetUniformLocation(id, "vxSeaLevel"), seaLevelFromCamera);
@@ -231,6 +261,9 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         glUniformMatrix4fv(glGetUniformLocation(id, "viewProjection"), false, matrix);
         glUniform2f(glGetUniformLocation(id, "distanceRange"), innerRadius(), radius);
         if (id == program) {
+            glUniform1i(glGetUniformLocation(id, "vxLoadedDepth"), 2);
+            glUniform1i(glGetUniformLocation(id, "vxMaskLoaded"), pack.active() ? 1 : 0);
+            if (pack.active()) glUniform2f(glGetUniformLocation(id, "vxDepthExtent"), pack.width(), pack.height());
             var mode = VoxyConfig.CONFIG.getFogMode();
             float haze = !iris && mode.hasFog ? 1f : 0f;
             float fadeEnd = Math.max(vanillaDistance, radius - 32);
@@ -238,7 +271,10 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             glUniform2f(glGetUniformLocation(id, "fadeRange"), fadeStart,
                     !iris && mode.hasFade ? fadeEnd : 0);
             glUniform4f(glGetUniformLocation(id, "fogColor"), fog.red(), fog.green(), fog.blue(), haze);
-            glUniform2f(glGetUniformLocation(id, "fogRange"), fog.environmentalStart(), fog.environmentalEnd());
+            float inverse = 1f / Math.max(0.001f, fog.environmentalEnd() - fog.environmentalStart());
+            float cap = fogStretch > 1 ? DimensionFog.maxOpacity(Minecraft.getInstance().level, inverse,
+                    -fog.environmentalStart() * inverse, fogStretch) : 1;
+            glUniform3f(glGetUniformLocation(id, "fogRange"), fog.environmentalStart(), fog.environmentalEnd(), cap);
         }
         int origin = glGetUniformLocation(id, "origin");
         // Sort the water surfaces back to front. Opaque geometry draws front to back.
@@ -625,6 +661,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         closed = true;
         world.setDirtyCallback(null);
         worker.close();
+        modelTable.close();
         ambient.close();
         pack.close();
         world.releaseRef();
@@ -692,6 +729,13 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             uniform float vxSeaLevel;
             uniform float depthSign;
             uniform sampler2D lightmap;
+            uniform usamplerBuffer vxModelTable;
+            flat out uint vxModelId;
+            flat out uint vxSurfaceFlags;
+            out vec2 vxExactUV;
+            vec3 vxOffset(uint packedPosition) {
+                return (vec3((uvec3(packedPosition) >> uvec3(0,10,20)) & 1023u) - 256.) / 256.;
+            }
             uniform sampler2D vxAtlas;
             out vec3 position;
             out vec3 localPosition;
@@ -715,7 +759,28 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 float u = float(gl_VertexID & 1);
                 float v = float(gl_VertexID >> 1);
                 vxPlantUV = vec2(u, 1. - v);
-                if (side >= 6) {
+                uvec4 info = (face.z & 0x80000000u) != 0u
+                        ? uvec4(face.z & 0x3fffffffu, 0u, (face.z >> 30u) & 1u, 0u)
+                        : texelFetch(vxModelTable, int(face.z));
+                vxModelId = info.x;
+                vxMaterial = int(info.y);
+                vxSurfaceFlags = info.z;
+                vxExactUV = vec2(0.);
+                bool exact = (info.z & 2u) != 0u;
+                int corner = gl_VertexID;
+                bool back = false;
+                if (exact) {
+                    uvec4 offsets = texelFetch(vxModelTable, int(face.z) + 1);
+                    uint coord = texelFetch(vxModelTable, int(face.z) + 2)[gl_VertexID];
+                    vxExactUV = vec2(coord & 65535u, coord >> 16u) / 65535.;
+                    vec3 base = vxOffset(offsets.x);
+                    vec3 normal = cross(vxOffset(offsets.y) - base, vxOffset(offsets.z) - base);
+                    // Use the same plane for all four vertices, including sloped faces.
+                    back = dot(normal, origin.xyz + (p + base) * origin.w) >= 0.;
+                    vec3 point = vxOffset(offsets[gl_VertexID]);
+                    corner = int(point[(axis + 1) % 3] >= .5) + 2 * int(point[(axis + 2) % 3] >= .5);
+                    p += point;
+                } else if (side >= 6) {
                     p += vec3(u, v, side == 6 ? u : 1. - u);
                 } else {
                     p[axis] += float(side & 1);
@@ -744,24 +809,25 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 gl_Position.z = depthSign * min(depthSign * gl_Position.z, gl_Position.w - .012);
                 // Two leaf blocks can share a plane. Draw the outward face
                 // toward the camera so its light comes from the visible side.
-                if (side < 6 && !water && ((side & 1) == 0 ? position[axis] <= 0. : position[axis] >= 0.)) {
+                if (!exact && side < 6) back = (side & 1) == 0 ? position[axis] <= 0. : position[axis] >= 0.;
+                if (back && !water) {
                     gl_Position = vec4(2., 2., 2., 1.);
                 }
                 int c = int(face.y);
                 vxTint = vec3((c >> 16) & 255, (c >> 8) & 255, c & 255) / 255.;
-                int lighting = int(cornerLight >> (gl_VertexID * 8)) & 255;
+                int lighting = int(cornerLight >> (corner * 8)) & 255;
                 bool leaf = (face.x & 0x80000000u) != 0u;
                 vxShade = float(lighting >> 4) / 15.;
                 float sky = float(lighting & 15);
                 if (leaf) {
-                    int highBit = (c >> (24 + gl_VertexID)) & 1;
+                    int highBit = (c >> (24 + corner)) & 1;
                     vxShade = float((highBit << 2) | (lighting >> 6)) / 5.;
                     sky = float(lighting & 63) * .25;
                 }
                 vec2 uv = vec2((c >> 28) & 15, sky);
                 vxLight = (uv + .5) / 16.;
                 vxFace = side >= 6 ? 1u : uint((side + 4) % 6);
-                vxMaterial = int(face.z);
+                if (water && back) vxFace ^= 1u;
                 vec2 sprite = vec2(face.w & 65535u, face.w >> 16u) / 65535.;
                 vxSprite = vec3(sprite, float((face.x >> 19u) & 2047u));
                 vxFlags = face.x;
@@ -769,7 +835,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 // The centre of a 2x2 mip selects only one quadrant with
                 // nearest filtering. Use the whole leaf sprite when unresolved.
                 vxBase = textureLod(vxAtlas, sprite, leaf ? log2(max(1., vxSprite.z)) : 3.);
-                vxBase.a = water ? clamp(vxBase.a, .25, .72) : 1.;
+                vxBase.a = water ? clamp(vxBase.a, .25, .72) : (info.z & 1u) != 0u ? vxBase.a : 1.;
                 float shade = axis == 0 ? .72 : axis == 2 ? .86 : side == 2 ? .55 : 1.;
                 color = vxTint * (side >= 6 ? 1. : shade) * texelFetch(lightmap, ivec2(uv + .5), 0).rgb;
             }
@@ -779,6 +845,10 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     static final String SURFACE = """
             in float vxShade;
             in vec2 vxPlantUV;
+            in vec2 vxExactUV;
+            flat in uint vxModelId;
+            flat in uint vxSurfaceFlags;
+            vec2 vxAtlasUV, vxTile;
             flat in vec3 vxSprite;
             flat in uint vxFlags;
             flat in float vxVoxelSize;
@@ -790,7 +860,16 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             vec4 vxSurfaceSample() {
                 bool plant = ((vxFlags >> 15u) & 7u) >= 6u;
                 bool cutout = (vxFlags & 0x40000000u) != 0u;
-                if (!vxTransition && !plant && !cutout) return vxBase;
+                bool blend = (vxSurfaceFlags & 1u) != 0u;
+                bool water = (vxFlags & 0x40000u) != 0u;
+                if ((vxSurfaceFlags & 2u) != 0u) {
+                    // A baked quad contains one tile. Its original UVs already refer to the live atlas.
+                    vxAtlasUV = vxExactUV;
+                    vxTile = vec2(0.);
+                    vec4 texel = texture(vxAtlas, vxAtlasUV);
+                    if ((cutout && texel.a < .5) || (blend && texel.a < .01)) discard;
+                    return vec4(texel.rgb, blend ? texel.a : 1.);
+                }
                 // Project the sprite along the face, repeating once per block.
                 // Measure derivatives before wrapping at the block edge.
                 vec2 uv = vxFace < 2u ? localPosition.xz :
@@ -800,6 +879,11 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 if (vxFace == 0u) uv.y = -uv.y;
                 if (plant) uv = vxPlantUV;
                 vec2 dx = dFdx(uv), dy = dFdy(uv);
+                float size = vxSprite.z;
+                vec2 offset = clamp((fract(uv) - .5) * size, .5 - .5 * size, .5 * size - .5);
+                vxAtlasUV = vxSprite.xy + offset / vec2(textureSize(vxAtlas, 0));
+                vxTile = plant || water ? vec2(0.) : mod(floor(uv), vxVoxelSize);
+                if (!vxTransition && !plant && !cutout && !blend) return vxBase;
                 float footprint = max(length(dx), length(dy));
                 bool leaf = (vxFlags & 0x80000000u) != 0u;
                 if (leaf && vxVoxelSize == 1.) {
@@ -808,22 +892,23 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     vec2 atlas = vec2(textureSize(vxAtlas, 0));
                     vec2 center = round(vxSprite.xy * atlas);
                     float extent = vxSprite.z - .125;
-                    vec2 coord = (center + (fract(uv) - .5) * extent) / atlas;
-                    vec4 sampleColor = textureGrad(vxAtlas, coord, dx * extent / atlas, dy * extent / atlas);
+                    vxAtlasUV = (center + (fract(uv) - .5) * extent) / atlas;
+                    vec4 sampleColor = textureGrad(vxAtlas, vxAtlasUV, dx * extent / atlas, dy * extent / atlas);
                     // Interior faces are present at this scale. Use the same
                     // cutout for every leaf layer so genuine openings stay open.
                     if (sampleColor.a <= .5) discard;
                     return vec4(sampleColor.rgb, 1.);
                 }
-                float detail = plant || (cutout && !leaf) ? 1. : 1. - smoothstep(leaf ? .5 : .25, 1., footprint);
+                float detail = plant || (cutout && !leaf) || (blend && !water) ? 1. : 1. - smoothstep(leaf ? .5 : .25, 1., footprint);
                 if (detail <= 0.) return vxBase;
-                float size = vxSprite.z;
                 float lod = log2(max(1., min(footprint, 1.) * size));
                 // Nearest texels within each mip preserve the whole sprite.
                 // Shrinking UVs by the footprint cuts off the outer leaves.
-                vec2 offset = clamp((fract(uv) - .5) * size, .5 - .5 * size, .5 * size - .5);
-                vec2 atlasUV = vxSprite.xy + offset / vec2(textureSize(vxAtlas, 0));
-                vec4 texel = textureLod(vxAtlas, atlasUV, lod);
+                vec4 texel = textureLod(vxAtlas, vxAtlasUV, lod);
+                if (blend && !water) {
+                    if (texel.a < .01) discard;
+                    return texel;
+                }
                 if (leaf) {
                     // Use the shorter axis for pattern detail and keep the
                     // wider sample for coverage. Coarse shells have no
@@ -833,7 +918,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     float width = max(.25 * footprint, min(minor, sqrt(.5 * area)));
                     if (vxFace == 1u) width = max(width, .5 * footprint);
                     float patternLod = log2(max(1., width * size));
-                    vec4 pattern = textureLod(vxAtlas, atlasUV, patternLod);
+                    vec4 pattern = textureLod(vxAtlas, vxAtlasUV, patternLod);
                     float coverage = 1. - smoothstep(.25, .5, footprint);
                     if (mix(1., texel.a, coverage) < .5) discard;
                     vec3 base = mix(vxBase.rgb, texel.rgb, min(1., 2. * texel.a));
@@ -853,8 +938,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             flat in vec4 vxBase;
             flat in uint vxFace;
             uniform vec2 distanceRange;
+            uniform sampler2D vxLoadedDepth;
+            uniform vec2 vxDepthExtent;
+            uniform bool vxMaskLoaded;
+            uniform float depthSign;
             uniform vec4 fogColor;
-            uniform vec2 fogRange;
+            uniform vec3 fogRange;
             uniform vec2 fadeRange;
             layout(location = 0) out vec4 result;
             """ + SURFACE + """
@@ -862,9 +951,13 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 vec4 surface = vxSurfaceSample();
                 float distanceXZ = length(position.xz);
                 vxSelectMesh(distanceXZ);
+                if (vxMaskLoaded) {
+                    float depth = textureLod(vxLoadedDepth, gl_FragCoord.xy / vxDepthExtent, 0.).r;
+                    if (depthSign < 0. ? depth > 0. : depth < 1.) discard;
+                }
                 // Sodium and distant terrain share the environmental fog curve.
                 float span = max(fogRange.y - fogRange.x, 0.001);
-                float air = clamp((length(position) - fogRange.x) / span, 0., 1.);
+                float air = clamp((length(position) - fogRange.x) / span, 0., fogRange.z);
                 float fade = fadeRange.y > fadeRange.x ? smoothstep(fadeRange.x, fadeRange.y, distanceXZ) : 0.;
                 float haze = max(fogColor.a * air, fade);
                 result = vec4(mix(color * vxShade * surface.rgb, fogColor.rgb, haze), surface.a);

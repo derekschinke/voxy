@@ -1,0 +1,117 @@
+package me.cortex.voxy.client.core;
+
+import me.cortex.voxy.common.world.WorldEngine;
+import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.core.Direction;
+import org.joml.Vector3f;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Map;
+
+import static me.cortex.voxy.client.core.Gl41SectionEdges.*;
+
+/** Pure CPU checks by default. Pass a directory to export the actual GLSL for offline linking. */
+public final class Gl41TerrainTest {
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+
+    public static void main(String[] args) throws Exception {
+        checkEdges();
+        checkModels();
+        check(DimensionFog.airScale(1024, 128, 8192) == 64, "clear air");
+        check(DimensionFog.airScale(96, 128, 8192) == 1, "dense fog");
+        check(DimensionFog.airScale(1024, 512, 320) == 1, "short LOD distance");
+        check(DimensionFog.airScale(768, 0, 8192) == 1, "unavailable vanilla distance");
+        String opaque = fragment(false);
+        String translucent = fragment(true);
+        if (args.length != 0) {
+            var out = Files.createDirectories(Path.of(args[0]));
+            Files.writeString(out.resolve("terrain.vert"), source(Gl41TerrainRenderer.class, "VERTEX"));
+            Files.writeString(out.resolve("terrain.frag"), source(Gl41TerrainRenderer.class, "FRAGMENT"));
+            Files.writeString(out.resolve("ambient.frag"), source(Gl41AmbientOcclusion.class, "FRAGMENT"));
+            Files.writeString(out.resolve("opaque.frag"), opaque);
+            Files.writeString(out.resolve("translucent.frag"), translucent);
+        }
+        System.out.println("GL 4.1: verified 196608 face neighbors, 6144 border cells, model packing, shader inputs and fog scaling");
+    }
+
+    private static void checkEdges() {
+        int[] strides = {1, 1024, 32};
+        int[] bits = {4, 8, 1, 2, 16, 32};
+        long key = WorldEngine.getWorldSectionId(3, -101, -2, 127);
+        for (int side = 0; side < 6; side++) {
+            var changed = new HashSet<Long>();
+            changed(key, bits[side], changed::add);
+            int sign = (side & 1) == 0 ? -1 : 1;
+            check(changed.size() == 2 && changed.contains(key) && changed.contains(WorldEngine.getWorldSectionId(3,
+                    -101 + (side < 2 ? sign : 0), -2 + (side / 2 == 1 ? sign : 0), 127 + (side >= 4 ? sign : 0))),
+                    "dirty mask ordering");
+            var seen = new HashSet<Integer>();
+            int stride = strides[side / 2];
+            for (int i = 0; i < VOLUME; i++) {
+                int other = neighbor(i, side);
+                if (((i / stride) & 31) == (sign == 1 ? 31 : 0)) {
+                    check(other >= VOLUME && other < SIZE && (other - VOLUME) / 1024 == side, "edge bounds");
+                    check(sourceIndex(side, other & 1023) == i - sign * 31 * stride, "opposite plane");
+                    check(seen.add(other), "aliased edge");
+                    for (int axis = 0; axis < 3; axis++) {
+                        int moved = offset(other, axis, true);
+                        check((moved - VOLUME) / 1024 == side, "corner escaped its plane");
+                        int expected = axis == side / 2 || ((i / strides[axis]) & 31) == 31 ? 0 : strides[axis];
+                        check(sourceIndex(side, moved & 1023) - sourceIndex(side, other & 1023) == expected, "corner axis");
+                    }
+                } else {
+                    check(other == i + sign * stride, "interior neighbor");
+                }
+            }
+            check(seen.size() == 1024, "border size");
+        }
+    }
+
+    static BakedQuad slab() {
+        return new BakedQuad(new Vector3f(0, 0, 1), new Vector3f(1, 0, 1),
+                new Vector3f(1, .5f, 1), new Vector3f(0, .5f, 1),
+                UVPair.pack(0, 1), UVPair.pack(1, 1), UVPair.pack(1, .5f), UVPair.pack(0, .5f),
+                Direction.SOUTH, null);
+    }
+
+    private static void checkModels() {
+        var table = new Gl41ModelTable(4);
+        check(table.append(423, -17, true, slab()) == 0, "quad offset");
+        check(table.append(1204, 32321, false, null) == 3, "ordinary surface offset");
+        int[] words = table.pendingWords();
+        check(words.length == 16 && words[0] == 423 && words[1] == -17 && words[2] == 3, "translucent quad");
+        check(words[12] == 1204 && words[13] == 32321 && words[14] == 0, "opaque model");
+        for (int i = 0; i < 4; i++) {
+            int p = words[4 + i];
+            check((p & 1023) == 256 + (i & 1) * 256 && ((p >> 10) & 1023) == 256 + (i >> 1) * 128
+                    && (p >> 20) == 512, "triangle strip vertex");
+            check((words[8 + i] & 65535) == (i & 1) * 65535 && (words[8 + i] >>> 16) == (i < 2 ? 65535 : 32768),
+                    "triangle strip UV");
+        }
+        check(Gl41ModelTable.component(-1) == 0 && Gl41ModelTable.component(2) == 768, "extended bounds");
+        check(table.append(42, 0, true, slab()) == (0xc0000000 | 42) && table.pendingWords().length == 16, "capacity");
+    }
+
+    static String source(Class<?> owner, String field) throws ReflectiveOperationException {
+        var value = owner.getDeclaredField(field);
+        value.setAccessible(true);
+        return (String) value.get(null);
+    }
+
+    static String fragment(boolean translucent) {
+        String source = """
+                layout(location = 0) out vec4 testOutput;
+                void voxy_emitFragment(VoxyFragmentParameters p) {
+                    uint axis = p.face >> 1u;
+                    float z = gl_FragCoord.zyx.x;
+                    testOutput = vec4(float(p.modelId)/512., p.uv, z);
+                }
+                """;
+        return Gl41PackShader.fragment(source, "{ mat4 vxModelView; }", translucent, false, Map.of());
+    }
+}

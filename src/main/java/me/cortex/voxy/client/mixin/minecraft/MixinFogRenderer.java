@@ -3,6 +3,7 @@ package me.cortex.voxy.client.mixin.minecraft;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.DimensionFog;
 import me.cortex.voxy.client.core.IVoxyRenderSystemHolder;
+import me.cortex.voxy.client.core.util.IrisUtil;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -51,7 +52,8 @@ public class MixinFogRenderer {
         data.renderDistanceEnd = 999999999;
 
         boolean dimensionFog = DimensionFog.usesDimensionDistance(level);
-        boolean clearAir = mode.hasFog && (dimensionFog || vrs.vkCore != null) && this.voxy$isClearAirFog(camera);
+        boolean terrainFog = vrs.gl41 != null && !IrisUtil.irisPipelineActive();
+        boolean clearAir = mode.hasFog && (dimensionFog || vrs.vkCore != null || terrainFog) && this.voxy$isClearAirFog(camera);
         vrs.dimensionFog = dimensionFog && clearAir ? data : null;
         if (vrs.dimensionFog != null) {
             DimensionFog.applyDistance(level, data, VoxyConfig.CONFIG);
@@ -61,6 +63,8 @@ public class MixinFogRenderer {
         // must match on loaded chunks and distant terrain, even after a dimension change.
         if (vrs.vkCore != null) {
             vrs.vkCore.stretchClearAirFog(data, clearAir && !dimensionFog);
+        } else if (vrs.gl41 != null) {
+            vrs.gl41.stretchClearAirFog(data, terrainFog && clearAir && !dimensionFog);
         }
     }
 
