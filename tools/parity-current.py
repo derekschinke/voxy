@@ -72,7 +72,8 @@ group('bu01-10 bu12-13 bu16-17 bu19', unit, report,
       'Run the package on other target platforms and with the lowest supported dependency set.')
 group('bu11 da43-44', outside, report, 'Check platform packaging and processor discovery on the target OS and architecture.')
 group('bu18', outside, report, 'Hosted Actions and its published artifacts require a hosted run.')
-group('bu14 da39 in32-33', game, report, 'Repeat Chunky on other targets and force disconnect during generation.')
+group('bu14 da39 in32-33', game, 'chunky-checks.md',
+      'Repeat recovery on other platforms and compatible Chunky versions. Normal shutdown and injected callback errors were tested.')
 group('bu15', unit, report, 'Smoke checks only. Compare throughput under controlled, matched loads.')
 group('co01 co04-09 co11-15 in06 in30 in34', game, settings, 'Compare UI, scheduling and visible effects on native targets.')
 group('co02-03', policy, settings, 'Factory reset and invalid file preservation are deliberate. Test deployment-specific file permissions.')
@@ -100,7 +101,8 @@ group('in47', policy, settings, 'Changed renderer types and initialization remai
 group('da01-03 da07-09 da14-17 da20-22 da25-28 da30-32 da34-38 da41-42 da45 x04-05 x10',
       unit, storage, 'Check deployment-specific stores, data versions and shutdown sequences on copied data.')
 group('da23-24', paired, storage, 'Cross-version section and mapping comparison only. Check other platforms and existing deployments.')
-group('da04-06 da10 da12 da13 mo17', paired, model, 'Matched CPU fixture scope only. Check additional modded inputs.')
+group('da04-06 da10 da12 mo17', paired, model, 'Matched CPU fixture scope only. Check additional modded inputs.')
+group('da13', paired, model, 'Default block and biome choices match. Optional voxy.waterFirstMip changes 143,595 of 196,608 cases. Test modded fluids separately.')
 group('da11', policy, model, 'Upstream lighting is selectable. Existing caches retain their previous policy.')
 group('mo13-14 mo32', unit, model, 'Compare cutouts and animation on native hardware with real resource packs.')
 group('da48-65 x11', unit, storage, 'Repeat with external saves, tool versions, corrupt data and modded registries as applicable.')
@@ -146,6 +148,8 @@ def index(jar, revision, sha):
             followup = earlier['Remaining check']
         if renderer in ('native-vulkan', 'moltenvk') and result == device:
             evidence = 'vulkan-checks.md'
+            if name == 'ir25' and iris == 'active':
+                followup = 'Check native Vulkan depth exports, the Photon ocean edge and matched upstream reflections.'
             if name in set(ids('mo13-14 re09 re22 re30-32')):
                 evidence = 'vulkan-terrain-checks.md'
         if name.startswith('ir') and iris != 'active':
@@ -155,6 +159,9 @@ def index(jar, revision, sha):
         if name in ('mo37', 'ir31') and iris == 'active':
             evidence = 'shader-checks.md'
             followup = 'Compare distant water, depth and reflections against the matched native pack route.'
+        if name in ('re43', 'x02') and renderer in ('desktop-gl', 'apple-gl41') and iris != 'active':
+            evidence = 'shader-checks.md'
+            followup = 'Check the native fog range and short-distance wall with the pack inactive. Compare the optional unstretched range.'
         if name in ('re20', 're21', 'x12') and renderer != 'apple-gl41':
             evidence = 'pressure-checks.md'
         check((docs / evidence).is_file(), 'Missing ' + evidence)
@@ -167,10 +174,29 @@ def index(jar, revision, sha):
     return output.getvalue()
 
 
+def verify_evidence(folder, pin):
+    """Check the archived files listed by the current review, including the exact JAR."""
+    root = folder.resolve(strict=True)
+    files = json.loads((docs / 'current-evidence.json').read_text())
+    artifact = 'follow-up/closure/combined/' + pin['filename']
+    check(files.get(artifact) == pin['sha256'], 'Evidence has the wrong JAR or no JAR')
+    for name, expected in files.items():
+        path = (root / name).resolve()
+        check(path.is_relative_to(root) and path.is_file(), 'Missing or invalid evidence path ' + name)
+        sha = hashlib.sha256()
+        with path.open('rb') as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                sha.update(block)
+        check(sha.hexdigest() == expected, 'Evidence checksum mismatch for ' + name)
+    print(f'Checked {len(files)} archived files against the evidence manifest')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('jar', type=Path)
-    parser.add_argument('--write', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--write', action='store_true')
+    mode.add_argument('--evidence-root', type=Path, help='Also verify the files under the parity-implementation directory')
     args = parser.parse_args()
     pin = json.loads((docs / 'current-package.json').read_text())
     content = index(args.jar, pin['revision'], pin['sha256'])
@@ -179,3 +205,5 @@ if __name__ == '__main__':
         target.write_bytes(content.encode())
     else:
         check(target.read_bytes() == content.encode(), 'Case list changed')
+        if args.evidence_root:
+            verify_evidence(args.evidence_root, pin)

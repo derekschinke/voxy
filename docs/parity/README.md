@@ -1,6 +1,6 @@
 # Voxy 26.4 parity checkpoint
 
-**Current candidate.** Read the [verification report](current-results.md) and [updated case index](current-cases.csv) for local build `a0d0e20d`. The native release decision is still open.
+**Current candidate.** Read the [verification report](current-results.md) and [updated case index](current-cases.csv) for local build `d5f3c34e`. The native release decision is still open.
 
 **Earlier follow-up.** See the [ordered implementation results](ordered-results.md) for test candidate `0d0ace88`. The distribution, case counts and native evidence below describe the earlier Mac checkpoint.
 
