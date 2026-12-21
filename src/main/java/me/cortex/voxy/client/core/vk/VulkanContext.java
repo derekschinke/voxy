@@ -34,33 +34,12 @@ public final class VulkanContext {
     public final boolean hasDrawIndirectCount;
     public final int indirectBatchLimit;
     public final long maxStorageBufferRange;
-    //Keep the combined Hi-Z and traversal switch off. The optional translucent
-    // scan now has its own capability check and never enables either path.
-    //
-    //querySubgroupProperties() used to chain a properties struct into
-    // vkGetPhysicalDeviceFeatures2, which silently returned all-zeroes, so
-    // subgroupArithmetic was false on EVERY device and the subgroup paths were
-    // dead code that had never once executed. Correcting the query turned all
-    // three of them on at once:
-    //
-    //   VkHiZ            - hiz_subgroup.comp builds the HiZ pyramid
-    //   VkTraversal      - traversal workgroup size 32 -> 64
-    //   VkTerrainRenderer- subgroup prefix-sum variant for translucent sorting
-    //
-    //That regressed rendering on both desktop and macOS: terrain flickered with
-    // only far LODs surviving, consistent with a bad HiZ pyramid feeding the
-    // traversal's occlusion test. hiz_subgroup.comp is also independently
-    // suspect — its comments assume a 64-wide subgroup, and its subgroupBarrier()
-    // at the mip_5/mip_6 tail runs with only 4 of 256 lanes still active, which
-    // SPIR-V requires to be subgroup-uniform.
-    //
-    //Flip to true only after validating each of the three paths on its own
-    // against the non-subgroup path (ab_compare.py) at several subgroup widths.
+    // The old global opt-in also changed traversal and caused flicker on multiple
+    // platforms. Keep each experiment independent until native tests pass.
     private static final boolean ENABLE_SUBGROUP_PATHS = false;
 
     public final boolean subgroupArithmetic;
-    //What the device can run, whatever the master switch above says. Only a test switch
-    // that turns on one subgroup path on its own reads it (see VkHiZ).
+    // Whether the optional Hi-Z shader can use subgroup shuffles on this device.
     public final boolean deviceSupportsSubgroups;
     public final int subgroupSize;
     final VkPrefixScan supportedPrefixScan;
@@ -95,11 +74,6 @@ public final class VulkanContext {
         this.subgroupSize = subgroup != null ? subgroup.subgroupSize() : 1;
         int ops = subgroup != null ? subgroup.supportedOperations() : 0;
         int stages = subgroup != null ? subgroup.supportedStages() : 0;
-        int needOps = VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_CLUSTERED_BIT;
-        this.deviceSupportsSubgroups = (ops & needOps) == needOps
-                && (stages & VK_SHADER_STAGE_COMPUTE_BIT) != 0
-                && this.subgroupSize >= 16;
-        this.subgroupArithmetic = ENABLE_SUBGROUP_PATHS && this.deviceSupportsSubgroups;
         String name;
         int vendorId;
         try (MemoryStack stack = stackPush()) {
@@ -109,6 +83,11 @@ public final class VulkanContext {
             this.supportedPrefixScan = VkPrefixScan.supported(ops, stages, subgroupSize,
                     props.limits().maxComputeWorkGroupSize(0), props.limits().maxComputeWorkGroupInvocations(),
                     props.limits().maxComputeSharedMemorySize());
+            this.deviceSupportsSubgroups = supportsHiZ(ops, stages, subgroupSize,
+                    props.limits().maxComputeWorkGroupSize(0), props.limits().maxComputeWorkGroupInvocations(),
+                    props.limits().maxComputeSharedMemorySize(), props.limits().maxPerStageDescriptorStorageImages(),
+                    props.limits().maxDescriptorSetStorageImages());
+            this.subgroupArithmetic = ENABLE_SUBGROUP_PATHS && this.deviceSupportsSubgroups;
             this.maxStorageBufferRange = Integer.toUnsignedLong(props.limits().maxStorageBufferRange());
             this.indirectBatchLimit = indirectBatchLimit(VulkanDevicePatcher.multiDrawIndirect,
                     props.limits().maxDrawIndirectCount());
@@ -135,6 +114,15 @@ public final class VulkanContext {
                 + " (deviceCapable=" + this.deviceSupportsSubgroups + ", gate=" + ENABLE_SUBGROUP_PATHS + ")"
                 + ", supportedPrefixScan=" + this.supportedPrefixScan
                 + ", subgroupSize=" + this.subgroupSize + ")");
+    }
+
+    static boolean supportsHiZ(int ops, int stages, int width, int maxX, int maxInvocations,
+                               int sharedBytes, int stageImages, int setImages) {
+        int required = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
+        return (ops & required) == required && (stages & VK_SHADER_STAGE_COMPUTE_BIT) != 0
+                && width >= 4 && width <= 128 && 256 % width == 0
+                && maxX >= 256 && maxInvocations >= 256 && sharedBytes >= 256 * Float.BYTES
+                && stageImages >= 6 && setImages >= 6;
     }
 
     public static int indirectBatchLimit(boolean multiDraw, int unsignedLimit) {

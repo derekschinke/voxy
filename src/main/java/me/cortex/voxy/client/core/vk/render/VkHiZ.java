@@ -20,12 +20,8 @@ import static org.lwjgl.vulkan.VK10.*;
 // The whole pyramid lives in GENERAL layout (written as storage image, read as
 // sampled image by the traversal).
 //
-// When subgroup arithmetic is supported (MoltenVK/Metal, NVIDIA, AMD, Intel on
-// Vulkan 1.1+), levels 1..6 are collapsed into a SINGLE dispatch by the
-// subgroup reduce shader (hiz_subgroup.comp), cutting ~5 dispatches + 5
-// barriers per frame at 1080p. Level 0 still uses the per-level reduce (it
-// handles the non-power-of-two source/dest ratio). Any levels beyond 6 (for
-// pyramids larger than 64x64 base) fall back to the per-level loop.
+// The optional subgroup pass reduces six levels at once on aligned 64x64 tiles.
+// Level 0 still handles the non-power-of-two source ratio in the normal pass.
 public class VkHiZ {
     //-Dvoxy.hizSubgroup=true builds levels 1 to 6 with hiz_subgroup.comp on a device that
     // can run it, while the master switch in VulkanContext stays off. It exists to test
@@ -54,26 +50,35 @@ public class VkHiZ {
                 VkShaderSource.load("voxy:hiz/vk/hiz_reduce.comp", VkShaderSource.defs().props(properties).build()),
                 16,
                 List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.image(1)));
-    //Subgroup reduce: 7 bindings (mip_0 sampler + mip_1..mip_6 storage images).
-    //Only built when the device supports subgroup arithmetic AND the pyramid
-    // will have >= 7 levels.
-        boolean testSubgroupReduce = TEST_SUBGROUP_REDUCE && ctx.vk().deviceSupportsSubgroups;
-        if (testSubgroupReduce) {
-            Logger.info("Voxy Hi-Z: hiz_subgroup.comp builds levels 1 to 6 (-Dvoxy.hizSubgroup=true)");
-        }
-        if (ctx.vk().subgroupArithmetic || testSubgroupReduce) {
-            this.subgroupReduce = new VkShaderPipeline(ctx, "hiz_subgroup.comp",
-                    VkShaderSource.load("voxy:hiz/vk/hiz_subgroup.comp", VkShaderSource.defs().props(properties).build()),
-                    16,
-                    List.of(VkShaderPipeline.sampler(0),
-                            VkShaderPipeline.image(1), VkShaderPipeline.image(2), VkShaderPipeline.image(3),
-                            VkShaderPipeline.image(4), VkShaderPipeline.image(5), VkShaderPipeline.image(6)));
-        } else {
-            this.subgroupReduce = null;
-        }
+        this.subgroupReduce = createSubgroupReduce(ctx, properties);
         this.sampler = VkImage2D.createSampler(ctx.vk(), true, false);
         this.referenceCheck = CHECK_PYRAMID
                 ? new VkHiZReferenceCheck(ctx, properties, this.reduce, this.sampler) : null;
+    }
+
+    private static VkShaderPipeline createSubgroupReduce(VkFrameCtx ctx, RenderProperties properties) {
+        if (!TEST_SUBGROUP_REDUCE && !ctx.vk().subgroupArithmetic) return null;
+        if (!ctx.vk().deviceSupportsSubgroups) {
+            Logger.info("Vulkan Hi-Z subgroup reduction unsupported, using per-level passes");
+            return null;
+        }
+        // One mip_0 sampler and six storage images.
+        try {
+            var pipeline = new VkShaderPipeline(ctx, "hiz_subgroup.comp",
+                    VkShaderSource.load("voxy:hiz/vk/hiz_subgroup.comp", VkShaderSource.defs().props(properties).build()),
+                    16, List.of(VkShaderPipeline.sampler(0),
+                            VkShaderPipeline.image(1), VkShaderPipeline.image(2), VkShaderPipeline.image(3),
+                            VkShaderPipeline.image(4), VkShaderPipeline.image(5), VkShaderPipeline.image(6)));
+            Logger.info("Vulkan Hi-Z subgroup reduction available for full 64x64 tiles");
+            return pipeline;
+        } catch (IllegalStateException failure) {
+            Logger.warn("Vulkan Hi-Z subgroup pipeline failed, using per-level passes", failure);
+            return null;
+        }
+    }
+
+    public boolean usesSubgroupReduction() {
+        return this.subgroupReduce != null && this.levels >= 7 && this.width >= 64 && this.height >= 64;
     }
 
     private void alloc(int width, int height) {
@@ -133,7 +138,7 @@ public class VkHiZ {
         //Levels 1..6: single subgroup dispatch when available and pyramid has enough levels.
         //The subgroup shader reduces 64x64 tiles of mip_0 to mip_1..mip_6 in one dispatch.
         int subgroupEndLevel = 0;
-        if (this.subgroupReduce != null && this.levels >= 7) {
+        if (this.usesSubgroupReduction()) {
             this.subgroupReduce.bind(cmd);
             try (var binder = this.subgroupReduce.binder()) {
                 binder.sampler(0, this.pyramid.mipViews[0], this.sampler, VK_IMAGE_LAYOUT_GENERAL)
@@ -151,8 +156,8 @@ public class VkHiZ {
                         .putInt(8, this.levels).putInt(12, 0);
                 this.subgroupReduce.pushConstants(cmd, pc);
             }
-            //One dispatch per 64x64 tile of the pyramid base.
-            vkCmdDispatch(cmd, (this.width + 63) / 64, (this.height + 63) / 64, 1);
+            // Both dimensions are powers of two and at least 64 here.
+            vkCmdDispatch(cmd, this.width / 64, this.height / 64, 1);
             //mip_1..mip_6 writes -> subsequent level reads
             this.ctx.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);

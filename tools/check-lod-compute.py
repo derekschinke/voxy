@@ -13,10 +13,12 @@ def expand(path):
     return re.sub(r"^#import <voxy:([^>]+)>", lambda m: expand(m[1]), source, flags=re.M)
 
 
-def validate(target, path, *, folder="lod", **defines):
+def validate(target, path, *, folder="lod", reverse=True, **defines):
     source = re.sub(r"printf\s*\([^;]*?\)\s*;", "", expand(folder + "/" + path), flags=re.S)
     if target == "vk":
-        defines.update(VOXY_VULKAN=1, USE_ZERO_ONE_DEPTH=1, USE_REVERSE_Z=1)
+        defines.update(VOXY_VULKAN=1, USE_ZERO_ONE_DEPTH=1)
+        if reverse:
+            defines.update(USE_REVERSE_Z=1)
     with tempfile.TemporaryDirectory() as scratch:
         shader = Path(scratch) / "test.comp"
         shader.write_text(source)
@@ -24,7 +26,9 @@ def validate(target, path, *, folder="lod", **defines):
         subprocess.run(["glslangValidator", "-V" if target == "vk" else "-G", *environment,
                         *[f"-D{k}={v}" for k, v in defines.items()], "test.comp"], cwd=scratch, check=True)
         subprocess.run(["spirv-val", *environment, "comp.spv"], cwd=scratch, check=True)
-    if folder == "util/prefixsum":
+    if folder == "hiz/vk":
+        print("PASS", target, folder + "/" + path, "reversed" if reverse else "forward")
+    elif folder == "util/prefixsum":
         print("PASS", target, folder + "/" + path, "threads", 128 if "VOXY_SCAN_128" in defines else 256)
     else:
         print("PASS", target, path, "statistics", "on" if "HAS_STATISTICS" in defines else "off")
@@ -48,3 +52,5 @@ for backend in ("gl", "vk"):
     validate(backend, "simple.comp", folder="util/prefixsum", IO_BUFFER=0)
 validate("vk", "simple.comp", folder="util/prefixsum", IO_BUFFER=0, VOXY_SCAN_128=1)
 validate("vk", "inital3_vk.comp", folder="util/prefixsum", IO_BUFFER=0)
+for reverse in (False, True):
+    validate("vk", "hiz_subgroup.comp", folder="hiz/vk", reverse=reverse)

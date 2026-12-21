@@ -273,7 +273,10 @@ public final class VulkanComputeRegression {
             sink.free();
             source.free();
             metadata.free();
-            if (batch == 0) bucketScans(ctx, upload, down);
+            if (batch == 0) {
+                bucketScans(ctx, upload, down);
+                VulkanDepthRegression.verify(ctx, down);
+            }
             drawBatch(ctx, upload, down, new int[]{1, 4, 8, 128}[batch]);
             upload.free();
             down.free();

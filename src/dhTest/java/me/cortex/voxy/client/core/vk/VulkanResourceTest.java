@@ -80,7 +80,17 @@ public final class VulkanResourceTest {
             if (scan.select(true) != VkPrefixScan.COMPACT || scan.select(false) != VkPrefixScan.COMPACT)
                 throw new AssertionError("ignored workgroup limits");
         }
-        System.out.println("PASS Vulkan bucket scan device limits, operation masks and opt-in");
+        int shuffle = basic | org.lwjgl.vulkan.VK11.VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
+        int compute = VK_SHADER_STAGE_COMPUTE_BIT;
+        if (!VulkanContext.supportsHiZ(shuffle, compute, 4, 256, 256, 1024, 6, 6)
+                || VulkanContext.supportsHiZ(both, compute, 32, 256, 256, 1024, 6, 6)
+                || VulkanContext.supportsHiZ(shuffle, compute, 32, 256, 256, 1024, 5, 6)
+                || VulkanContext.supportsHiZ(shuffle, compute, 32, 256, 256, 1024, 6, 5)
+                || VulkanContext.supportsHiZ(shuffle, compute, 32, 128, 256, 1024, 6, 6)
+                || VulkanContext.supportsHiZ(shuffle, compute, 32, 256, 128, 1024, 6, 6)
+                || VulkanContext.supportsHiZ(shuffle, compute, 32, 256, 256, 512, 6, 6))
+            throw new AssertionError("Hi-Z subgroup requirements");
+        System.out.println("PASS Vulkan Hi-Z and bucket scan device limits, operation masks and opt-in");
     }
 
     public static void verify() {
