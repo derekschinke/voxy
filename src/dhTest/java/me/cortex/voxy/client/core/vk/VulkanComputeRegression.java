@@ -1,6 +1,7 @@
 package me.cortex.voxy.client.core.vk;
 
 import com.mojang.renderpearl.api.commands.GpuFence;
+import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -57,8 +58,8 @@ public final class VulkanComputeRegression {
                     vkGetDeviceQueue(device, family, 0, address);
                     var host = new Host(instance, gpu, device, new VkQueue(address.get(0), device), family);
                     long start = System.nanoTime();
-                    for (int i = 0; i < 4; i++) exercise(host);
-                    System.out.printf("PASS 4 contexts, 512 queue dispatches and image lifecycles, %d live buffers, %.1f ms%n",
+                    for (int i = 0; i < 4; i++) exercise(host, i);
+                    System.out.printf("PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, %d live buffers, %.1f ms%n",
                             VkBuffer.getCount(), (System.nanoTime() - start) / 1e6);
                 } finally {
                     VulkanBackend.releaseDeviceLifetimeObjects(device);
@@ -70,7 +71,7 @@ public final class VulkanComputeRegression {
         }
     }
 
-    private static void exercise(Host host) throws IOException {
+    private static void exercise(Host host, int batch) throws IOException {
         var vk = VulkanContext.adopt(host);
         var ctx = new VkFrameCtx(vk);
         try {
@@ -146,6 +147,7 @@ public final class VulkanComputeRegression {
             sink.free();
             source.free();
             metadata.free();
+            drawBatch(ctx, upload, down, new int[]{1, 4, 8, 128}[batch]);
             upload.free();
             down.free();
         } finally {
@@ -153,5 +155,96 @@ public final class VulkanComputeRegression {
             vk.destroy();
         }
         if (VkBuffer.getCount() != 0 || VkBuffer.getTotalSize() != 0) throw new AssertionError("Live buffer leak");
+    }
+
+    // Use deliberately small adjacent slices, so even eight sections exercise
+    // all three bounds. Each section has one double-sided and one translucent
+    // range. Both include a count bit above 16 to exercise packed metadata.
+    private static void drawBatch(VkFrameCtx ctx, VkUploadStream upload, VkDownloadStream down, int sections) {
+        int[] capacity = {8, 7, 5};
+        int cube = SharedIndexBuffer.CUBE_INDEX_OFFSET / Short.BYTES;
+        var prep = new VkShaderPipeline(ctx, "prep", VkShaderSource.load("voxy:lod/gl46/prep.comp",
+                VkShaderSource.defs().def("CUBE_FIRST_INDEX", cube).build()), 0,
+                List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2)));
+        var generate = new VkShaderPipeline(ctx, "cmdgen", VkShaderSource.load("voxy:lod/gl46/cmdgen.comp",
+                VkShaderSource.defs().def("TRANSLUCENT_WRITE_BASE", 1024).def("TRANSLUCENT_OFFSET", 8)
+                        .def("TEMPORAL_OFFSET", 15).def("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 7)
+                        .def("HAS_STATISTICS").def("STATISTICS_BUFFER_BINDING", 8).build()), 0,
+                List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
+                        VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5),
+                        VkShaderPipeline.ssbo(6), VkShaderPipeline.ssbo(7), VkShaderPipeline.ssbo(8)));
+        var prefix = new VkShaderPipeline(ctx, "prefix", VkShaderSource.load("voxy:util/prefixsum/simple.comp",
+                VkShaderSource.defs().def("IO_BUFFER", 0).build()), 0, List.of(VkShaderPipeline.ssbo(0)));
+        var sorted = new VkShaderPipeline(ctx, "buildtranslucents",
+                VkShaderSource.load("voxy:lod/gl46/buildtranslucents.comp", VkShaderSource.defs()
+                        .def("TRANSLUCENT_WRITE_BASE", 1024).def("TRANSLUCENT_OFFSET", 8)
+                        .def("TRANSLUCENT_DISTANCE_BUFFER_BINDING", 5).build()), 0,
+                List.of(VkShaderPipeline.ubo(0), VkShaderPipeline.ssbo(1), VkShaderPipeline.ssbo(2),
+                        VkShaderPipeline.ssbo(3), VkShaderPipeline.ssbo(4), VkShaderPipeline.ssbo(5)));
+        var scene = new VkBuffer(ctx, 96).zero();
+        var draws = new VkBuffer(ctx, 20 * 20).zero();
+        var counts = new VkBuffer(ctx, 44).zero();
+        var data = new VkBuffer(ctx, sections * 32L);
+        var visible = new VkBuffer(ctx, sections * 4L).zero();
+        var lookup = new VkBuffer(ctx, (sections + 1) * 4L);
+        var positions = new VkBuffer(ctx, sections * 8L).zero();
+        var buckets = new VkBuffer(ctx, (1024 + capacity[1]) * 4L).zero();
+        var stats = new VkBuffer(ctx, 40).zero();
+        var ids = MemoryUtil.memIntBuffer(upload.uploadTo(lookup), sections + 1);
+        ids.put(sections);
+        var metadata = MemoryUtil.memIntBuffer(upload.uploadTo(data), sections * 8);
+        for (int i = 0; i < sections; i++) {
+            ids.put(i);
+            metadata.put(0).put(1).put(1 << 30).put(0).put((2 << 16) | 3).put(0).put(0).put(0);
+        }
+        upload.tick();
+        dispatch(ctx, prep, scene, counts, lookup);
+        dispatch(ctx, generate, scene, draws, counts, data, visible, lookup, positions, buckets, stats);
+        dispatch(ctx, prefix, buckets);
+        dispatch(ctx, sorted, scene, draws, counts, data, lookup, buckets);
+        int[] completed = {0};
+        down.download(counts, (p, size) -> {
+            for (int i = 0; i < capacity.length; i++) {
+                if (MemoryUtil.memGetInt(p + 12 + i * 4L) != Math.min(sections, capacity[i]))
+                    throw new AssertionError("Draw count for region " + i);
+            }
+            if (MemoryUtil.memGetInt(p + 32) != cube) throw new AssertionError("Cube offset");
+            completed[0]++;
+        });
+        down.download(draws, (p, size) -> {
+            for (int region = 0; region < capacity.length; region++) {
+                for (int slot = 0; slot < capacity[region]; slot++, p += 20) {
+                    int expected = slot >= sections ? 0 : 6 * (region == 1 ? 65539 : 65538);
+                    if (MemoryUtil.memGetInt(p) != expected) throw new AssertionError("Draw region " + region
+                            + " slot " + slot + " got " + MemoryUtil.memGetInt(p) + " expected " + expected);
+                }
+            }
+            completed[0]++;
+        });
+        down.download(stats, (p, size) -> {
+            if (MemoryUtil.memGetInt(p) != sections || MemoryUtil.memGetInt(p + 20) != sections * (65539 + 65538))
+                throw new AssertionError("GPU debug counters");
+            completed[0]++;
+        });
+        down.tick();
+        ctx.finishCaptureBatch();
+        if (completed[0] != 3) throw new AssertionError("Lost draw readbacks");
+        for (var pipeline : List.of(prep, generate, prefix, sorted)) pipeline.free();
+        for (var buffer : List.of(scene, draws, counts, data, visible, lookup, positions, buckets, stats)) buffer.free();
+        System.out.println("PASS Vulkan draw generation, prefix sort and counters, sections=" + sections);
+    }
+
+    private static void dispatch(VkFrameCtx ctx, VkShaderPipeline pipeline, VkBuffer... buffers) {
+        var cmd = ctx.cmd();
+        pipeline.bind(cmd);
+        try (var binder = pipeline.binder()) {
+            for (int i = 0; i < buffers.length; i++) {
+                if (i == 0 && buffers.length != 1) binder.ubo(0, buffers[0]);
+                else binder.ssbo(i, buffers[i]);
+            }
+            binder.push(cmd);
+        }
+        vkCmdDispatch(cmd, 1, 1, 1);
+        ctx.computeToComputeBarrier();
     }
 }
