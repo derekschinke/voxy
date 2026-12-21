@@ -26,6 +26,7 @@ public final class Gl41TerrainTest {
         checkModels();
         checkCoverage();
         checkSorting();
+        checkPriority();
         check(Gl41TerrainMesh.averageHeight(7, 0, 0, 0) == 7, "isolated surface");
         check(Gl41TerrainMesh.averageHeight(7, 3, 2, 4) == 4, "flowing edge");
         check(Gl41TerrainMesh.averageHeight(7, 3, 2, 8) == 8, "waterfall corner");
@@ -44,6 +45,21 @@ public final class Gl41TerrainTest {
             Files.writeString(out.resolve("translucent.frag"), translucent);
         }
         System.out.println("GL 4.1: verified 196608 face neighbors, 6144 border cells, model packing, shader inputs and fog scaling");
+    }
+
+    private static void checkPriority() {
+        double near = priority(1, -1, 2, 0);
+        double first = priority(0, -2, 4, 0);
+        double outer = priority(1, -1, 2, 4);
+        double low = priority(0, -2, -2, 0);
+        check(near < first && first < outer && outer < low, "coarse coverage and near detail priority");
+        for (int i = 1; i < 8; i++) {
+            check(priority(0, -2 + (i & 1), 4 + ((i >> 1) & 1), i >> 2) == first, "siblings must advance together");
+        }
+    }
+
+    private static double priority(int level, int x, int y, int z) {
+        return Gl41TerrainRenderer.meshPriority(WorldEngine.getWorldSectionId(level, x, y, z), .5, 195, .5, 32);
     }
 
     private static void checkSorting() {

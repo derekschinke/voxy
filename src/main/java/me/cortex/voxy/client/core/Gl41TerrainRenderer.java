@@ -495,6 +495,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         }
         nearby.clear();
         nearby.addAll(visible);
+        nearby.sort(Comparator.comparingDouble(key -> meshPriority(key, camera.x, camera.y, camera.z, vanilla)));
         updateCanopies();
         distant.clear();
         for (long key : keys) if (visible.add(key)) distant.add(key);
@@ -505,6 +506,23 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             entry.getValue().free();
             return true;
         });
+    }
+
+    // Keep the first coarse ring ahead of refinement. Promote only the
+    // boundary near the camera's elevation so distant terrain can still
+    // appear before underground or high-altitude detail. The eight siblings
+    // switch as a unit and must share the priority of their parent.
+    static double meshPriority(long key, double x, double y, double z, int vanilla) {
+        int level = WorldEngine.getLevel(key);
+        if (level != 0) {
+            int size = 32 << level;
+            return Math.hypot((WorldEngine.getX(key) + .5) * size - x, (WorldEngine.getZ(key) + .5) * size - z);
+        }
+        double dx = ((WorldEngine.getX(key) >> 1) + .5) * 64 - x;
+        double dy = ((WorldEngine.getY(key) >> 1) + .5) * 64 - y;
+        double dz = ((WorldEngine.getZ(key) >> 1) + .5) * 64 - z;
+        double edge = Math.hypot(Math.hypot(dx, dz) - vanilla, dy);
+        return vanilla + (edge <= 96 ? 96 : 640) + edge;
     }
 
     // A camera step can replace one coarse tile with many smaller tiles or
