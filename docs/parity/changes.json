@@ -1,46 +1,1359 @@
 {
   "runtime": {
-    "reference": "26.3 client and matching dependencies absent from the local Loom cache.",
-    "desktop-gl": "No supported display for a compute OpenGL client. See runtime/display.log.",
-    "apple-gl41": "No display exposed to SDL. See runtime/baseline-gl/client.log.",
-    "native-vulkan": "No native GPU exposed to this session.",
-    "moltenvk": "Zero Metal devices. See runtime/baseline-vk/client.log.",
-    "archive": "Six previous 26.4 sessions and two reload runs rechecked in runtime/archive-recheck.log. Historical captures only."
+    "reference": "26.3 source differential tests in current-model.log and current-mipper.log. No matching client or mods in the Loom cache. All fresh game comparisons use the 26.4 fork as control.",
+    "desktop-gl": "Mesa 23.3.1 llvmpipe GL 4.5. See verified-mods and verified-compute. final-sw24 is the earlier 0c15b7cf transition test. Native 4.6 and vendor drivers untested.",
+    "apple-gl41": "No native display. See runtime/display.log. CPU path on Mesa in verified-cpu and verified-iris, forced GL 4.1 context test in mac/software-gl41.log.",
+    "native-vulkan": "runtime/final-swift/client.log rejects the software device at Minecraft requirements. Vulkan commands and readbacks only in vulkan-attachment-validation.log.",
+    "moltenvk": "Zero Metal devices in runtime/display.log. No new MoltenVK game frame.",
+    "archive": "Historical 26.4 images remeasured in runtime/archive-recheck.log. Never transferred to this build as fresh results.",
+    "cases": "Each assessment supplies the shared intent, baseline, remediation, history and acceptance test. A case inherits that evidence plus the named renderer and Iris mode. A mode-independent algorithm test has no game-frame implication. See each history scope. Unavailable switch, driver and host combinations remain unverified.",
+    "packaged": "49abc165. See verified-build.log and verified-rebuild.log. Earlier runs named final-* tested 0c15b7cf. rc-* except rc-control tested efce55ab.",
+    "control": "rc-control launched the original dfcd3742 distribution. Identical bare-settled.steps is the matched camera control. See runtime/verified-vs-control.csv.",
+    "softwareProfiles": {
+      "cpu-absent": [
+        "verified-cpu",
+        "rc-rain",
+        "rc-control"
+      ],
+      "cpu-off": [
+        "rc-off",
+        "baseline-off2"
+      ],
+      "cpu-active": [
+        "verified-iris",
+        "final-mods",
+        "iris-rc1-photon"
+      ],
+      "compute-absent": [
+        "verified-mods",
+        "rc-compute"
+      ],
+      "compute-off": [
+        "final-sw24"
+      ],
+      "compute-active": [
+        "verified-compute",
+        "rc-compute-mods",
+        "final-sw24",
+        "round2-photon-low"
+      ]
+    },
+    "softwareScope": "Entries are relative to runtime/. They identify available sessions, not a pass for every feature. inputs.sha256 ties each to a JAR. Scope is the inspection or test named in review and history."
   },
-  "external": ["bu03","in36","in37","in38","in39","da25"],
-  "gl41Only": ["co08","co10","in08","re09","re11","re24","re26","mo05","mo06","mo07","mo08","mo09","mo10","mo11","mo12","mo18","mo23","mo28","mo29","ir07","ir10","ir18","ir26"],
-  "vulkanOnly": ["co13","co37","in43","re32","re34","re36","ir21","ir22"],
+  "external": [
+    "bu03",
+    "in36",
+    "in37",
+    "in38",
+    "in39",
+    "da25",
+    "x13",
+    "bu14",
+    "in32",
+    "in33",
+    "da39",
+    "in40",
+    "in41",
+    "in42",
+    "in43"
+  ],
+  "gl41Only": [
+    "co08",
+    "co10",
+    "in08",
+    "re09",
+    "re11",
+    "re24",
+    "re26",
+    "mo05",
+    "mo06",
+    "mo07",
+    "mo08",
+    "mo09",
+    "mo10",
+    "mo11",
+    "mo12",
+    "mo18",
+    "mo23",
+    "mo28",
+    "mo29",
+    "ir07",
+    "ir10",
+    "ir18",
+    "ir26",
+    "x08",
+    "x19"
+  ],
+  "vulkanOnly": [
+    "co13",
+    "co37",
+    "in43",
+    "re32",
+    "re34",
+    "re36",
+    "ir21",
+    "ir22",
+    "x14",
+    "x17"
+  ],
   "additional": [
-    {"id":"x01","category":"re","feature":"Staging allocation arithmetic","upstream":"GPU transfers must fit their target and staging buffer.","baseline":"Long offsets could wrap, and transfer sizes narrowed before validation.","discrepancy":"A request above 4 GiB could reserve a much smaller staging range.","forkSource":["client/core/rendering/util/IDeviceBuffer.java"]},
-    {"id":"x02","category":"re","feature":"Shader-off atmosphere after pack switching","upstream":"Revert to the ordinary terrain path when Iris is disabled.","baseline":"Archived GL and Vulkan shots differ in haze after shaders were switched off.","discrepancy":"Mean absolute RGB delta 20.7658, 35.4029% of pixels exceed 32 units in a channel.","forkSource":["client/core/Gl41TerrainRenderer.java"]}
+    {
+      "id": "x01",
+      "category": "re",
+      "feature": "Staging allocation arithmetic",
+      "upstream": "GPU transfers must fit their target and staging buffer.",
+      "baseline": "Long offsets could wrap, and transfer sizes narrowed before validation.",
+      "discrepancy": "A request above 4 GiB could reserve a much smaller staging range.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/rendering/util/IDeviceBuffer.java"
+      ]
+    },
+    {
+      "id": "x02",
+      "category": "re",
+      "feature": "Shader-off atmosphere after pack switching",
+      "upstream": "Revert to the ordinary terrain path when Iris is disabled.",
+      "baseline": "Archived GL and Vulkan shots differ in haze after shaders were switched off.",
+      "discrepancy": "Mean absolute RGB delta 20.7658, 35.4029% of pixels exceed 32 units in a channel.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java"
+      ]
+    },
+    {
+      "id": "x03",
+      "category": "re",
+      "feature": "GL 4.5 program startup",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "GLSL 4.60 required by the compute path.",
+      "discrepancy": "Supported 4.5 contexts could not compile terrain programs.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/gl/shader/Shader.java"
+      ]
+    },
+    {
+      "id": "x04",
+      "category": "da",
+      "feature": "Nested compression aliasing",
+      "upstream": "No separate audit row. Preserve world data and coordinate integrity.",
+      "baseline": "Same-codec layers could reuse a live work buffer.",
+      "discrepancy": "A cache fill could corrupt the data returned on a miss.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/common/config/storage/other/ReadonlyCachingLayer.java"
+      ]
+    },
+    {
+      "id": "x05",
+      "category": "da",
+      "feature": "Final biome resolution",
+      "upstream": "No separate audit row. Preserve world data and coordinate integrity.",
+      "baseline": "Ingestion sampled at noise-palette resolution.",
+      "discrepancy": "3,842 mismatches in 4,096 samples of a final palette.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/common/voxelization/WorldConversionFactory.java"
+      ]
+    },
+    {
+      "id": "x06",
+      "category": "co",
+      "feature": "Invalid storage configuration",
+      "upstream": "No separate audit row. Preserve existing settings.",
+      "baseline": "A parse failure could replace existing configuration.",
+      "discrepancy": "Invalid nested settings could open partial groups or crash.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/common/StorageConfigUtil.java"
+      ]
+    },
+    {
+      "id": "x07",
+      "category": "mo",
+      "feature": "Ocean grid with shaders off",
+      "upstream": "No separate audit row. Preserve continuous water surfaces.",
+      "baseline": "Combined translucent path drew overlapping water.",
+      "discrepancy": "Regular high-contrast lines appeared in the fixed ocean patch.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java"
+      ]
+    },
+    {
+      "id": "x08",
+      "category": "ir",
+      "feature": "Sky-only GL41 after distance change",
+      "upstream": "No separate audit row. Preserve visible terrain under Iris.",
+      "baseline": "Depth comparison inherited from the preceding pass.",
+      "discrepancy": "First frame passed depth queries while subsequent frames were empty at two chunks.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java"
+      ]
+    },
+    {
+      "id": "x09",
+      "category": "re",
+      "feature": "AMD depth probe isolation",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "Depth probe inherited state and leaked the active program.",
+      "discrepancy": "Forced Mesa runs gave false failures and changed GL state.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/gl/Capabilities.java"
+      ]
+    },
+    {
+      "id": "x10",
+      "category": "da",
+      "feature": "Persistent overlay migration",
+      "upstream": "No separate audit row. Preserve world data and coordinate integrity.",
+      "baseline": "Identity comparisons used raw bytes.",
+      "discrepancy": "A 5135 to 5136 upgrade made the next open fail on a legitimate mapping rewrite.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/common/config/storage/other/ReadonlyCachingLayer.java"
+      ]
+    },
+    {
+      "id": "x11",
+      "category": "da",
+      "feature": "Out-of-range Anvil coordinates",
+      "upstream": "No separate audit row. Preserve world data and coordinate integrity.",
+      "baseline": "Unbounded coordinates reached a masked key.",
+      "discrepancy": "A far-away region could alias a valid world section.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/commonImpl/importers/RegionReader.java"
+      ]
+    },
+    {
+      "id": "x12",
+      "category": "re",
+      "feature": "Eviction and sparse page growth",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "Fixed free-space threshold and fixed-size commitment increment.",
+      "discrepancy": "Small heaps could evict continuously or commit past the end.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/rendering/section/geometry/BasicSectionGeometryData.java"
+      ]
+    },
+    {
+      "id": "x13",
+      "category": "in",
+      "feature": "Replay proxy cache choice",
+      "upstream": "No separate audit row. Preserve world isolation.",
+      "baseline": "Only the cache root survived recording.",
+      "discrepancy": "A selected server entry could reopen a different cache on playback.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/mixin/flashback/MixinFlashbackMeta.java"
+      ]
+    },
+    {
+      "id": "x14",
+      "category": "re",
+      "feature": "Borrowed Vulkan attachments",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "A skipped frame could retain borrowed images.",
+      "discrepancy": "Fallback could access an old pack target and a same-layout load lacked a direct dependency.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java"
+      ]
+    },
+    {
+      "id": "x15",
+      "category": "re",
+      "feature": "Terrain after pack switch",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "Six-frame shots had foreground detail.",
+      "discrepancy": "Right hill missing after five switches. A positive sample query was insufficient.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/VoxyRenderSystem.java"
+      ]
+    },
+    {
+      "id": "x16",
+      "category": "re",
+      "feature": "Night and rain at low frame rates",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "Atmospheric interpolation extrapolates during long frames.",
+      "discrepancy": "Alternating black rain captures and very large fog distances in the slow renderer.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/mixin/minecraft/MixinAtmosphericFogEnvironment.java"
+      ]
+    },
+    {
+      "id": "x17",
+      "category": "re",
+      "feature": "Rollback after rejected blend configuration",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "A partial pipeline could leave a cached opaque handle with no translucent group.",
+      "discrepancy": "Late rendering could dereference an unallocated handle.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java"
+      ]
+    },
+    {
+      "id": "x18",
+      "category": "re",
+      "feature": "Renderer constructor rollback",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "Constructor failure released the world reference only.",
+      "discrepancy": "Worker threads and callbacks could survive a failed GL program.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/VoxyRenderSystem.java"
+      ]
+    },
+    {
+      "id": "x19",
+      "category": "re",
+      "feature": "Remote mountain arrival",
+      "upstream": "No separate audit row. Preserve complete rendering and resource ownership.",
+      "baseline": "Timed CPU distance tests showed textured foreground.",
+      "discrepancy": "The left ridge was still clear sky at both 8-chunk captures of the motion test.",
+      "forkSource": [
+        "src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java"
+      ]
+    }
   ],
   "limits": {
-    "bu03":"26.4 release uses Sodium 0.9.4. No matching 0.9.3 compatibility test.",
-    "in15":"26.4 login and spawn packets do not provide the old seed. Unknown resets behind one endpoint can collide.",
-    "in17":"The prior obfuscated seed and base directory are required to reopen a legacy database without guessing.",
-    "co10":"GL 4.1 retains the 512-chunk safety limit until a measured allocation budget replaces it.",
-    "in38":"The pinned Vivecraft metadata excludes 26.4. Per-eye captures remain unverified.",
-    "in39":"Pinned Nvidium requires a different game version and NVIDIA hardware.",
-    "ir18":"Apple GL 4.1 lacks native SSBO access. Arbitrary shader reads and writes cannot be handled by an unconditional uniform substitution.",
-    "co55":"Flat ocean is opt-in and remains a fixed-height approximation. The cap applies to serialized overlay payload.",
-    "mo36":"Fixed height overlay only. Normal fluid geometry is retained when admission reaches its limit."
+    "bu03": "26.4 release uses Sodium 0.9.4. No matching 0.9.3 compatibility test.",
+    "in15": "26.4 login and spawn packets do not provide the old seed. Unknown resets behind one endpoint can collide.",
+    "in17": "The prior obfuscated seed and base directory are required to reopen a legacy database without guessing.",
+    "co10": "GL 4.1 retains the 512-chunk safety limit until a measured allocation budget replaces it.",
+    "in38": "The pinned Vivecraft metadata excludes 26.4. Per-eye captures remain unverified.",
+    "in39": "Pinned Nvidium requires a different game version and NVIDIA hardware.",
+    "ir18": "Apple GL 4.1 lacks native SSBO access. Arbitrary shader reads and writes cannot be handled by an unconditional uniform substitution.",
+    "co55": "Flat ocean is opt-in and remains a fixed-height approximation. The cap applies to serialized overlay payload.",
+    "mo36": "Fixed height overlay only. Normal fluid geometry is retained when admission reaches its limit.",
+    "co13": "Controls follow the declared terrain patch. If the patch later fails to bind, the menu can lag the actual fallback.",
+    "co37": "Limits tested arithmetically and on 128 MiB Mesa. Sparse pages still need a supporting GL driver.",
+    "in16": "Opt-in server-list mapping. Automatic detection of a server reset or a switch within one connection remains absent.",
+    "in46": "Legacy GL Viewport and direct draws do not represent CPU or Vulkan backends. Integrations must branch by renderer.",
+    "in47": "37 declarations restored in the source index. See declarations.csv for the other 21. No promise of drop-in compatibility for every caller.",
+    "da59": "XZ decoder and decoded Zstandard streams remain bounded to 64 MiB. Six generated database combinations passed.",
+    "da62": "A single populated column preserved its 255 neighbors. Real mixed-version caches need replay.",
+    "mo21": "Dense group tests include 65,535 quads and GPU command generation. Larger pathological input and full scenes remain open.",
+    "re20": "Heap limits and sparse commitment bounds checked. Long device pressure and fragmentation runs still needed.",
+    "re24": "The CPU path uses frustum checks and loaded depth. No equivalent conservative CPU occlusion pyramid has been validated.",
+    "re29": "Vulkan visibility still lacks the same jitter hook as the final terrain vertices.",
+    "re34": "Subgroup acceleration stays disabled except for the explicit depth experiment. Full device-specific validation remains.",
+    "ir26": "GL41 masked-depth branch implemented. A pack toggling it in an identical live scene is still needed.",
+    "ir35": "Photon 1.3b default exceeds the Mesa shared-memory limit. SH_SKYLIGHT=false ran on both GL paths. Other packs remain unverified.",
+    "x15": "Temporary holes at six frames. Recheck warm-up on real hardware and compare far silhouettes after replay.",
+    "x16": "Six-frame Mesa recovery. Need high- and low-frame-rate comparisons on the physical backends.",
+    "x17": "No validation of a rejected pack in a live Vulkan client.",
+    "x19": "A 24-frame wait restored the eight-chunk ridge on 0c15b7cf but failed on 49abc165. The CPU scheduler still needs attention.",
+    "x18": "30 Mesa failures tested worker, callback and buffer cleanup. Renderer allocation stages simulated. Other unfinished components can still own private resources.",
+    "x12": "Hardware page operation unavailable. Arithmetic, stale error separation and persistent errors tested without a sparse device.",
+    "x14": "SwiftShader readbacks passed. Real pack rendering and presentation barriers need a live Vulkan device.",
+    "co33": "Counters implemented. Visual comparison with a live F3 overlay remains unverified.",
+    "co34": "Readback and timer lifetimes exercised in isolation. Physical device timestamps and F3 output unverified.",
+    "re35": "GL fluid edges and shared pass ordering improved. Overlap, depth ordering and cross-LOD intersections remain open.",
+    "ir25": "Clip and projection fixes verified on Mesa. Custom pack depth and native Vulkan export require paired tests.",
+    "re09": "Resize rollback tested on Vulkan fixtures. Multiple eye targets require a compatible VR runtime.",
+    "ir19": "Pack jitter still needs a matched visibility shift on Vulkan. Check edge coverage before changing culling.",
+    "ir31": "An angular water edge remains visible on compatibility GL with Photon. Pool brightness and material reflections remain unverified.",
+    "in08": "Partial GL startup and rejected Vulkan configurations tested under fault injection. Complete in-game failure and recovery sequences on native devices are still needed."
   },
   "actions": {
-    "in15":"Use a known world discriminator. Check reconnects to a proxy with two worlds and a reset.",
-    "co10":"Measure resident CPU and GPU bytes during motion. Implement and verify eviction under pressure before extending the range.",
-    "ir18":"Classify read-only blocks eligible for texture buffer conversion and exercise writable blocks on an SSBO-capable renderer.",
-    "re24":"Compare the cost and false occlusion rate of conservative CPU depth tiles against frustum-only selection."
+    "in15": "Use a known world discriminator. Check reconnects to a proxy with two worlds and a reset.",
+    "co10": "Measure resident CPU and GPU bytes during motion. Implement and verify eviction under pressure before extending the range.",
+    "ir18": "Classify read-only blocks eligible for texture buffer conversion and exercise writable blocks on an SSBO-capable renderer.",
+    "re24": "Compare the cost and false occlusion rate of conservative CPU depth tiles against frustum-only selection."
   },
   "updates": [
-    {"ids":"da46","commit":"06fbc042","status":"Verified improvement","current":"Restored 15 primitive and array entry points with native-order MemorySegment access.","test":"MemoryCopyTest","evidence":"first-pass.log"},
-    {"ids":"co20 co21 co22","commit":"2351955e","status":"Implemented, verification pending","current":"Completion and execution share a root. Paths round-trip through Brigadier and directory streams close.","test":"CommandSuggestionsTest","evidence":"first-pass.log"},
-    {"ids":"da15 da20 da21 da22 da23 da24 da26 da27 da28 da32","commit":"fc1e15c4","status":"Implemented, verification pending","current":"Storage integrity and round-trip checks, including failed-load recovery and LZ4 length validation.","test":"StorageRoundTripTest","evidence":"storage-after.log"},
-    {"ids":"co55 mo36","commit":"f3008813","status":"Implemented, verification pending","current":"Recording follows resident geometry. After 100,000 replacements payload was zero by default and 96 bytes when enabled.","test":"FlatWaterRegressionTest","evidence":"flat-water.log"},
-    {"ids":"ir21 ir22","commit":"d4572e7a","status":"Implemented, verification pending","backends":["native-vulkan","moltenvk"],"current":"Factor conversion, device limits and scaled attachments checked before pipeline use.","test":"VulkanParityTest","evidence":"first-pass.log"},
-    {"ids":"ir03 ir04 ir07 ir13 ir21 co08 in08","commit":"7d08c500","status":"Implemented, verification pending","current":"Validate shader bindings and pack inputs, include Apple GL in reload handling.","test":"IrisShaderPatchRegression covers parser behavior. Live toggles still required.","evidence":"first-pass.log"},
-    {"ids":"co37 re20","commit":"a398fd24","status":"Implemented, verification pending","backends":["native-vulkan","moltenvk"],"current":"Bound the configured geometry size by device storage limits.","test":"VulkanParityTest","evidence":"first-pass.log"},
-    {"ids":"bu05 bu16 bu17","commit":"df332d18","status":"Implemented, verification pending","current":"Clean Java 25 build and asset validation using pinned nested libraries. Gradle local lock socket denied.","test":"tools/offline-26.4.py","evidence":"first-pass.log"},
-    {"ids":"mo21","commit":"e195811b","status":"Implemented, verification pending","current":"Wider terrain index range and scratch checks. Verify all GPU consumers.","test":"MeshCapacityTest","evidence":"mesh-capacity.log"},
-    {"ids":"x01 re22","commit":"cafa70d4","status":"Implemented, verification pending","current":"Both APIs reject overflowing staging and target ranges before narrowing.","test":"TransferRangeTest","evidence":"src/dhTest/java/me/cortex/voxy/client/core/rendering/TransferRangeTest.java"}
-  ]
+    {
+      "ids": "da46",
+      "commit": "06fbc042",
+      "status": "Verified improvement",
+      "current": "Restored 15 primitive and array entry points with native-order MemorySegment access.",
+      "test": "MemoryCopyTest",
+      "evidence": "first-pass.log"
+    },
+    {
+      "ids": "co20 co21 co22",
+      "commit": "2351955e",
+      "status": "Implemented, verification pending",
+      "current": "Completion and execution share a root. Paths round-trip through Brigadier and directory streams close.",
+      "test": "CommandSuggestionsTest",
+      "evidence": "first-pass.log"
+    },
+    {
+      "ids": "da15 da20 da21 da22 da23 da24 da26 da27 da28 da32",
+      "commit": "fc1e15c4",
+      "status": "Implemented, verification pending",
+      "current": "Storage integrity and round-trip checks, including failed-load recovery and LZ4 length validation.",
+      "test": "StorageRoundTripTest",
+      "evidence": "storage-after.log"
+    },
+    {
+      "ids": "co55 mo36",
+      "commit": "f3008813",
+      "status": "Implemented, verification pending",
+      "current": "Recording follows resident geometry. After 100,000 replacements payload was zero by default and 96 bytes when enabled.",
+      "test": "FlatWaterRegressionTest",
+      "evidence": "flat-water.log"
+    },
+    {
+      "ids": "ir21 ir22 re02",
+      "commit": "d4572e7a",
+      "status": "Implemented, verification pending",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ],
+      "current": "Factor conversion, device limits and scaled attachments checked before pipeline use.",
+      "test": "VulkanParityTest",
+      "evidence": "first-pass.log"
+    },
+    {
+      "ids": "ir03 ir04 ir07 ir13 ir21 co08 in08",
+      "commit": "7d08c500",
+      "status": "Implemented, verification pending",
+      "current": "Validate shader bindings and pack inputs, include Apple GL in reload handling.",
+      "test": "IrisShaderPatchRegression covers parser behavior. Live toggles still required.",
+      "evidence": "first-pass.log"
+    },
+    {
+      "ids": "co37 re20",
+      "commit": "a398fd24",
+      "status": "Implemented, verification pending",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ],
+      "current": "Bound the configured geometry size by device storage limits.",
+      "test": "VulkanParityTest",
+      "evidence": "first-pass.log"
+    },
+    {
+      "ids": "bu05 bu16 bu17",
+      "commit": "df332d18",
+      "status": "Implemented, verification pending",
+      "current": "Clean Java 25 build and asset validation using pinned nested libraries. Gradle local lock socket denied.",
+      "test": "tools/offline-26.4.py",
+      "evidence": "first-pass.log"
+    },
+    {
+      "ids": "mo21",
+      "commit": "e195811b",
+      "status": "Implemented, verification pending",
+      "current": "Wider terrain index range and scratch checks. Verify all GPU consumers.",
+      "test": "MeshCapacityTest",
+      "evidence": "mesh-capacity.log"
+    },
+    {
+      "ids": "x01 re22",
+      "commit": "cafa70d4",
+      "status": "Implemented, verification pending",
+      "current": "Both APIs reject overflowing staging and target ranges before narrowing.",
+      "test": "TransferRangeTest",
+      "evidence": "verified-build.log"
+    },
+    {
+      "ids": "in45 in46 in47 mo02 mo03 re22",
+      "commit": "12d72cbb",
+      "status": "Implemented, verification pending",
+      "current": "GL upload and download overloads, world provider defaults and atlas entry points restored.",
+      "test": "LegacyInterfaceTest",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "in46 in47",
+      "commit": "2d9b2825",
+      "status": "Implemented, verification pending",
+      "current": "Factory accepts the portable constructor and legacy ModelStore overload. Per-declaration disposition is in declarations.csv.",
+      "test": "LegacyInterfaceTest and parity-surface.py",
+      "evidence": "surface.log"
+    },
+    {
+      "ids": "co02 co03 co09 co11 co12 co14 co15 co17 co19 in09",
+      "commit": "4cb51d41",
+      "status": "Implemented, verification pending",
+      "current": "Clamp invalid values and preserve all 101 slider positions. Reload retries failed storage startup.",
+      "test": "ConfigRegressionTest and live reload",
+      "evidence": "runtime/mods-check2/client.log"
+    },
+    {
+      "ids": "co13 in05 in07",
+      "commit": "0c15b7cf",
+      "status": "Implemented, verification pending",
+      "current": "Guard compositor availability by patch presence. Allow a null engine during shutdown.",
+      "test": "ConfigRegressionTest checks four setting combinations.",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "co16 in13 in14 in15 in16 in17 in18 in19 in20 in21 da18 x06",
+      "commit": "786dcd0a",
+      "status": "Implemented, verification pending",
+      "current": "Use explicit saved-server names when configured. Keep old seed fallback and retain malformed or newer config bytes.",
+      "test": "WorldIdentityTest and StorageConfigTest",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "co16 da18 da19 da31 da33 x06",
+      "commit": "3effdcf2",
+      "status": "Implemented, verification pending",
+      "current": "Check nested config fields before opening databases. Refuse unimplemented routing.",
+      "test": "StorageConfigTest",
+      "evidence": "storage-structure.log"
+    },
+    {
+      "ids": "in36 in37 x13",
+      "commit": "20814118",
+      "status": "Blocked by external dependency",
+      "current": "Read and write optional proxy identity in replay metadata. Old recordings still read.",
+      "test": "WorldIdentityTest uses an in-memory metadata double. Live replay unavailable.",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "in01 in03 re01 re02 re32",
+      "commit": "fd69aeb5",
+      "status": "Implemented, verification pending",
+      "current": "Recognize core GL 4.6 draw count and prevent repeated renderer startup.",
+      "test": "GL startup and source check. Core 4.6 driver needed.",
+      "evidence": "runtime/rc1-mods/client.log",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "in03 re02 re03 in08 x03",
+      "commit": "784358e5",
+      "status": "Implemented, verification pending",
+      "current": "GLSL 4.50 with ARB draw parameters now starts on Mesa.",
+      "test": "Gl45Test and real client startup",
+      "evidence": "runtime/settled-desktop/client.log",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "in03 re08 re10 x09",
+      "commit": "477c0ab0",
+      "status": "Implemented, verification pending",
+      "current": "Restore caller state after successful depth checks and shader failures.",
+      "test": "DepthProbeTest forced 120 successes and three compile failures.",
+      "evidence": "amd-probe-after.log",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "co37 re20 re21 x12",
+      "commit": "920fccd4",
+      "status": "Implemented, verification pending",
+      "current": "Validate the GL override and scale the eviction reserve for both GPU architectures.",
+      "test": "LegacyInterfaceTest and 128 MiB desktop client",
+      "evidence": "runtime/rc1-mods/client.log"
+    },
+    {
+      "ids": "co37 re20 re21 x12",
+      "commit": "4ea29d8c",
+      "status": "Implemented, verification pending",
+      "current": "Use the reported page size, clamp to the last byte and update commitment only after GL success.",
+      "test": "SparseGeometryTest, three buffer and page sizes. No physical sparse driver.",
+      "evidence": "verified-build.log",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "co33 co34 re47 re48",
+      "commit": "40fb311e",
+      "status": "Implemented, verification pending",
+      "current": "Vulkan per-level counters and timer added.",
+      "test": "Compute readback with several batch sizes",
+      "evidence": "vulkan-attachment-validation.log",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ]
+    },
+    {
+      "ids": "in22 in23 in32 in33 da01 da02 da14 da35 da36 da37 da38 da39 da42",
+      "commit": "a43ca194",
+      "status": "Implemented, verification pending",
+      "current": "Snapshots preserve blocks and lights. Duplicate pending work is coalesced and drained before shutdown.",
+      "test": "WorldImportTest, 100 snapshots and 512 overlapping updates. Chunky mixins need an installed target.",
+      "evidence": "ingestion.log"
+    },
+    {
+      "ids": "da05 da06 da21",
+      "commit": "0ae1fdf8",
+      "status": "Implemented, verification pending",
+      "current": "Keep unknown state records intact and publish IDs only after write acceptance.",
+      "test": "WorldImportTest",
+      "evidence": "world-mapping.log"
+    },
+    {
+      "ids": "da07 da09 in22 da54 x05",
+      "commit": "333b1cd9",
+      "status": "Implemented, verification pending",
+      "current": "Resolve final biome palettes at block scale. Preserve noise palette behavior.",
+      "test": "BiomeSamplingTest",
+      "evidence": "biome-sampling.log"
+    },
+    {
+      "ids": "da27 da28 da32 x04",
+      "commit": "74997471",
+      "status": "Implemented, verification pending",
+      "current": "Separate nested compression work buffers. All four same-codec miss and hit probes passed.",
+      "test": "StorageRoundTripTest and independent CacheProbe",
+      "evidence": "iris/review-cache-after.log"
+    },
+    {
+      "ids": "co23 co24 co25 co27 da41 da42 da48 da49 da50 da51 da53 da54",
+      "commit": "4c679172",
+      "status": "Implemented, verification pending",
+      "current": "Stream region payloads within a byte budget, close readers and separate overlapping import lifetimes.",
+      "test": "ImportLifecycleTest and WorldImportTest",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "da16 da17 da55 da56 da57 da58 da59 da60 da61 da62 da63 da64 da65 co26",
+      "commit": "aa7362cf",
+      "status": "Implemented, verification pending",
+      "current": "Bound streaming Zstandard decoding and merge sparse columns. Drain recursive saves.",
+      "test": "WorldImportTest with six codec/format pairs, SaveRaceTest and DHColumnReaderTest",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "da21 da32 x10",
+      "commit": "1a046491",
+      "status": "Implemented, verification pending",
+      "current": "Accept migrated mappings with the same decoded identity. Reject conflicting states on the same ID.",
+      "test": "WorldImportTest opens twice",
+      "evidence": "cache-migration-after.log"
+    },
+    {
+      "ids": "da03 da49 da50 da51 x11",
+      "commit": "d87a1286",
+      "status": "Implemented, verification pending",
+      "current": "Reject coordinates beyond the signed 25-bit chunk range before section masking.",
+      "test": "ImportLifecycleTest exact endpoints and adjacent values",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "da30 da31 da32",
+      "commit": "9bb0a07c",
+      "status": "Implemented, verification pending",
+      "current": "Close previously opened children on failure and require a clear majority across conflicting replicas.",
+      "test": "StorageRoundTripTest",
+      "evidence": "storage-fragments.log"
+    },
+    {
+      "ids": "mo01 mo02 mo03 mo04 mo22 mo25 ir11",
+      "commit": "6616a4b3",
+      "status": "Implemented, verification pending",
+      "current": "Keep material and light distinctions in the cache and bound biome uploads.",
+      "test": "ModelIdentityTest",
+      "evidence": "model-identity.log"
+    },
+    {
+      "ids": "mo01 mo02 mo03",
+      "commit": "58439324",
+      "status": "Implemented, verification pending",
+      "current": "Recheck completed bake under lock. Restore caller texture unpack and PBO bindings.",
+      "test": "ModelIdentityTest and Gl41OffscreenTest",
+      "evidence": "model-upload.log"
+    },
+    {
+      "ids": "mo05 mo06 mo07 mo08 mo09 mo10 mo11 mo12 mo14 mo18 mo19 mo23 mo25 mo26 mo28 mo29 mo31 mo32 mo33 mo34 ir10 ir11 ir12 re33",
+      "commit": "984a3c3b",
+      "status": "Implemented, verification pending",
+      "current": "Use baked positions, actual atlas UVs, tint, layers and direction. Emit waterlogged geometry and neighbor planes. Coarse and dynamic models remain approximations.",
+      "test": "Gl41TerrainTest, offscreen draws and disposable deck scene",
+      "evidence": "runtime/mac-fluid-1/client.log",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "re33 re35 mo28 mo29 mo30 mo33 mo34",
+      "commit": "b9a03488",
+      "status": "Implemented, verification pending",
+      "current": "Sort translucent planes by view direction and reconstruct fluid corners. Intersections require review.",
+      "test": "Gl41TerrainTest and material captures",
+      "evidence": "runtime/mac-fluid-1/client.log",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "re08 re26 re27 re28 re37 in27 mo35",
+      "commit": "e964ac3e",
+      "status": "Implemented, verification pending",
+      "current": "Mask reported built Sodium sections and follow the current clip convention.",
+      "test": "Gl41TerrainTest and depth captures",
+      "evidence": "mac/software-gl41.log",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "co33 co34 re47 re48 ir06 ir11",
+      "commit": "df31eff8",
+      "status": "Implemented, verification pending",
+      "current": "Refresh material IDs without rebuilding meshes. Expose per-level accounting and nonblocking timing.",
+      "test": "Three Mesa GL context cycles",
+      "evidence": "mac/software-gl41.log",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "re12 re14 re15 re16 re17 mo18 x19",
+      "commit": "7160eec4",
+      "status": "Implemented, verification pending",
+      "current": "Prioritize siblings at the near boundary. Deck recovered after distance change. Timed ridge visibility still varies.",
+      "test": "Compare fixed deck, rain and distant ridge shots",
+      "evidence": "runtime/mac-priority-3/client.log",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "mo24 mo28 mo36",
+      "commit": "8c195099",
+      "status": "Implemented, verification pending",
+      "current": "Restore biome on waterlogged face paths and anchor the optional ocean to camera sections.",
+      "test": "Model coverage and water probes",
+      "evidence": "water-coverage.log"
+    },
+    {
+      "ids": "mo21 mo20 re31 re33 re38",
+      "commit": "b6daef4c",
+      "status": "Implemented, verification pending",
+      "current": "Carry full dense group counts through CPU packing, shader offsets and draw consumers.",
+      "test": "MeshCapacityTest and draw readback",
+      "evidence": "vulkan-compute-clean.log"
+    },
+    {
+      "ids": "mo35 re26 re27",
+      "commit": "0d08e334",
+      "status": "Implemented, verification pending",
+      "current": "Sodium coverage reads the full translucent count.",
+      "test": "Coverage shader checks and buffer fixtures",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "mo29 mo34 mo35 x07",
+      "commit": "8f3c80eb",
+      "status": "Implemented, verification pending",
+      "current": "Remove overlapping water in the combined transparent pass. Ocean row variation declined in both camera positions.",
+      "test": "Compare ridge and short ocean crops with gl45-1",
+      "evidence": "runtime/water-grid-1/client.log"
+    },
+    {
+      "ids": "re43 re44 re45 x02",
+      "commit": "d1635525",
+      "status": "Implemented, verification pending",
+      "current": "Align atmospheric fog scaling. Edited GL images still differ from the control.",
+      "test": "Fixed ridge with Iris disabled",
+      "evidence": "runtime/off.csv"
+    },
+    {
+      "ids": "re22 re23 re31 re32",
+      "commit": "17dea401",
+      "status": "Implemented, verification pending",
+      "current": "Use complete GL command slices and forward Vulkan cube offsets.",
+      "test": "LOD compute validation and command readbacks",
+      "evidence": "vulkan-compute-clean.log"
+    },
+    {
+      "ids": "re16 re20 re23 re30 re31 re32",
+      "commit": "b6e060e5",
+      "status": "Implemented, verification pending",
+      "current": "Bound shader queues and respect indirect feature limits.",
+      "test": "VulkanParityTest, shader matrix and native command fixture",
+      "evidence": "vulkan-attachment-validation.log"
+    },
+    {
+      "ids": "re31 re32 re33 re48",
+      "commit": "2506e93f",
+      "status": "Implemented, verification pending",
+      "current": "Read back counters, ordering, and draw commands on an ICD.",
+      "test": "VulkanComputeRegression",
+      "evidence": "vulkan-attachment-validation.log",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ]
+    },
+    {
+      "ids": "re03 re10 re22 ir06",
+      "commit": "d74d937b",
+      "status": "Implemented, verification pending",
+      "current": "Fence staging and descriptors to submissions and release partial pipelines.",
+      "test": "VulkanComputeRegression and VulkanParityTest",
+      "evidence": "vulkan-attachment-validation.log",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ]
+    },
+    {
+      "ids": "re09 re10 re22 ir22",
+      "commit": "b164115d",
+      "status": "Implemented, verification pending",
+      "current": "Roll back partial image sets on resize and exercise queue pressure.",
+      "test": "Four contexts and 512 software Vulkan submissions",
+      "evidence": "vulkan-attachment-validation.log",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ]
+    },
+    {
+      "ids": "re05 re10 re35 ir23 ir27 x14",
+      "commit": "c879a00a",
+      "status": "Implemented, verification pending",
+      "current": "Use frame-local targets and synchronize attachment stores before subsequent loads.",
+      "test": "Six dynamic scopes per context, D32 and RGBA8 readback",
+      "evidence": "vulkan-attachment-validation.log",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ]
+    },
+    {
+      "ids": "mo36 re35",
+      "commit": "ab193272",
+      "status": "Implemented, verification pending",
+      "current": "Use active fluid depth and stencil defaults for optional overlay.",
+      "test": "VulkanParityTest",
+      "evidence": "final-build.log",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ]
+    },
+    {
+      "ids": "ir13 ir14 ir17 ir22 ir23 ir24 ir26 ir27",
+      "commit": "e3240467",
+      "status": "Implemented, verification pending",
+      "current": "Handle masked depth, grouped uniform layout, dynamic views and scaled attachments.",
+      "test": "IrisShaderPatchRegression and GL shader tests",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "ir15 ir25 ir27 re07 re08",
+      "commit": "fb233a38",
+      "status": "Implemented, verification pending",
+      "current": "Respect the current GL clip range when projecting terrain and exporting depth.",
+      "test": "Controlled depth diagnostic",
+      "evidence": "iris/clip-comparison.csv",
+      "backends": [
+        "desktop-gl",
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "re08 ir25 ir26 x08",
+      "commit": "1160b239",
+      "status": "Implemented, verification pending",
+      "current": "Derive reverse Z from the game projection across empty cutout passes. Both forest regions recovered.",
+      "test": "Two-chunk diagnostic and repeat without probes",
+      "evidence": "iris/clip-comparison.csv",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "ir16 ir20 ir21 re07",
+      "commit": "1b86b46a",
+      "status": "Implemented, verification pending",
+      "current": "Use the clamped far plane and inherit blend defaults on each active output.",
+      "test": "IrisShaderPatchRegression and Mesa offscreen links",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "bu16 bu17 bu18",
+      "commit": "a61cb758",
+      "status": "Implemented, verification pending",
+      "current": "CI includes shader tools and registry-backed imports. Hosted workflow not run.",
+      "test": "Local equivalents in offline-26.4.py",
+      "evidence": "final-build.log"
+    },
+    {
+      "ids": "x15 ir06",
+      "commit": "0c15b7cf",
+      "status": "Investigating",
+      "current": "Six-frame gaps, followed by visible right hill after 24 rendered frames in the earlier build.",
+      "test": "Controlled switch and reload",
+      "evidence": "runtime/README.md",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "x16",
+      "commit": "7160eec4",
+      "status": "Investigating",
+      "current": "Slow rain captures alternate between lit and black. Recorded extreme fog interpolation.",
+      "test": "Repeated 8 to 2 chunk rain capture",
+      "evidence": "runtime/mac-priority-3/client.log",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "x17 x18",
+      "commit": "0c15b7cf",
+      "status": "Investigating",
+      "current": "Independent integration review identified incomplete rollback.",
+      "test": "Inject failures after partial construction and check cleanup.",
+      "evidence": "docs/parity/README.md"
+    },
+    {
+      "ids": "x16 re43 re46",
+      "commit": "5b8af32e",
+      "status": "Implemented, verification pending",
+      "current": "Bound only the rain interpolation step while Voxy is rendering. Six visible motion frames after the fix versus three previously.",
+      "test": "mac/check-rain.py",
+      "evidence": "runtime/mac-rain-bounded/client.log"
+    },
+    {
+      "ids": "x17 in08 ir05 ir21",
+      "commit": "1490e20d",
+      "backends": [
+        "native-vulkan",
+        "moltenvk"
+      ],
+      "status": "Implemented, verification pending",
+      "current": "Invalidate incomplete groups and defer key publication. Release every successfully created pipeline before fallback.",
+      "test": "VulkanParityTest, 17 test handles plus the separate software Vulkan readback",
+      "evidence": "vulkan-fallback-validation.log"
+    },
+    {
+      "ids": "x18 re03 re10 in08",
+      "commit": "efce55ab",
+      "status": "Implemented, verification pending",
+      "current": "Undo successful allocations, stop workers and detach callbacks after a failed GL constructor.",
+      "test": "30 forced program failures on Mesa, including previous SSBO state",
+      "evidence": "gl-rollback-mesa.log",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "x18 re03 re10",
+      "commit": "49abc165",
+      "status": "Implemented, verification pending",
+      "current": "Track each MDIC shader and buffer from creation and unwind in reverse order after failure.",
+      "test": "LegacyInterfaceTest injects failure at each of ten resource boundaries.",
+      "evidence": "verified-build.log",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "x12 re20",
+      "commit": "49abc165",
+      "status": "Implemented, verification pending",
+      "current": "Separate logged prior errors from sparse page results. Detect a persistent error without looping indefinitely.",
+      "test": "SparseGeometryTest",
+      "evidence": "verified-build.log",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "x19",
+      "commit": "0c15b7cf",
+      "status": "Investigating",
+      "current": "After 24 frames at eight chunks the peak returned in both views. The smaller spire at two chunks also disappears on the old control.",
+      "test": "Peak.java against the matched camera",
+      "evidence": "runtime/peak.csv",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "bu01 bu02 bu04 bu05 bu06 bu07 bu09 bu10 bu13 bu16 bu17",
+      "commit": "49abc165",
+      "status": "Implemented, verification pending",
+      "current": "Two identical builds from clean Git archives with verified pinned dependencies and 24 regression entry points. See runtime table for actual client scope.",
+      "test": "offline-26.4.py and disposable launch",
+      "evidence": "verified-rebuild.log"
+    },
+    {
+      "ids": "co01 co08 co19 in06 in34 in35 ir07",
+      "commit": "efce55ab",
+      "status": "Implemented, verification pending",
+      "current": "Loaded Lithium and Mod Menu. Created Sodium video screen, checked rendering off and on, invoked reload and captured both states after reactivation.",
+      "test": "extras-driver and extras.steps with Unbound",
+      "evidence": "runtime/rc-compute-mods/client.log",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "co01 co08 co19 in06 in34 in35 ir07",
+      "commit": "0c15b7cf",
+      "status": "Implemented, verification pending",
+      "current": "The compatibility path on Mesa loaded both mods, verified Unbound, applied both rendering states and reloaded. Apple hardware remains untested.",
+      "test": "extras-driver and extras.steps",
+      "evidence": "runtime/final-mods/client.log",
+      "backends": [
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "ir06 ir08 x15",
+      "commit": "0c15b7cf",
+      "status": "Implemented, verification pending",
+      "current": "Seven live shader checks and six textured views after 24 frames. Unbound changed above threshold after reload.",
+      "test": "verify-switch.py and audit-views.py",
+      "evidence": "runtime/final-sw24-states.csv",
+      "backends": [
+        "desktop-gl"
+      ]
+    },
+    {
+      "ids": "ir35",
+      "commit": "920fccd4",
+      "status": "Implemented, verification pending",
+      "current": "Photon 1.3b with SH_SKYLIGHT=false rendered on both GL paths. The default requires more shared memory than Mesa exposed.",
+      "test": "Compare supported setting with the default failure",
+      "evidence": "runtime/README.md",
+      "backends": [
+        "desktop-gl",
+        "apple-gl41"
+      ]
+    },
+    {
+      "ids": "da10 da11 da12 da13",
+      "commit": "49abc165",
+      "status": "Investigating",
+      "current": "Default block and biome choices matched for 65,536 reductions. The opposing-light and optional fluid policies differ deliberately.",
+      "test": "mipper.py pinned to 49abc165",
+      "evidence": "current-mipper.log"
+    },
+    {
+      "ids": "mo13 mo17 mo22",
+      "commit": "49abc165",
+      "status": "Investigating",
+      "current": "Upstream helper differential passed on generated planes, textures, tint masks and mip colors. Full modded model output remains open.",
+      "test": "model-compare.sh with the reference and tested source",
+      "evidence": "current-model.log"
+    },
+    {
+      "ids": "x04",
+      "commit": "74997471",
+      "status": "Verified improvement",
+      "current": "Nested cache probes pass without aliasing.",
+      "test": "Compare four LZ4/Zstandard hits and misses.",
+      "evidence": "iris/review-cache-after.log"
+    },
+    {
+      "ids": "x05",
+      "commit": "333b1cd9",
+      "status": "Verified improvement",
+      "current": "Zero mismatches across the 4,096-cell final palette.",
+      "test": "BiomeSamplingTest",
+      "evidence": "biome-sampling.log"
+    },
+    {
+      "ids": "x10",
+      "commit": "1a046491",
+      "status": "Verified improvement",
+      "current": "Migrated mappings reopen. A different state on the same ID is rejected.",
+      "test": "WorldImportTest",
+      "evidence": "cache-migration-after.log"
+    },
+    {
+      "ids": "x11",
+      "commit": "d87a1286",
+      "status": "Verified improvement",
+      "current": "Out-of-range inputs fail before the signed key wraps.",
+      "test": "ImportLifecycleTest",
+      "evidence": "verified-build.log"
+    },
+    {
+      "ids": "x19",
+      "commit": "49abc165",
+      "status": "Investigating",
+      "backends": [
+        "apple-gl41"
+      ],
+      "current": "The 24-frame repeat on Mesa yielded 0% peak texture at first load and 29.55% on return, against 81.37% in the matched baseline.",
+      "test": "Peak.java with identical inputs except voxy.jar",
+      "evidence": "runtime/verified-peaks.csv"
+    },
+    {
+      "ids": "bu06 bu07 bu09 bu10 bu13",
+      "commit": "49abc165",
+      "status": "Implemented, verification pending",
+      "current": "The packaged client loaded the access widener, 48 mixin registrations and 15 bundled libraries. Optional target-specific and server paths require separate tests.",
+      "test": "Class and archive checks plus recorded game startup",
+      "evidence": "verified-build.log"
+    }
+  ],
+  "reviews": [
+    {
+      "ids": "bu01 bu02 bu03 bu04 bu06 bu07 bu09",
+      "test": "Inspect the built manifest, then load the 26.4 Fabric client with Sodium and each Iris state.",
+      "evidence": "runtime/README.md",
+      "next": "Repeat on supported native devices and test earliest allowed Loader, API and Iris versions. No 26.4 Sodium 0.9.3 in cache."
+    },
+    {
+      "ids": "bu05 bu16 bu17 bu18",
+      "test": "Compile two Git archives, run every registered regression, shader matrix and compare distribution bytes.",
+      "evidence": "verified-build.log",
+      "next": "Run the normal Loom build and hosted workflow in a socket-capable environment. Verify platform classifier outputs."
+    },
+    {
+      "ids": "bu08",
+      "test": "Check live pack uniform reads, declarations and reload against the Iris 1.12.4 pipeline.",
+      "evidence": "docs/parity/iris.md",
+      "next": "Exercise other compatible Iris builds and external uniform setters."
+    },
+    {
+      "ids": "bu10 bu11 bu12 bu13",
+      "test": "Verify nested library contents and startup. Reopen generated LMDB and RocksDB databases.",
+      "evidence": "verified-build.log",
+      "next": "Repeat native loading, codec and disk tests on Windows, Linux, x86-64 and the additional architectures."
+    },
+    {
+      "ids": "bu14 in32 in33 da39",
+      "test": "Inspect optional Chunky target selection, ingest snapshots and teardown. Archived integration is baseline only.",
+      "evidence": "docs/parity/storage.md",
+      "next": "Load a compatible Chunky release. Pregenerate a fixed square, interrupt, reconnect and compare persisted sections."
+    },
+    {
+      "ids": "bu15",
+      "test": "Compare benchmark source and JMH selection in build.gradle. Game timing is recorded separately.",
+      "evidence": "runtime/README.md",
+      "next": "Run JMH on matched hosts with isolated forks and warmups. Do not infer throughput from game launch time."
+    },
+    {
+      "ids": "bu19",
+      "test": "Inspect distribution contents, license and configuration instructions.",
+      "evidence": "verified-build.log",
+      "next": "Verify installation in a fresh profile using the packaged dependency ranges."
+    },
+    {
+      "ids": "co01 co03 co04 co08 in06 in34 in35 da08",
+      "test": "Create Mod Menu screen, apply Sodium render disable and enable, reload with Lithium loaded, and verify active renderer state.",
+      "evidence": "runtime/final-mods/client.log",
+      "next": "Repeat with main enable, all resets, palette conversions and every optional-mod combination. Screen creation alone does not test all controls."
+    },
+    {
+      "ids": "co02 co05 co06 co07 co09 co11 co12 co13 co14 co15",
+      "test": "ConfigRegressionTest checks upstream defaults, enum round trips, sanitization, all 101 subdivision values and compositor gates.",
+      "evidence": "verified-build.log",
+      "next": "Save and reopen each UI value, test apply and cancel under active and failed pack bindings, and verify worker count updates."
+    },
+    {
+      "ids": "co10 re11 re12 re13 re14 re15 re16",
+      "test": "Compare timed and settled captures after vanilla distance changes. Test CPU selection and sibling mesh ordering.",
+      "evidence": "docs/parity/gl41.md",
+      "next": "Trace Voxy section radius and subdivision under movement. Confirm no missing patches, bounded memory and frame times at the cap before extending it."
+    },
+    {
+      "ids": "co16 in21 da18 da19",
+      "test": "StorageConfigTest validates version, required children and unchanged malformed files.",
+      "evidence": "docs/parity/storage.md",
+      "next": "Test a legacy profile with multiple delegates and deficient permissions without changing source bytes."
+    },
+    {
+      "ids": "co17",
+      "test": "Check every literal translatable key against en_us and test locale-independent enum names.",
+      "evidence": "surface.log",
+      "next": "Exercise dynamic keys, format parameters and fallback in a non-English client. No language pack added."
+    },
+    {
+      "ids": "co18 co19",
+      "test": "Compare client command tree tokens and invoke reload in the game.",
+      "evidence": "runtime/mods-check2/client.log",
+      "next": "Check chat feedback with disabled instance, malformed settings, no world, and missing optional mods."
+    },
+    {
+      "ids": "co20 co21 co22 in24",
+      "test": "CommandSuggestionsTest checks identical roots, quoting, nested names and actual Brigadier parsing.",
+      "evidence": "verified-build.log",
+      "next": "Request completions in the client and import a real Bobby directory with equivalent names and contents."
+    },
+    {
+      "ids": "co23 co24 co25 co26 co27",
+      "test": "Check command argument names and run region, ZIP, DH and cancellation fixtures.",
+      "evidence": "docs/parity/storage.md",
+      "next": "Drive each command through live chat and verify progress, refusal of overlaps, completion and reopening."
+    },
+    {
+      "ids": "co28 co29 co30 co31 re49",
+      "test": "Compare literals and inspect debug registration, developer gate and keyboard handling.",
+      "evidence": "surface.log",
+      "next": "Trigger repair on an intentionally damaged disposable cache. Check resize, leave and occlusion hotkeys from both states."
+    },
+    {
+      "ids": "co32 co33 co34 re47 re48",
+      "test": "Verify F3 registration, software Vulkan readback and scoped GL timer management.",
+      "evidence": "docs/parity/vulkan.md",
+      "next": "Record rendered F3 pages on each backend. Compare level totals with draw buffers and check timestamp availability."
+    },
+    {
+      "ids": "co35 co36 co38 co39 co40 co41 co42 co43 co44 co45 co46 co47 co48 co49 co50 co51 co52 co53 co54",
+      "test": "Re-index all property reads and compare upstream and baseline names. See properties.csv for paths.",
+      "evidence": "surface.log",
+      "next": "Toggle the named property group in isolation and verify actual output and default-off cost. Name retention alone is insufficient."
+    },
+    {
+      "ids": "co37 re20 re21",
+      "test": "Exercise budget, alignment and range edge cases. Use a 128 MiB GL storage block in game.",
+      "evidence": "runtime/rc1-mods/client.log",
+      "next": "Stress fragmented allocations and eviction on sparse hardware and monitor memory over many resizes."
+    },
+    {
+      "ids": "co55 mo36",
+      "test": "FlatWaterRegressionTest repeated replacement, disabled and enabled tracking, concurrent snapshots and shutdown.",
+      "evidence": "flat-water.log",
+      "next": "Run the optional overlay through large real Vulkan world changes and record driver allocations and frame cost."
+    },
+    {
+      "ids": "in01 in02 in03 in04 in05 in07 in09 in10 re01 re02 re03 re04",
+      "test": "Follow the Fabric session from client creation through terrain draws, dimension changes, world release and process shutdown.",
+      "evidence": "runtime/README.md",
+      "next": "Inject login and lock failures and repeat world reentry under each native backend. No simultaneous game process lock test."
+    },
+    {
+      "ids": "in08",
+      "test": "Exercise GL construction failure and Vulkan partial creation teardown. Rejected shaders need a usable fallback.",
+      "evidence": "docs/parity/vulkan.md",
+      "next": "Repeat with a broken pack on a live client, reload a good pack and verify no retained threads, targets or callbacks."
+    },
+    {
+      "ids": "in11 da40",
+      "test": "Compare common initializer and client factory. No dedicated remote delivery protocol in either implementation.",
+      "evidence": "docs/parity/storage.md",
+      "next": "Verify a dedicated-server boot with client-only mods absent. Do not infer remote LOD delivery from singleplayer."
+    },
+    {
+      "ids": "in12 in13 in14 in15 in16 in17 in18 in19 in20 da38",
+      "test": "WorldIdentityTest and CachePathCheck cover seed, names, dimensions, reserved addresses and Realms metadata.",
+      "evidence": "current-cache.log",
+      "next": "Verify actual Realms login, multiplayer reset, distinct proxies and deliberate legacy migration on copies. An unseen reset lacks an identifier."
+    },
+    {
+      "ids": "in22 in23 da35 da36 da37",
+      "test": "WorldImportTest checks repeated snapshots and shutdown persistence. Compare copied blocks and light arrays.",
+      "evidence": "ingestion.log",
+      "next": "Exercise live unload, incomplete lighting and edits while ingestion and imports target the same region."
+    },
+    {
+      "ids": "in25 in26 in27 in28 in29 in30 in31 re17 re18 re19 re26 re27 re28",
+      "test": "Run child, empty-node, duplicate-request and boundary fixtures and inspect mixed vanilla and distant meshes.",
+      "evidence": "docs/parity/gl41.md",
+      "next": "Remove a border block, hide an uploaded section, toggle fade and compare fallback visible lists during motion."
+    },
+    {
+      "ids": "in36 in37",
+      "test": "WorldIdentityTest checks new and legacy metadata and malformed path handling.",
+      "evidence": "verified-build.log",
+      "next": "Record and replay a named proxy world with a compatible Flashback build. Confirm no ingestion during replay."
+    },
+    {
+      "ids": "in38 in39 in44",
+      "test": "Check mixin registration and optional dependency gates against pinned metadata.",
+      "evidence": "surface.log",
+      "next": "Test compatible Vivecraft and Nvidium builds with per-eye targets and NVIDIA hardware. Neither archived dependency targets 26.4."
+    },
+    {
+      "ids": "in40 in41 in42 in43 re36",
+      "test": "Inspect completion and timeout policies. Motion screenshots exercise normal frame capture only.",
+      "evidence": "docs/parity/vulkan.md",
+      "next": "Request Flawless Frames captures while queues are busy. Check all visible meshes and callbacks before readback."
+    },
+    {
+      "ids": "in45 in46 in47",
+      "test": "SourceIndex checks 58 declarations. LegacyInterfaceTest and MemoryCopyTest execute a subset.",
+      "evidence": "docs/parity/declarations.csv",
+      "next": "Link external callers against actual 26.3 descriptors and confirm safe behavior across each backend. Replace assumptions about concrete GL handles."
+    },
+    {
+      "ids": "da01 da02 da03 da04 da05 da06 da07 da09 da14 da15 da16 da17 da20 da21 da22 da23 da24 da25 da26 da27 da28 da29 da30 da31 da32 da33 da34 da41 da42 da43 da44 da47 da48 da49 da50 da51 da52 da53 da54 da55 da56 da57 da58 da59 da60 da61 da62 da63 da64 da65",
+      "test": "Run the named fixtures or inspect the specific source path recorded in storage.md for this ID.",
+      "evidence": "docs/parity/storage.md",
+      "next": "Complete the outstanding fixture or platform check in the corresponding storage.md row. Verify bytes, mappings and references after reopen."
+    },
+    {
+      "ids": "da10 da11 da12 da13",
+      "test": "Compare 65,536 reductions for each light and fluid policy against upstream.",
+      "evidence": "current-mipper.log",
+      "next": "Check mixed-light and opt-in fluid choices visually. The default retained block and biome IDs, but opposing light channels differ intentionally."
+    },
+    {
+      "ids": "da45 da46",
+      "test": "MemoryCopyTest exercises native primitive and whole-array operations.",
+      "evidence": "verified-build.log",
+      "next": "Repeat endian, unaligned access and allocation-lifetime checks on each supported CPU architecture."
+    },
+    {
+      "ids": "re05 re06 re07 re08 re09 re10 re22 re23 re24 re25 re29 re30 re31 re32 re33 re34 re35 re37 re38",
+      "test": "Run compute shader validation, Vulkan command and depth readbacks and matched GL captures. See corresponding Vulkan and GL reports.",
+      "evidence": "docs/parity/vulkan.md",
+      "next": "Compare live silhouettes, depth and command buffers under movement, resize and several viewports. Check culling and jitter, including fallback modes."
+    },
+    {
+      "ids": "re39 re40 re41 re42 re43 re44 re45 re46",
+      "test": "Inspect stationary, moving, weather, dimension and shader-off captures. Compare normalized regions.",
+      "evidence": "runtime/README.md",
+      "next": "Repeat matched captures with a 26.3 client, identify lighting and AO deltas and distinguish intentional atmospheric choices."
+    },
+    {
+      "ids": "mo01 mo02 mo03 mo04 mo13 mo14 mo15 mo16 mo17 mo19 mo20 mo21 mo22 mo24 mo25 mo26 mo27",
+      "test": "Compare flags, mesh planes, textures, mip reduction and model identity. Recheck GPU atlas state.",
+      "evidence": "current-model.log",
+      "next": "Exercise filtered, animated and multipart resource packs in motion. Match per-face tint, exposure and illumination across section seams."
+    },
+    {
+      "ids": "mo05 mo06 mo07 mo08 mo09 mo10 mo11 mo12 mo18 mo23 mo28 mo29 mo30 mo31 mo32 mo33 mo34 mo35",
+      "test": "Inspect deck, foliage, waterlogged slabs and fluid edges alongside CPU mesh fixtures.",
+      "evidence": "docs/parity/gl41.md",
+      "next": "Compare per-material silhouettes, sorted surfaces and underside visibility in both boundary directions and across coarse levels."
+    },
+    {
+      "ids": "mo37 mo38",
+      "test": "Recheck archived luma, lava and shadow measurements and the new GL deck shots.",
+      "evidence": "runtime/archive-recheck.log",
+      "next": "Repeat the original pools, shadow wall and lava patches at 8, 3 and 2 chunks on matched hardware. The deck is a separate scene."
+    },
+    {
+      "ids": "ir01 ir02 ir03 ir04 ir05 ir06 ir07 ir08 ir09 ir10 ir11 ir12 ir13 ir14 ir15 ir16 ir17 ir18 ir19 ir20 ir21 ir22 ir23 ir24 ir25 ir26 ir27 ir28 ir29 ir30 ir31 ir32 ir33 ir34 ir35",
+      "test": "Use the ID-specific parser, code path, frame or binding check documented in iris.md.",
+      "evidence": "docs/parity/iris.md",
+      "next": "Complete the remaining scope described in iris.md for this ID, with the same camera, dimension and pack on matched native devices."
+    }
+  ],
+  "candidate": "49abc16569cb4887853484e6b59c7d1e394b5009",
+  "caseOverrides": {
+    "co33": {
+      "desktop-gl": "Investigating"
+    },
+    "co34": {
+      "desktop-gl": "Investigating"
+    },
+    "co38": {
+      "desktop-gl": "Investigating"
+    },
+    "re47": {
+      "desktop-gl": "Investigating"
+    },
+    "re48": {
+      "desktop-gl": "Investigating"
+    },
+    "re29": {
+      "desktop-gl": "Investigating",
+      "apple-gl41": "Requires hardware verification"
+    },
+    "ir19": {
+      "desktop-gl": "Investigating",
+      "apple-gl41": "Requires hardware verification"
+    },
+    "re35": {
+      "desktop-gl": "Investigating"
+    },
+    "ir31": {
+      "desktop-gl": "Investigating"
+    },
+    "x17": {
+      "desktop-gl": "Investigating",
+      "apple-gl41": "Requires hardware verification"
+    }
+  },
+  "packageLog": "verified-build.log"
 }
