@@ -118,8 +118,11 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
     }
 
     public void render(ChunkRenderMatrices matrices, CameraTransform camera, FogParameters fog) {
+        int[] viewport = new int[4];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        if (viewport[2] <= 0 || viewport[3] <= 0) return;
         transition = !Boolean.getBoolean("voxy.disableTransition");
-        updateSelection(camera, matrices);
+        updateSelection(camera, matrices, viewport[3]);
         int oldArray = glGetInteger(GL_ARRAY_BUFFER_BINDING);
         int oldVao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int oldProgram = glGetInteger(GL_CURRENT_PROGRAM);
@@ -442,16 +445,14 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         return any;
     }
 
-    private void updateSelection(CameraTransform camera, ChunkRenderMatrices matrices) {
+    private void updateSelection(CameraTransform camera, ChunkRenderMatrices matrices, int viewportHeight) {
         int x = (int) Math.floor(camera.x / CELL) * CELL + CELL / 2;
         int z = (int) Math.floor(camera.z / CELL) * CELL + CELL / 2;
         // Bound the cache on machines where CPU and GPU share memory.
         int distance = (int) (VoxyConfig.CONFIG.renderSections() * 512);
         // Project a section edge into pixels. CPU meshes cover the entire ring, so
         // keep the default budget near two section lengths at 960p and 70 degrees.
-        int[] viewport = new int[4];
-        glGetIntegerv(GL_VIEWPORT, viewport);
-        float pixels = Math.abs(matrices.projection().m11()) * viewport[3] * .5f;
+        float pixels = Math.abs(matrices.projection().m11()) * viewportHeight * .5f;
         float detail = Math.clamp(pixels / VoxyConfig.CONFIG.subDivisionSize * (2f * 64 / 686), 1f, 4.5f);
         detail = Math.round(detail * 8) / 8f;
         int vanilla = (int) VoxyRenderSystem.getVanillaRenderDistance();

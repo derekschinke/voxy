@@ -312,23 +312,26 @@ final class Gl41PackLighting implements AutoCloseable {
         int[] viewport = new int[4];
         glGetIntegerv(GL_VIEWPORT, viewport);
         if ((w != viewport[2] || h != viewport[3]) && !patch.useViewportDims()) return;
+        var transform = new Matrix4f(vanilla).mul(projection.invert(new Matrix4f()));
+        writeDepth(depthProgram, texture, transform, zeroToOne);
+    }
+
+    // targets.end() already restored the destination viewport, including its offset.
+    static void writeDepth(int depthProgram, int texture, Matrix4fc transform, boolean zeroToOne) {
         int[] buffers = new int[glGetInteger(GL_MAX_DRAW_BUFFERS)];
         for (int i = 0; i < buffers.length; i++) buffers[i] = glGetInteger(GL_DRAW_BUFFER0 + i);
         try {
             glDrawBuffer(GL_NONE);
-            glViewport(0, 0, w, h);
             glUseProgram(depthProgram);
             glActiveTexture(GL_TEXTURE0);
             glBindSampler(0, 0);
             glBindTexture(GL_TEXTURE_2D, texture);
-            var transform = new Matrix4f(vanilla).mul(projection.invert(new Matrix4f()));
             glUniformMatrix4fv(glGetUniformLocation(depthProgram, "transform"), false, transform.get(new float[16]));
             glUniform1i(glGetUniformLocation(depthProgram, "depthTexture"), 0);
             glUniform1i(glGetUniformLocation(depthProgram, "zeroToOne"), zeroToOne ? 1 : 0);
             glDrawArrays(GL_TRIANGLES, 0, 3);
         } finally {
             glDrawBuffers(buffers);
-            glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         }
     }
 
@@ -359,7 +362,7 @@ final class Gl41PackLighting implements AutoCloseable {
             uniform mat4 transform;
             uniform bool zeroToOne;
             void main() {
-                float z = texelFetch(depthTexture, ivec2(gl_FragCoord.xy), 0).r;
+                float z = textureLod(depthTexture, ndc * 0.5 + 0.5, 0.0).r;
                 if (z == 0.0 || z == 1.0) discard;
                 vec4 clip = transform * vec4(ndc, zeroToOne ? z : z * 2.0 - 1.0, 1.0);
                 float nativeDepth = clip.z / clip.w;

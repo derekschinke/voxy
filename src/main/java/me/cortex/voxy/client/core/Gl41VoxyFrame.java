@@ -20,7 +20,8 @@ public final class Gl41VoxyFrame {
     private static final Matrix4f modelView = new Matrix4f();
     private static Matrix4fc captured;
     private static int opaque, translucent, width, height;
-    private static int blankDepth, packedDepth;
+    private static int blankDepth, blankWidth, blankHeight, packedDepth;
+    private static float blankClear;
     private static float farPlane = 48000;
 
     static void setPackedDepth(int texture) {
@@ -46,7 +47,6 @@ public final class Gl41VoxyFrame {
     }
 
     public static void beginFrame(int w, int h, IrisShaderPatch patch) {
-        resetDepth();
         farPlane = VoxyRenderSystem.getFarPlane(patch != null && patch.useDynamicFarPlane());
         if (patch == null || w <= 0 || h <= 0) {
             clear();
@@ -57,13 +57,19 @@ public final class Gl41VoxyFrame {
             w = Math.max(1, (int) (w * scale[0]));
             h = Math.max(1, (int) (h * scale[1]));
         }
-        if (blankDepth != 0 && width == w && height == h) return;
+        beginDepth(w, h, RenderProperties.getRenderProperties().clearDepth());
+    }
+
+    static void beginDepth(int w, int h, float clearDepth) {
+        resetDepth();
+        if (blankDepth != 0 && blankWidth == w && blankHeight == h && blankClear == clearDepth) return;
 
         // Iris may sample depth before CUTOUT, or in a frame with no visible LODs.
         // Use a full viewport because texelFetch does not clamp out-of-range coordinates.
         clear();
-        width = w;
-        height = h;
+        width = blankWidth = w;
+        height = blankHeight = h;
+        blankClear = clearDepth;
         int previous = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         int texture = glGetInteger(GL_TEXTURE_BINDING_2D);
         int unpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
@@ -78,7 +84,7 @@ public final class Gl41VoxyFrame {
             glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, blankDepth, 0);
             glDisable(GL_SCISSOR_TEST);
             glDepthMask(true);
-            glClearBufferfv(GL_DEPTH, 0, new float[]{RenderProperties.getRenderProperties().clearDepth()});
+            glClearBufferfv(GL_DEPTH, 0, new float[]{clearDepth});
         } finally {
             glDepthMask(mask);
             if (scissor) glEnable(GL_SCISSOR_TEST);
@@ -93,12 +99,15 @@ public final class Gl41VoxyFrame {
         resetDepth();
         if (blankDepth != 0) glDeleteTextures(blankDepth);
         blankDepth = 0;
-        width = height = 0;
+        width = height = blankWidth = blankHeight = 0;
         captured = null;
     }
 
     static void resetDepth() {
         opaque = translucent = packedDepth = 0;
+        // The terrain pass may have published a smaller viewport than Iris requested.
+        width = blankWidth;
+        height = blankHeight;
     }
 
     static void setMatrices(Matrix4fc clip, Matrix4fc view) {

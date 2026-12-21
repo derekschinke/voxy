@@ -54,6 +54,7 @@ public final class Gl41OffscreenTest {
                 GL.createCapabilities();
                 me.cortex.voxy.client.core.model.ModelIdentityTest.checkTextureUnpack();
                 checkBlendRules();
+                checkDepthViews();
                 System.out.println(glGetString(GL_VERSION) + ", " + glGetString(GL_RENDERER));
                 for (int i = 0; i < 3; i++) checkFrame();
                 GL.setCapabilities(null);
@@ -61,6 +62,85 @@ public final class Gl41OffscreenTest {
             } finally {
                 destroy.invokeExact(ctx);
             }
+        }
+    }
+
+    private static void checkDepthViews() throws Exception {
+        int vao = glGenVertexArrays();
+        int framebuffer = glGenFramebuffers();
+        int destination = Gl41PackTargets.allocate(SIZE, SIZE);
+        int program = Gl41TerrainRenderer.linkProgram(Gl41PackLighting.DEPTH_VERTEX,
+                Gl41TerrainTest.source(Gl41PackLighting.class, "DEPTH_FRAGMENT"));
+        try {
+            glBindVertexArray(vao);
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, destination, 0);
+            glDrawBuffer(GL_NONE);
+            glReadBuffer(GL_NONE);
+            glEnable(GL_DEPTH_TEST);
+            for (boolean reversed : new boolean[]{false, true}) {
+                float clear = reversed ? 0 : 1;
+                glDepthFunc(reversed ? GL_GREATER : GL_LESS);
+                glClearBufferfv(GL_DEPTH, 0, new float[]{clear});
+                float[] expected = new float[SIZE * SIZE];
+                Arrays.fill(expected, clear);
+                // A blank frame followed by a differently sized terrain pass must not
+                // reuse the old blank when the next frame requests the terrain size.
+                int w = 17, h = 23;
+                for (int i = 0; i < 4; i++) {
+                    Gl41VoxyFrame.beginDepth(w, h, clear);
+                    int blank = (int) Gl41VoxyFrame.depthView(true, w, h);
+                    check(blank != 0 && blank == Gl41VoxyFrame.packedDepthView(), "missing blank depth");
+                    glBindTexture(GL_TEXTURE_2D, blank);
+                    check(glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) == w
+                            && glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT) == h, "blank resize");
+                    float[] pixels = new float[w * h];
+                    glGetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, pixels);
+                    for (float value : pixels) check(value == clear, "blank depth clear");
+                    w = w == 17 ? 21 : 17;
+                    h = h == 23 ? 13 : 23;
+                    Gl41VoxyFrame.setDepth(destination, destination, w, h);
+                }
+                Gl41VoxyFrame.resetDepth();
+                check(Gl41VoxyFrame.width(0) == 21 && Gl41VoxyFrame.height(0) == 13
+                        && Gl41VoxyFrame.depthView(false, 17, 23) == 0, "reset published stale dimensions");
+
+                // Destination x, y, width, height followed by local depth texture dimensions.
+                for (int[] view : new int[][]{{5, 3, 17, 23, 17, 23}, {33, 21, 21, 13, 21, 13}, {39, 41, 19, 17, 7, 5}}) {
+                    int x = view[0], y = view[1], width = view[2], height = view[3];
+                    int sw = view[4], sh = view[5];
+                    int source = Gl41PackTargets.allocate(sw, sh);
+                    float[] data = new float[sw * sh];
+                    for (int i = 0; i < data.length; i++) data[i] = i / (float) (data.length - 1);
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, sw, sh, GL_DEPTH_COMPONENT, GL_FLOAT, data);
+                    glViewport(x, y, width, height);
+                    Gl41PackLighting.writeDepth(program, source, new Matrix4f(), reversed);
+                    glDeleteTextures(source);
+                    for (int j = 0; j < height; j++) for (int i = 0; i < width; i++) {
+                        float z = data[(int) ((j + .5) * sh / height) * sw + (int) ((i + .5) * sw / width)];
+                        if (z > 0 && z < 1) expected[(y + j) * SIZE + x + i] = z;
+                    }
+                    float[] actual = new float[expected.length];
+                    glReadPixels(0, 0, SIZE, SIZE, GL_DEPTH_COMPONENT, GL_FLOAT, actual);
+                    for (int i = 0; i < expected.length; i++) {
+                        if (Math.abs(actual[i] - expected[i]) > 1e-6f) throw new AssertionError("depth pixel " + i);
+                    }
+                    int[] current = new int[4];
+                    glGetIntegerv(GL_VIEWPORT, current);
+                    check(Arrays.equals(view, 0, 4, current, 0, 4) && glGetError() == GL_NO_ERROR, "depth viewport state");
+                }
+            }
+            System.out.println("PASS offset and scaled depth writeback, blank resize and both depth conventions");
+        } finally {
+            Gl41VoxyFrame.clear();
+            glDisable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LESS);
+            glUseProgram(0);
+            glDeleteProgram(program);
+            glDeleteFramebuffers(framebuffer);
+            glDeleteTextures(destination);
+            glDeleteVertexArrays(vao);
+            glViewport(0, 0, SIZE, SIZE);
         }
     }
 
