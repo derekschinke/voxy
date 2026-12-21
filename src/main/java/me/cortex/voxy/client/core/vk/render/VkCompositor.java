@@ -122,19 +122,26 @@ public class VkCompositor {
         int format = viewport.depthStencil.format;
         if (this.faceDepthRing != null && this.faceDepthRingW == viewport.width
                 && this.faceDepthRingH == viewport.height && this.faceDepthRingFormat == format) return;
-        if (this.faceDepthRing != null) {
-            for (var img : this.faceDepthRing) img.free();
-        }
         int usage = org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                 | org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT;
         int aspect = org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_DEPTH_BIT
                 | org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_STENCIL_BIT;
-        this.faceDepthRing = new VkImage2D[]{
-                new VkImage2D(this.ctx, viewport.width, viewport.height, 1, format, usage, aspect, false),
-                new VkImage2D(this.ctx, viewport.width, viewport.height, 1, format, usage, aspect, false)};
-        this.faceDepthRingSampleViews = new long[]{
-                this.faceDepthRing[0].createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT),
-                this.faceDepthRing[1].createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT)};
+        var replacement = new VkImage2D[2];
+        var views = new long[2];
+        try {
+            for (int i = 0; i < replacement.length; i++) {
+                replacement[i] = new VkImage2D(this.ctx, viewport.width, viewport.height, 1, format, usage, aspect, false);
+                views[i] = replacement[i].createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT);
+            }
+        } catch (RuntimeException | Error failure) {
+            for (var image : replacement) if (image != null) image.free();
+            throw failure;
+        }
+        if (this.faceDepthRing != null) {
+            for (var image : this.faceDepthRing) image.free();
+        }
+        this.faceDepthRing = replacement;
+        this.faceDepthRingSampleViews = views;
         this.faceDepthRingNext = 0;
         this.faceDepthRingW = viewport.width;
         this.faceDepthRingH = viewport.height;

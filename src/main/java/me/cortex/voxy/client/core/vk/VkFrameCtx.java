@@ -70,6 +70,7 @@ public final class VkFrameCtx {
     //subsystem whose constructor failed before it could return to its owner.
     private final Set<VkBuffer> liveBuffers = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<VkShaderPipeline> livePipelines = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<VkImage2D> liveImages = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private record InFlightFrame(long frameIdx, GpuFence submitFence) {}
     private record PendingDestroy(long frameIdx, Runnable destroy) {}
@@ -94,6 +95,8 @@ public final class VkFrameCtx {
     void unregisterBuffer(VkBuffer buffer) { this.liveBuffers.remove(buffer); }
     void registerPipeline(VkShaderPipeline pipeline) { this.livePipelines.add(pipeline); }
     void unregisterPipeline(VkShaderPipeline pipeline) { this.livePipelines.remove(pipeline); }
+    void registerImage(VkImage2D image) { this.liveImages.add(image); }
+    void unregisterImage(VkImage2D image) { this.liveImages.remove(image); }
 
     public void addRetireListener(FrameRetireListener listener) {
         this.retireListeners.add(listener);
@@ -361,10 +364,11 @@ public final class VkFrameCtx {
 
     public void free() {
         this.waitIdleRetireAll();
-        if (!this.liveBuffers.isEmpty() || !this.livePipelines.isEmpty()) {
+        if (!this.liveBuffers.isEmpty() || !this.livePipelines.isEmpty() || !this.liveImages.isEmpty()) {
             Logger.warn("Releasing " + this.liveBuffers.size() + " remaining VK buffers and "
-                    + this.livePipelines.size() + " pipelines at context teardown");
+                    + this.livePipelines.size() + " pipelines and " + this.liveImages.size() + " images at context teardown");
             for (var pipeline : new ArrayList<>(this.livePipelines)) pipeline.free();
+            for (var image : new ArrayList<>(this.liveImages)) image.free();
             for (var buffer : new ArrayList<>(this.liveBuffers)) buffer.free();
             //The device is already idle; these current-frame destroys are safe.
             this.runRetirement();

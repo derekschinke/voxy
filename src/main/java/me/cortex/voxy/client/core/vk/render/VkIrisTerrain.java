@@ -85,9 +85,17 @@ public final class VkIrisTerrain {
                         Integer.BYTES, List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.image(1)));
             }
             if (opaque == null || opaque.width != width || opaque.height != height || translucent == null) {
+                var nextOpaque = depthImage(width, height);
+                VkImage2D nextTranslucent;
+                try {
+                    nextTranslucent = depthImage(width, height);
+                } catch (RuntimeException | Error failure) {
+                    nextOpaque.free();
+                    throw failure;
+                }
                 releaseImages();
-                opaque = depthImage(width, height);
-                translucent = depthImage(width, height);
+                opaque = nextOpaque;
+                translucent = nextTranslucent;
             }
             compiling = targets;
             if (!terrain.prepareIris(viewport, targets, opaque.view)) {

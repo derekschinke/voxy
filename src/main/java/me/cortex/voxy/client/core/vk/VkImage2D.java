@@ -28,6 +28,7 @@ public final class VkImage2D {
     public final int format;
     public final int aspect;
     private int currentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    private boolean freed;
 
     public VkImage2D(VkFrameCtx ctx, int width, int height, int mipLevels, int format, int usage, int aspect, boolean perMipViews) {
         this(ctx, width, height, mipLevels, format, usage, aspect, perMipViews, null);
@@ -48,6 +49,10 @@ public final class VkImage2D {
         this.format = format;
         this.aspect = aspect;
         var vctx = ctx.vk();
+        long createdImage = VK_NULL_HANDLE;
+        long allocatedMemory = VK_NULL_HANDLE;
+        long createdView = VK_NULL_HANDLE;
+        this.mipViews = perMipViews ? new long[mipLevels] : null;
         try (MemoryStack stack = stackPush()) {
             var ici = VkImageCreateInfo.calloc(stack).sType$Default()
                     .imageType(VK_IMAGE_TYPE_2D)
@@ -67,7 +72,7 @@ public final class VkImage2D {
             }
             var pImg = stack.mallocLong(1);
             check(vkCreateImage(vctx.device, ici, null, pImg), "vkCreateImage");
-            this.image = pImg.get(0);
+            this.image = createdImage = pImg.get(0);
 
             var req = VkMemoryRequirements.calloc(stack);
             vkGetImageMemoryRequirements(vctx.device, this.image, req);
@@ -76,19 +81,26 @@ public final class VkImage2D {
                     .memoryTypeIndex(vctx.findMemoryType(req.memoryTypeBits(), VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
             var pMem = stack.mallocLong(1);
             check(vkAllocateMemory(vctx.device, mai, null, pMem), "vkAllocateMemory(image)");
-            this.memory = pMem.get(0);
+            this.memory = allocatedMemory = pMem.get(0);
             check(vkBindImageMemory(vctx.device, this.image, this.memory, 0), "vkBindImageMemory");
 
-            this.view = createView(stack, vctx, 0, mipLevels);
+            this.view = createdView = createView(stack, vctx, 0, mipLevels);
             if (perMipViews) {
-                this.mipViews = new long[mipLevels];
                 for (int i = 0; i < mipLevels; i++) {
                     this.mipViews[i] = createView(stack, vctx, i, 1);
                 }
-            } else {
-                this.mipViews = null;
             }
+        } catch (RuntimeException | Error failure) {
+            // An unpublished image cannot be referenced by a command buffer.
+            if (mipViews != null) {
+                for (long mip : mipViews) if (mip != 0) vkDestroyImageView(vctx.device, mip, null);
+            }
+            if (createdView != 0) vkDestroyImageView(vctx.device, createdView, null);
+            if (createdImage != 0) vkDestroyImage(vctx.device, createdImage, null);
+            if (allocatedMemory != 0) vkFreeMemory(vctx.device, allocatedMemory, null);
+            throw failure;
         }
+        ctx.registerImage(this);
     }
 
     private long createView(MemoryStack stack, VulkanContext vctx, int baseMip, int mipCount) {
@@ -162,6 +174,9 @@ public final class VkImage2D {
     }
 
     public void free() {
+        if (freed) return;
+        freed = true;
+        ctx.unregisterImage(this);
         if (this.mipViews != null) {
             for (long v : this.mipViews) {
                 this.ctx.deferDestroyImage(0, v, 0);

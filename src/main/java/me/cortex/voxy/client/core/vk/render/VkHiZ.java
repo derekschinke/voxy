@@ -77,11 +77,12 @@ public class VkHiZ {
     }
 
     private void alloc(int width, int height) {
-        if (this.pyramid != null) this.pyramid.free();
-        this.levels = (int) Math.ceil(Math.log(Math.max(width, height)) / Math.log(2));
-        this.levels = Math.max(this.levels, 1);
-        this.pyramid = new VkImage2D(this.ctx, width, height, this.levels, VK_FORMAT_R32_SFLOAT,
+        int newLevels = Math.max(1, (int) Math.ceil(Math.log(Math.max(width, height)) / Math.log(2)));
+        var replacement = new VkImage2D(this.ctx, width, height, newLevels, VK_FORMAT_R32_SFLOAT,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, true);
+        if (this.pyramid != null) this.pyramid.free();
+        this.pyramid = replacement;
+        this.levels = newLevels;
         this.width = width;
         this.height = height;
         this.initialized = false;

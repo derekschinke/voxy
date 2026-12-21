@@ -74,43 +74,53 @@ public class VkViewport extends Viewport<VkViewport> {
     public boolean ensureTargets() {
         if (this.width <= 0 || this.height <= 0) return false;
         if (this.colour != null && this.colour.width == this.width && this.colour.height == this.height) return false;
-        if (this.colour != null) {
-            this.colour.free();
-            this.colourSSAO.free();
-            this.depthStencil.free();
-            this.depthBound.free();
+        // Keep the current viewport intact until all attachments and views exist.
+        VkImage2D colour = null, colourSSAO = null, depthStencil = null, depthBound = null;
+        long depthSampleView;
+        try {
+            colour = new VkImage2D(this.ctx, this.width, this.height, 1,
+                    VK_FORMAT_R8G8B8A8_UNORM,
+                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                    VK_IMAGE_ASPECT_COLOR_BIT, false);
+            colourSSAO = new VkImage2D(this.ctx, this.width, this.height, 1,
+                    VK_FORMAT_R8G8B8A8_UNORM,
+                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT
+                            //-Dvoxy.debugFluidMarker=true copies one texel of this image back.
+                            | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                    VK_IMAGE_ASPECT_COLOR_BIT, false);
+            depthStencil = new VkImage2D(this.ctx, this.width, this.height, 1,
+                    VK_FORMAT_D32_SFLOAT_S8_UINT,
+                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                    VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, false);
+            //Mesa's Intel driver segfaults on a render pass whose depth attachment is a
+            // mutable-format D32_SFLOAT_S8_UINT image, so the image keeps its single format.
+            //The view the shaders sample names the depth aspect only. Vulkan does not allow a
+            // sampled view of a depth/stencil image to name both aspects
+            // (VUID-VkDescriptorImageInfo-imageView-01976), and what a driver returns for
+            // such a view is undefined. A view of one aspect keeps the image's format, so it
+            // needs no mutable-format image.
+            //-Dvoxy.depthSampleCombinedView=true samples the combined view again, to compare.
+            depthSampleView = SAMPLE_COMBINED_DEPTH_VIEW
+                    ? depthStencil.view
+                    : depthStencil.createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT);
+            depthBound = new VkImage2D(this.ctx, this.width, this.height, 1,
+                    VK_FORMAT_D32_SFLOAT,
+                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                    VK_IMAGE_ASPECT_DEPTH_BIT, false);
+        } catch (RuntimeException | Error failure) {
+            if (colour != null) colour.free();
+            if (colourSSAO != null) colourSSAO.free();
+            if (depthStencil != null) depthStencil.free();
+            if (depthBound != null) depthBound.free();
+            throw failure;
         }
-        this.freeOpaqueDepthCopy();
-        this.colour = new VkImage2D(this.ctx, this.width, this.height, 1,
-                VK_FORMAT_R8G8B8A8_UNORM,
-                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                VK_IMAGE_ASPECT_COLOR_BIT, false);
-        this.colourSSAO = new VkImage2D(this.ctx, this.width, this.height, 1,
-                VK_FORMAT_R8G8B8A8_UNORM,
-                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT
-                        //-Dvoxy.debugFluidMarker=true copies one texel of this image back.
-                        | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                VK_IMAGE_ASPECT_COLOR_BIT, false);
-        this.depthStencil = new VkImage2D(this.ctx, this.width, this.height, 1,
-                VK_FORMAT_D32_SFLOAT_S8_UINT,
-                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, false);
-        //Mesa's Intel driver segfaults on a render pass whose depth attachment is a
-        // mutable-format D32_SFLOAT_S8_UINT image, so the image keeps its single format.
-        //The view the shaders sample names the depth aspect only. Vulkan does not allow a
-        // sampled view of a depth/stencil image to name both aspects
-        // (VUID-VkDescriptorImageInfo-imageView-01976), and what a driver returns for
-        // such a view is undefined. A view of one aspect keeps the image's format, so it
-        // needs no mutable-format image.
-        //-Dvoxy.depthSampleCombinedView=true samples the combined view again, to compare.
-        this.depthSampleView = SAMPLE_COMBINED_DEPTH_VIEW
-                ? this.depthStencil.view
-                : this.depthStencil.createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT);
-        this.depthBound = new VkImage2D(this.ctx, this.width, this.height, 1,
-                VK_FORMAT_D32_SFLOAT,
-                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                VK_IMAGE_ASPECT_DEPTH_BIT, false);
-        this.depthBoundSampleView = this.depthBound.view;
+        this.releaseTargets();
+        this.colour = colour;
+        this.colourSSAO = colourSSAO;
+        this.depthStencil = depthStencil;
+        this.depthSampleView = depthSampleView;
+        this.depthBound = depthBound;
+        this.depthBoundSampleView = depthBound.view;
         return true;
     }
 
@@ -135,9 +145,7 @@ public class VkViewport extends Viewport<VkViewport> {
         }
     }
 
-    @Override
-    protected void delete0() {
-        super.delete0();
+    private void releaseTargets() {
         if (this.colour != null) {
             this.colour.free();
             this.colourSSAO.free();
@@ -145,6 +153,12 @@ public class VkViewport extends Viewport<VkViewport> {
             this.depthBound.free();
         }
         this.freeOpaqueDepthCopy();
+    }
+
+    @Override
+    protected void delete0() {
+        super.delete0();
+        this.releaseTargets();
         this.hiZ.free();
         this.visibilityBuffer.free();
         this.indirectLookupBuffer.free();
