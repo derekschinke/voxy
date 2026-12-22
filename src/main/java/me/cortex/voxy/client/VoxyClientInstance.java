@@ -21,6 +21,7 @@ public class VoxyClientInstance extends VoxyInstance {
     private final Config config;
     private final Path basePath;
     private final String selectedWorldId;
+    private final Long selectedBiomeSeed;
     private final String reportScope;
     private final boolean noIngestOverride;
 
@@ -32,6 +33,7 @@ public class VoxyClientInstance extends VoxyInstance {
             // Do not open a fresh cache under the replay's temporary server identity.
             this.basePath = null;
             this.selectedWorldId = null;
+            this.selectedBiomeSeed = null;
             this.reportScope = null;
             var inactive = new Config();
             inactive.disabled = true;
@@ -41,8 +43,8 @@ public class VoxyClientInstance extends VoxyInstance {
             Config config = this.config = StorageConfigUtil.getCreateStorageConfig(Config.class,
                     c -> StorageConfigUtil.validateStorageConfig(c.version, c.sectionStorageConfig),
                     () -> DEFAULT_STORAGE_CONFIG, basePath);
-            String recorded = replay == null ? null : replay.worldId();
-            String selected = recorded == null || recorded.isBlank() ? config.worldId : recorded;
+            String selected = replay == null ? config.worldId : replay.selectWorldId(config.worldId);
+            this.selectedBiomeSeed = replay == null ? config.biomeSeed : replay.selectBiomeSeed(config.biomeSeed);
             String scope = replay == null ? null : replay.reportScope();
             if (replay == null && !config.disabled && (config.worldIdsByServerName != null || config.worldIdReportKey != null)) {
                 var minecraft = Minecraft.getInstance();
@@ -103,7 +105,7 @@ public class VoxyClientInstance extends VoxyInstance {
         var ctx = new ConfigBuildCtx();
         ctx.setProperty(ConfigBuildCtx.BASE_SAVE_PATH, this.basePath.toString());
         ctx.setProperty(ConfigBuildCtx.WORLD_IDENTIFIER,
-                ServerCachePath.storageId(identifier, this.selectedWorldId, this.config.biomeSeed, this.reportScope));
+                ServerCachePath.storageId(identifier, this.selectedWorldId, this.selectedBiomeSeed, this.reportScope));
         ctx.setProperty(ConfigBuildCtx.PLAYER_UUID, Minecraft.getInstance().getUser().getProfileId().toString().replace(':','-'));
         ctx.pushPath(ConfigBuildCtx.DEFAULT_STORAGE_PATH);
         return this.config.sectionStorageConfig.build(ctx);
@@ -111,6 +113,14 @@ public class VoxyClientInstance extends VoxyInstance {
 
     public String getSelectedWorldId() {
         return this.selectedWorldId;
+    }
+
+    /** The legacy cache selector uses the obfuscated biome value, never the world generation seed. */
+    public Long getRecordingBiomeSeed() {
+        if (this.reportScope != null || (this.selectedWorldId != null && !this.selectedWorldId.isBlank())) return null;
+        if (this.selectedBiomeSeed != null) return this.selectedBiomeSeed;
+        var id = WorldIdentifier.of(Minecraft.getInstance().level);
+        return id == null ? null : id.biomeSeed;
     }
 
     public String getReportScope() {

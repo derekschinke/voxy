@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core;
 
+import com.mojang.blaze3d.resource.ResourceHandle;
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.gl.GlFramebuffer;
@@ -18,7 +19,10 @@ import java.util.function.BooleanSupplier;
 
 import static org.lwjgl.opengl.GL30C.*;
 import static org.lwjgl.opengl.GL43.GL_DEPTH_STENCIL_TEXTURE_MODE;
+import static org.lwjgl.opengl.GL45C.GL_TEXTURE_TARGET;
 import static org.lwjgl.opengl.GL45C.glBindTextureUnit;
+import static org.lwjgl.opengl.GL45C.glGetTextureLevelParameteri;
+import static org.lwjgl.opengl.GL45C.glGetTextureParameteri;
 import static org.lwjgl.opengl.GL45C.glTextureParameterf;
 
 public class NormalRenderPipeline extends AbstractRenderPipeline {
@@ -56,6 +60,27 @@ public class NormalRenderPipeline extends AbstractRenderPipeline {
 
 
         this.ssao = SSAO.createSSAO(properties, VoxyConfig.CONFIG.getSSAOMode());
+    }
+
+    // An Iris pack without a Voxy patch can share the vanilla depth attachment but
+    // draw its terrain into another color texture. Follow its first draw buffer,
+    // as on GL 4.1. Only accept an attachment the final blit can safely reuse.
+    static int terrainColourTexture(int vanilla, int depth, int width, int height) {
+        int output = glGetInteger(GL_DRAW_BUFFER0);
+        if (output < GL_COLOR_ATTACHMENT0
+                || glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, output, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE
+                || glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_TEXTURE
+                || glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) != depth
+                || glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, output, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL) != 0) {
+            return vanilla;
+        }
+        int type = glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, output, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE);
+        if (type == GL_INT || type == GL_UNSIGNED_INT) return vanilla;
+        int texture = glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, output, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+        if (glGetTextureParameteri(texture, GL_TEXTURE_TARGET) != GL_TEXTURE_2D
+                || glGetTextureLevelParameteri(texture, 0, GL_TEXTURE_WIDTH) != width
+                || glGetTextureLevelParameteri(texture, 0, GL_TEXTURE_HEIGHT) != height) return vanilla;
+        return texture;
     }
 
     @Override
@@ -148,7 +173,9 @@ public class NormalRenderPipeline extends AbstractRenderPipeline {
     // screen and this returns 0.
     private static int getSkyTexture() {
         var sky = Minecraft.getInstance().levelRenderer.targets.sky;
-        if (sky == null) {
+        // Iris can leave the sky target unallocated when a pack uses the normal terrain path.
+        // The frame graph represents that state with a non-null handle whose get() throws.
+        if (sky == null || sky == ResourceHandle.INVALID_HANDLE) {
             return 0;
         }
         return ((GlTextureView) sky.get().getColorTextureView()).glId();

@@ -380,7 +380,7 @@ void main() {
     // cutoff of loaded chunks neither thins nor fills them with distance.
     #ifndef TRANSLUCENT
     #ifdef VOXY_UPSTREAM_CUTOUT
-    // Desktop GL comparison with 26.3. Keep the filtered RGB and test the original texel.
+    // Match 26.3 alpha rejection. Keep the filtered RGB and test the original texel.
     bool dropsFragment = useDiscard() && textureLod(blockModelAtlas, texPos, 0).a <= 0.1f;
     #else
     bool dropsFragment = useDiscard() && colour.a < 0.5f;

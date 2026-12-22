@@ -8,6 +8,7 @@ import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.rendering.bounding.StreamedBoundStore;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.common.Logger;
+import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.common.world.WorldEngine;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
 import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
@@ -312,6 +313,14 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         if (hiZ != null) hiZ.uniforms(id);
         glUniform1i(glGetUniformLocation(id, "vxZeroToOne"), Gl41VoxyFrame.zeroToOne() ? 1 : 0);
         glUniform1i(glGetUniformLocation(id, "vxTransition"), transition ? 1 : 0);
+        glUniform1i(glGetUniformLocation(id, "vxUpstreamCutout"), RenderingPolicy.upstreamCutout() ? 1 : 0);
+        // Iris owns its own AO pass. Keep its corner lighting across pack switches.
+        boolean upstreamAO = !iris && RenderingPolicy.upstreamAmbientOcclusion();
+        glUniform1i(glGetUniformLocation(id, "vxUpstreamAO"), upstreamAO ? 1 : 0);
+        if (upstreamAO && id == program) {
+            var light = Minecraft.getInstance().level.cardinalLighting();
+            glUniform4f(glGetUniformLocation(id, "vxCardinalLight"), light.east(), light.north(), light.up(), light.down());
+        }
         glUniform1i(glGetUniformLocation(id, "vxAlignSea"), water && !iris ? 1 : 0);
         glUniform1f(glGetUniformLocation(id, "vxSeaLevel"), seaLevelFromCamera);
         glUniform1f(glGetUniformLocation(id, "depthSign"), reversed ? -1 : 1);
@@ -338,7 +347,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
         // Sort the water surfaces back to front. Opaque geometry draws front to back.
         for (int i = 0; i < draws.size(); i++) {
             Draw draw = draws.get(water ? draws.size() - i - 1 : i);
-            if (id == ambient.program() && draw.size == 32) continue;
+            if (id == ambient.program() && draw.size == 32 && !upstreamAO) continue;
             Mesh mesh = draw.mesh;
             int count = water ? mesh.faces - mesh.opaqueCount : mesh.opaqueCount;
             if (count == 0) continue;
@@ -960,6 +969,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             uniform mat4 viewProjection;
             uniform vec4 origin;
             uniform bool vxAlignSea;
+            uniform bool vxUpstreamAO;
+            uniform vec4 vxCardinalLight;
             uniform float vxSeaLevel;
             uniform float depthSign;
             uniform sampler2D lightmap;
@@ -1018,20 +1029,23 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 float u = float(gl_VertexID & 1);
                 float v = float(gl_VertexID >> 1);
                 vxPlantUV = vec2(u, 1. - v);
-                uvec4 info = (face.z & 0x80000000u) != 0u
+                bool direct = (face.z & 0x80000000u) != 0u;
+                int slot = int(face.z & 0xfffffu);
+                uvec4 info = direct
                         ? uvec4(face.z & 0x3fffffffu, 0u, (face.z >> 30u) & 1u, 0u)
-                        : texelFetch(vxModelTable, vxLookup(int(face.z)), 0);
+                        : texelFetch(vxModelTable, vxLookup(slot), 0);
                 bool water = liquid && (info.z & 1u) != 0u;
                 vxModelId = info.x;
                 vxMaterial = int(info.y);
-                vxSurfaceFlags = info.z;
+                bool unshaded = !direct && (face.z & 0x1000000u) != 0u;
+                vxSurfaceFlags = info.z | (unshaded ? 4u : 0u);
                 vxExactUV = vec2(0.);
                 bool exact = (info.z & 2u) != 0u;
                 int corner = gl_VertexID;
                 bool back = false;
                 if (exact) {
-                    uvec4 offsets = texelFetch(vxModelTable, vxLookup(int(face.z) + 1), 0);
-                    uint coord = texelFetch(vxModelTable, vxLookup(int(face.z) + 2), 0)[gl_VertexID];
+                    uvec4 offsets = texelFetch(vxModelTable, vxLookup(slot + 1), 0);
+                    uint coord = texelFetch(vxModelTable, vxLookup(slot + 2), 0)[gl_VertexID];
                     vxExactUV = vec2(coord & 65535u, coord >> 16u) / 65535.;
                     vec3 base = vxOffset(offsets.x);
                     vec3 normal = cross(vxOffset(offsets.y) - base, vxOffset(offsets.z) - base);
@@ -1095,6 +1109,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     vxShade = float((highBit << 2) | (lighting >> 6)) / 5.;
                     sky = float(lighting & 63) * .25;
                 }
+                if (vxUpstreamAO && !direct) {
+                    // The reference uses one light sample per face, followed by SSAO.
+                    // Applying both the baked corner shade and SSAO would darken edges twice.
+                    sky = float((face.z >> 20u) & 15u);
+                    vxShade = 1.;
+                }
                 vec2 uv = vec2((c >> 28) & 15, sky);
                 vxLight = (uv + .5) / 16.;
                 vxFace = side >= 6 ? 1u : uint((side + 4) % 6);
@@ -1107,8 +1127,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 // nearest filtering. Use the whole leaf sprite when unresolved.
                 vxBase = textureLod(vxAtlas, sprite, leaf ? log2(max(1., vxSprite.z)) : 3.);
                 vxBase.a = water ? clamp(vxBase.a, .25, .72) : (info.z & 1u) != 0u ? vxBase.a : 1.;
-                float shade = axis == 0 ? .72 : axis == 2 ? .86 : side == 2 ? .55 : 1.;
-                color = vxTint * (side >= 6 ? 1. : shade) * texelFetch(lightmap, ivec2(uv + .5), 0).rgb;
+                float shade = side >= 6 ? 1. : axis == 0 ? .72 : axis == 2 ? .86 : side == 2 ? .55 : 1.;
+                if (vxUpstreamAO && !direct) {
+                    shade = unshaded || side >= 6 || side == 3 ? vxCardinalLight.z :
+                            axis == 0 ? vxCardinalLight.x : axis == 2 ? vxCardinalLight.y : vxCardinalLight.w;
+                }
+                color = vxTint * shade * texelFetch(lightmap, ivec2(uv + .5), 0).rgb;
             }
             """;
 
@@ -1125,6 +1149,14 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             flat in float vxVoxelSize;
             uniform sampler2D vxAtlas;
             uniform bool vxTransition;
+            uniform bool vxUpstreamCutout;
+            // 26.3 bakes leaves as solid. Other cutouts test coverage at the
+            // original texel while retaining the filtered RGB.
+            // Use the same atlas coordinates for bare terrain and the pack callback.
+            bool vxRejectCutout(bool filtered) {
+                if (!vxUpstreamCutout) return filtered;
+                return (vxFlags & 0x80000000u) == 0u && textureLod(vxAtlas, vxAtlasUV, 0.).a <= .1;
+            }
             void vxSelectMesh(float distanceXZ) {
                 if (distanceXZ < distanceRange.x || distanceXZ > distanceRange.y) discard;
             }
@@ -1138,7 +1170,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     vxAtlasUV = vxExactUV;
                     vxTile = vec2(0.);
                     vec4 texel = texture(vxAtlas, vxAtlasUV);
-                    if ((cutout && texel.a < .5) || (blend && texel.a < .01)) discard;
+                    if ((cutout && vxRejectCutout(texel.a < .5)) || (blend && texel.a < .01)) discard;
                     return vec4(texel.rgb, blend ? texel.a : 1.);
                 }
                 // Project the sprite along the face, repeating once per block.
@@ -1167,7 +1199,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     vec4 sampleColor = textureGrad(vxAtlas, vxAtlasUV, dx * extent / atlas, dy * extent / atlas);
                     // Interior faces are present at this scale. Use the same
                     // cutout for every leaf layer so genuine openings stay open.
-                    if (sampleColor.a <= .5) discard;
+                    if (vxRejectCutout(sampleColor.a <= .5)) discard;
                     return vec4(sampleColor.rgb, 1.);
                 }
                 float detail = plant || (cutout && !leaf) || (blend && !water) ? 1. : 1. - smoothstep(leaf ? .5 : .25, 1., footprint);
@@ -1191,12 +1223,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     float patternLod = log2(max(1., width * size));
                     vec4 pattern = textureLod(vxAtlas, vxAtlasUV, patternLod);
                     float coverage = 1. - smoothstep(.25, .5, footprint);
-                    if (mix(1., texel.a, coverage) < .5) discard;
+                    if (vxRejectCutout(mix(1., texel.a, coverage) < .5)) discard;
                     vec3 base = mix(vxBase.rgb, texel.rgb, min(1., 2. * texel.a));
                     // The mip already averages covered texels. Preserve that
                     // color where part of the pixel still sees the leaf.
                     texel.rgb = mix(base, pattern.rgb, vxFace == 1u ? pattern.a : sqrt(pattern.a));
-                } else if ((plant || cutout) && texel.a < .5) discard;
+                } else if ((plant || cutout) && vxRejectCutout(texel.a < .5)) discard;
                 return vec4(mix(vxBase.rgb, texel.rgb, detail), vxBase.a);
             }
             """;

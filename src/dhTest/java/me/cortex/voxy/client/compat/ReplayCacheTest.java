@@ -11,6 +11,9 @@ public final class ReplayCacheTest {
         File path;
         String id;
         String scope;
+        Long seed;
+        public Long getVoxyBiomeSeed() { return seed; }
+        public void setVoxyBiomeSeed(Long seed) { this.seed = seed; }
         public File getVoxyPath() { return path; }
         public void setVoxyPath(File path) { this.path = path; }
         public String getVoxyWorldId() { return id; }
@@ -53,10 +56,35 @@ public final class ReplayCacheTest {
             if (!unavailable.equals(FlashbackCompat.ReplayCache.from(replay))) throw new AssertionError("Malformed scope reused cache");
             recording.scope = null;
             recording.id = null;
+            for (long seed : new long[]{0L, 123456789L, Long.MIN_VALUE, Long.MAX_VALUE}) {
+                recording.seed = seed;
+                recording.voxy$writeCache(data);
+                replay.voxy$readCache(com.google.gson.JsonParser.parseString(data.toString()).getAsJsonObject());
+                var cache = FlashbackCompat.ReplayCache.from(replay);
+                if (!root.equals(cache.path()) || cache.selectWorldId("rotated") != null
+                        || cache.selectBiomeSeed(42L) != seed || cache.selectBiomeSeed(null) != seed)
+                    throw new AssertionError("Replay switched to a new cache after rotation");
+            }
+            for (String invalid : new String[]{"", "1.5", "9223372036854775808", "bad"}) {
+                data.addProperty("voxy_biome_seed", invalid);
+                replay.voxy$readCache(data);
+                if (!unavailable.equals(FlashbackCompat.ReplayCache.from(replay)) || replay.seed != null)
+                    throw new AssertionError("Invalid replay seed retained a cache");
+            }
+            data.addProperty("voxy_biome_seed", "0");
+            data.addProperty("voxy_world_id", "other");
+            replay.voxy$readCache(data);
+            if (!unavailable.equals(FlashbackCompat.ReplayCache.from(replay)))
+                throw new AssertionError("Conflicting cache selectors accepted");
+            recording.seed = null;
             recording.voxy$writeCache(data);
             replay.voxy$readCache(data);
             if (!new FlashbackCompat.ReplayCache(root, null).equals(FlashbackCompat.ReplayCache.from(replay)))
                 throw new AssertionError("Stale world ID");
+            var legacy = FlashbackCompat.ReplayCache.from(replay);
+            if (!"legacy".equals(legacy.selectWorldId("legacy")) || legacy.selectBiomeSeed(47L) != 47L)
+                throw new AssertionError("Legacy recording lost its configuration fallback");
+            System.out.println("PASS replay rotation for unnamed, zero and 64-bit biome identities, invalid metadata and legacy fallback");
             data.addProperty("voxy_storage_path", 42);
             replay.voxy$readCache(data);
             if (!unavailable.equals(FlashbackCompat.ReplayCache.from(replay)))

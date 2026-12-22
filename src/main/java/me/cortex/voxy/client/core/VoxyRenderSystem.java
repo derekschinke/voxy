@@ -398,6 +398,9 @@ public class VoxyRenderSystem {
 
         int scrWidth  = glGetTextureLevelParameteri(sourceDepthTexture, 0, GL_TEXTURE_WIDTH);
         int scrHeight = glGetTextureLevelParameteri(sourceDepthTexture, 0, GL_TEXTURE_HEIGHT);
+        if (oldFB != 0 && this.pipeline instanceof NormalRenderPipeline && IrisUtil.irisPipelineActive()) {
+            sourceColourTexture = NormalRenderPipeline.terrainColourTexture(sourceColourTexture, sourceDepthTexture, scrWidth, scrHeight);
+        }
 
         this.pipeline.preSetup(viewport);
 

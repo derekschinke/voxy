@@ -2,6 +2,7 @@ package me.cortex.voxy.client.core;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.world.other.Mapper;
 import net.minecraft.client.Minecraft;
@@ -65,7 +66,7 @@ final class Gl41TerrainMesh {
         }
     }
     private record Layer(int direction, int cullFace, Surface surface) {}
-    private record Model(Surface[] cube, Layer[] detail, Surface liquid) {}
+    private record Model(Surface[] cube, Layer[] detail, Surface liquid, boolean shaded) {}
     private record ModelKey(int modelId, boolean translucent, BakedQuad quad) {}
 
     private final long[] blocks = new long[SIZE];
@@ -126,29 +127,29 @@ final class Gl41TerrainMesh {
                     // An absent section is unknown. Do not add a tinted wall along a cache boundary.
                     if (adjacent >= VOLUME && (neighbors & (1 << side)) == 0 && side != 3) continue;
                     if ((types[adjacent] & FLUID) != 0 && sameFluid(i, adjacent)) continue;
-                    if (exposed(adjacent)) emit(i, side, adjacent, model.liquid, true);
+                    if (exposed(adjacent)) emit(i, side, adjacent, model.liquid, model);
                 }
             }
             if ((type & INVISIBLE) != 0) continue;
             if ((type & CROSS) != 0) {
-                emit(i, 6, i, model.cube[3], false);
-                emit(i, 7, i, model.cube[3], false);
+                emit(i, 6, i, model.cube[3], model);
+                emit(i, 7, i, model.cube[3], model);
             } else if (fullResolution && model.detail != null) {
                 for (Layer layer : model.detail) {
                     if (layer.cullFace >= 0 && !visible(i, layer.cullFace, neighbor(i, layer.cullFace))) continue;
                     // Interior quads (slab tops, fences, plants) receive the light in their own cell.
                     int light = layer.cullFace < 0 ? i : neighbor(i, layer.cullFace);
-                    emit(i, layer.direction, light, layer.surface, false);
+                    emit(i, layer.direction, light, layer.surface, model);
                 }
             } else {
                 for (int side = 0; side < 6; side++) {
                     int adjacent = neighbor(i, side);
                     if (visible(i, side, adjacent)) {
-                        emit(i, side, adjacent, model.cube[side], false);
+                        emit(i, side, adjacent, model.cube[side], model);
                     } else if (!fullResolution && adjacent >= VOLUME && (type & (PARTIAL | FLUID)) == 0
                             && !model.cube[side].translucent) {
                         int sample = seamLight(blocks, i, side, adjacent);
-                        if (sample >= 0) emit(i, side, sample, model.cube[side], false);
+                        if (sample >= 0) emit(i, side, sample, model.cube[side], model);
                     }
                 }
             }
@@ -268,7 +269,15 @@ final class Gl41TerrainMesh {
         return model;
     }
 
-    private void emit(int index, int direction, int neighbor, Surface surface, boolean liquid) {
+    // A table index occupies at most 20 bits. Carry the unsmoothed sky sample
+    // and model shading alongside it so Iris can still use the corner data.
+    // A negative value is a direct model ID and must be preserved in full.
+    static int faceSlot(int slot, int light, boolean shaded) {
+        return slot < 0 ? slot : slot | ((light & 15) << 20) | (shaded ? 0 : 1 << 24);
+    }
+
+    private void emit(int index, int direction, int neighbor, Surface surface, Model model) {
+        boolean liquid = surface == model.liquid;
         var into = surface.translucent ? translucent : opaque;
         int light = Math.max(Mapper.getLightId(blocks[neighbor]) >> 4, surface.emission) << 4
                 | (Mapper.getLightId(blocks[neighbor]) & 15);
@@ -284,13 +293,15 @@ final class Gl41TerrainMesh {
         } else {
             corners = (0xf0 | (light & 15)) * 0x01010101;
         }
+        int slot = RenderingPolicy.upstreamAmbientOcclusion()
+                ? faceSlot(surface.slot, light, !liquid && model.shaded) : surface.slot;
         // The face stores block light in the high nibble. Leaves use the
         // remaining four bits for one extra shade bit per corner.
         if (surface.leaves()) light = (light & 0xf0) | (int) (corners >>> 32);
         if (surface.translucent) order.add(index, direction, surface.plane);
         into.add(index | (direction << 15) | (liquid ? 1 << 18 : 0) | surface.flags);
         into.add((surface.tint & 0xffffff) | (light << 24));
-        into.add(surface.slot);
+        into.add(slot);
         into.add(surface.uv);
         into.add((int) corners);
     }
@@ -390,7 +401,7 @@ final class Gl41TerrainMesh {
             int tint = source == null ? 0xffffff : source.colorInWorld(legacy, new TintContext(legacy, biome), BlockPos.ZERO);
             liquid = surface(legacy, tint, model.stillMaterial().sprite(), model.layer(), false, null);
         }
-        if (state.getRenderShape() == RenderShape.INVISIBLE) return new Model(null, null, liquid);
+        if (state.getRenderShape() == RenderShape.INVISIBLE) return new Model(null, null, liquid, false);
 
         var model = manager.getBlockStateModelSet().get(state);
         var parts = new ArrayList<BlockStateModelPart>();
@@ -399,12 +410,15 @@ final class Gl41TerrainMesh {
         var context = new TintContext(state, biome);
         boolean leaves = state.is(BlockTags.LEAVES);
         boolean plant = crossedPlant(state);
+        boolean shaded = false;
         var cube = new Surface[6];
         var layers = new ArrayList<Layer>();
         for (int face = 0; face <= 6; face++) {
             for (var part : parts) {
                 for (var quad : part.getQuads(face < 6 ? DIRECTIONS[face] : null)) {
                     var info = quad.materialInfo();
+                    // Match the model-wide flag produced by ReuseVertexConsumer.
+                    shaded |= info.shadeDirectionOverride() == null;
                     int index = info.tintIndex();
                     int tint = index >= 0 && index < sources.size() && sources.get(index) != null
                             ? sources.get(index).colorInWorld(state, context, BlockPos.ZERO) : 0xffffff;
@@ -429,7 +443,7 @@ final class Gl41TerrainMesh {
                     : ChunkSectionLayer.byTransparency(particle.sprite().contents().transparency());
             cube[i] = surface(state, 0xffffff, particle.sprite(), layer, leaves, null);
         }
-        return new Model(cube, leaves || plant || layers.isEmpty() ? null : layers.toArray(Layer[]::new), liquid);
+        return new Model(cube, leaves || plant || layers.isEmpty() ? null : layers.toArray(Layer[]::new), liquid, shaded);
     }
 
     private Surface surface(BlockState state, int tint, TextureAtlasSprite sprite, ChunkSectionLayer layer,

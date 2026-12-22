@@ -10,6 +10,7 @@ import me.cortex.voxy.client.core.vk.VkBuffer;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkImage2D;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
+import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.common.util.MemoryBuffer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.data.AtlasIds;
@@ -39,7 +40,8 @@ public class VkModelStore implements IModelStore {
 
     @Override
     public boolean supportsCutoutLeaves() {
-        return true;
+        // The 26.3 bakery always used the solid layer for leaves, even on fancy graphics.
+        return !RenderingPolicy.upstreamCutout();
     }
 
     public VkModelStore(VkFrameCtx ctx, VkUploadStream uploadStream) {

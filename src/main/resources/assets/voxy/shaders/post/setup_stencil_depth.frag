@@ -45,12 +45,10 @@ void main() {
         hidden = DEPTH_SCALAR_COMPARE(prev, here);
     }
 
-    if (!hidden) {
+    // A discarded setup fragment leaves its stencil untouched, allowing LOD.
+    // Only fragments that write the blocking stencil actually hide terrain.
+    if (!hidden) discard;
 #ifdef VOXY_FACE_MASK_COUNT
-        if (faceIndex != 0u) {
-            atomicAdd(masked, 1u);
-        }
+    if (faceIndex != 0u) atomicAdd(masked, 1u);
 #endif
-        discard;
-    }
 }

@@ -135,7 +135,8 @@ uvec3 makeRemainingAttributes(const in BlockModel model, const in Quad quad, uin
     // Full-resolution leaves and solid faces interpolate the lightmap at their corners.
     bool cornerLighting = false;
     #if defined(VOXY_VULKAN) && !defined(TRANSLUCENT) && defined(ADJACENT_BLOCK_SHADE)
-    cornerLighting = hasAO && (cornerLightFlags(quad) & 1u) != 0u;
+    // Match the vertex lightmap fetch even when flat-lit faces opt into upstream SSAO.
+    cornerLighting = isShaded && modelUsesSmoothLighting(model) && (cornerLightFlags(quad) & 1u) != 0u;
     #endif
     vec4 tinting = cornerLighting ? vec4(1.0) : getLighting(lighting);
 

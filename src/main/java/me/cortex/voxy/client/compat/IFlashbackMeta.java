@@ -10,11 +10,14 @@ public interface IFlashbackMeta {
     default String getVoxyWorldId() { return null; }
     default void setVoxyReportScope(String scope) {}
     default String getVoxyReportScope() { return null; }
+    default void setVoxyBiomeSeed(Long seed) {}
+    default Long getVoxyBiomeSeed() { return null; }
 
     default void voxy$writeCache(com.google.gson.JsonObject json) {
         json.remove("voxy_storage_path");
         json.remove("voxy_world_id");
         json.remove("voxy_report_scope");
+        json.remove("voxy_biome_seed");
         File path = getVoxyPath();
         if (path == null) return;
         json.addProperty("voxy_storage_path", path.getAbsolutePath());
@@ -22,19 +25,36 @@ public interface IFlashbackMeta {
         if (id != null && !id.isBlank()) json.addProperty("voxy_world_id", id);
         String scope = getVoxyReportScope();
         if (scope != null) json.addProperty("voxy_report_scope", scope);
+        // Store a decimal string to preserve every bit, including through JSON editors.
+        else if ((id == null || id.isBlank()) && getVoxyBiomeSeed() != null)
+            json.addProperty("voxy_biome_seed", getVoxyBiomeSeed().toString());
     }
 
     default void voxy$readCache(com.google.gson.JsonObject json) {
         setVoxyPath(null);
         setVoxyWorldId(null);
         setVoxyReportScope(null);
+        setVoxyBiomeSeed(null);
         String scope = string(json, "voxy_report_scope");
         if (json.has("voxy_report_scope") && (scope == null || !scope.matches("[0-9a-f]{64}"))) return;
         String path = string(json, "voxy_storage_path");
         if (path == null || path.indexOf(0) >= 0) return;
+        String id = string(json, "voxy_world_id");
+        if (json.has("voxy_world_id") && id == null) return;
+        Long seed = null;
+        if (json.has("voxy_biome_seed")) {
+            String text = string(json, "voxy_biome_seed");
+            if (id != null || scope != null || text == null) return;
+            try {
+                seed = Long.valueOf(text);
+            } catch (NumberFormatException invalidSeed) {
+                return;
+            }
+        }
         setVoxyPath(new File(path));
-        setVoxyWorldId(string(json, "voxy_world_id"));
+        setVoxyWorldId(id);
         setVoxyReportScope(scope);
+        setVoxyBiomeSeed(seed);
     }
 
     private static String string(com.google.gson.JsonObject json, String key) {

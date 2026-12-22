@@ -22,6 +22,7 @@ import me.cortex.voxy.client.core.vk.VkUploadStream;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.vulkan.VkBufferMemoryBarrier;
 import org.lwjgl.vulkan.VkRect2D;
 import org.lwjgl.vulkan.VkRenderingAttachmentInfoKHR;
 import org.lwjgl.vulkan.VkRenderingInfoKHR;
@@ -251,11 +252,15 @@ public class VkCompositor {
     public void pollFaceMaskCount(me.cortex.voxy.client.core.vk.VkDownloadStream download, boolean inUse) {
         if (!inUse && !FACE_MASK_STATS) return;
         if ((this.faceMaskPollFrame++ % 20) != 0) return;
+        readFaceMaskCount(download, count -> me.cortex.voxy.common.Logger.info(
+                "Voxy VK face mask: " + count + " fragments rejected by the mask"));
+    }
+
+    void readFaceMaskCount(me.cortex.voxy.client.core.vk.VkDownloadStream download, java.util.function.IntConsumer result) {
         //No barrier of its own: download() commits at once, and the commit's barrier
         //orders the setup shader's atomicAdd (FRAGMENT_SHADER, SHADER_WRITE) before the copy.
         download.download(this.faceMaskCounter, 0, 4,
-                (ptr, size) -> me.cortex.voxy.common.Logger.info("Voxy VK face mask: "
-                        + org.lwjgl.system.MemoryUtil.memGetInt(ptr) + " fragments rejected by the mask"));
+                (ptr, size) -> result.accept(MemoryUtil.memGetInt(ptr)));
     }
 
     private void ensureSetupPipeline(VkViewportRT viewport) {
@@ -380,6 +385,10 @@ public class VkCompositor {
      */
     public void setupDepthStencil(VkViewportRT rt, VkFaceMask mask) {
         this.ensureSetupPipeline(rt);
+        // Allocating or resizing the earlier-face images can submit and retire an
+        // immediate command buffer. Acquire our recording target only afterwards.
+        boolean ringed = mask.faceIndex() > 0 && !mask.masksFaces();
+        if (ringed) this.ensureFaceDepthRing(rt);
         var cmd = this.ctx.cmd();
         var viewport = rt.viewport;
 
@@ -406,15 +415,20 @@ public class VkCompositor {
         //allows no vkCmdFillBuffer inside a render pass instance. On MoltenVK the fill
         //inside the scope made the scope's clear of depth, stencil and colour never
         //happen, so Voxy's images kept old contents and the far terrain and sky broke.
+        // Several faces can share one submission. Finish earlier atomic increments,
+        // resets and any pending counter copy before reusing this four-byte range.
+        try (var stack = stackPush()) {
+            var counter = VkBufferMemoryBarrier.calloc(1, stack).sType$Default()
+                    .srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
+                    .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
+                    .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                    .buffer(this.faceMaskCounter.buffer).offset(0).size(4);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, counter, null);
+        }
         vkCmdFillBuffer(cmd, this.faceMaskCounter.buffer, 0, 4, 0);
         this.ctx.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-
-        //The caller may hand in its own earlier-face depths; otherwise the two ring
-        //images Voxy filled are used. The ring is made, cleared and transitioned here,
-        //before the setup scope begins, for the same reason as the fill above.
-        boolean ringed = mask.faceIndex() > 0 && !mask.masksFaces();
-        if (ringed) this.ensureFaceDepthRing(rt);
 
         this.ctx.passes().begin(cmd, me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP,
                 viewport.colour.view, viewport.colour.format,

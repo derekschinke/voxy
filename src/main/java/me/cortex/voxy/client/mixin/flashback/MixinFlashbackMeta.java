@@ -16,6 +16,13 @@ public class MixinFlashbackMeta implements IFlashbackMeta {
     @Unique private File voxyPath;
     @Unique private String voxyWorldId;
     @Unique private String voxyReportScope;
+    @Unique private Long voxyBiomeSeed;
+
+    @Override
+    public void setVoxyBiomeSeed(Long seed) { this.voxyBiomeSeed = seed; }
+
+    @Override
+    public Long getVoxyBiomeSeed() { return this.voxyBiomeSeed; }
 
     @Override
     public void setVoxyReportScope(String scope) { this.voxyReportScope = scope; }

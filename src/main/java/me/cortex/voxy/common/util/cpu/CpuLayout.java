@@ -2,12 +2,20 @@ package me.cortex.voxy.common.util.cpu;
 
 import com.sun.jna.platform.win32.Kernel32Util;
 import com.sun.jna.platform.win32.WinNT;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import me.cortex.voxy.common.Logger;
 import me.cortex.voxy.common.util.ThreadUtils;
 import org.lwjgl.system.Platform;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 //Represents the layout of the current cpu running on
@@ -15,6 +23,10 @@ public class CpuLayout {
     private CpuLayout(){}
 
     public static void setThreadAffinity(Core... cores) {
+        if (LINUX != null) {
+            setThreadAffinity(LINUX.expand(cores));
+            return;
+        }
         var affinity = new Affinity[cores.length];
         for (int i = 0; i < cores.length; i++) {
             affinity[i] = cores[i].affinity;
@@ -36,12 +48,7 @@ public class CpuLayout {
             }
             ThreadUtils.SetThreadSelectedCpuSetMasksWin32(Arrays.copyOf(msks, i), Arrays.copyOf(groups, i));
         } else if (platform == Platform.LINUX) {
-            Arrays.sort(affinities, (a, b) -> a.group - b.group);
-            long[] msks = new long[affinities.length];
-            for (int i=0; i<affinities.length; i++) {
-                msks[i] = affinities[i].msk;
-            }
-            ThreadUtils.schedSetaffinityLinux(msks);
+            ThreadUtils.schedSetaffinityLinux(linuxMasks(affinities));
         } else {
             Logger.error("Don't know how to set thread affinity on this platform.");
         }
@@ -74,49 +81,71 @@ public class CpuLayout {
         return res;
     }
 
-    private static Core[] generateCoreLayoutLinux() {
-        //Minecraft 26.4 no longer ships oshi, so the topology is read from sysfs instead.
-        var cpus = new java.io.File("/sys/devices/system/cpu")
-                .listFiles((dir, name) -> name.matches("cpu[0-9]+"));
-        if (cpus == null || cpus.length == 0) {
-            throw new IllegalStateException("No cpu topology in sysfs");
-        }
-        Int2ObjectOpenHashMap<long[]> masks = new Int2ObjectOpenHashMap<>();
-        Int2ObjectOpenHashMap<Integer> groups = new Int2ObjectOpenHashMap<>();
-        for (var cpu : cpus) {
-            int id = Integer.parseInt(cpu.getName().substring(3));
-            String pkg = readSysfs(cpu, "topology/physical_package_id");
-            String core = readSysfs(cpu, "topology/core_id");
-            if (pkg == null || core == null) {
-                throw new IllegalStateException("Missing topology for " + cpu.getName());
-            }
-            int key = (pkg + ":" + core).hashCode();
-            var mask = masks.get(key);
-            if (mask == null) {
-                mask = new long[1];
-                masks.put(key, mask);
-                groups.put(key, Integer.valueOf(pkg));
-            }
-            mask[0] |= 1L << id;
-        }
+    // A Linux affinity group is one word in cpu_set_t, independent of socket IDs.
+    static long[] linuxMasks(Affinity... affinities) {
+        int words = 0;
+        for (var a : affinities) words = Math.max(words, Short.toUnsignedInt(a.group) + 1);
+        var masks = new long[words];
+        for (var a : affinities) masks[Short.toUnsignedInt(a.group)] |= a.msk;
+        return masks;
+    }
 
-        var cores = new Core[masks.size()];
+    // The public Core record has one mask. Keep any SMT siblings above its first
+    // 64-bit word separately so selecting a core includes every online thread.
+    record LinuxLayout(Core[] cores, Map<Affinity, List<Affinity>> siblings) {
+        Affinity[] expand(Core... selected) {
+            var result = new ArrayList<Affinity>(selected.length);
+            for (var core : selected) {
+                result.add(core.affinity);
+                result.addAll(siblings.getOrDefault(core.affinity, List.of()));
+            }
+            return result.toArray(Affinity[]::new);
+        }
+    }
+
+    static LinuxLayout linuxLayout(Path root) throws IOException {
+        // 26.4 no longer bundles OSHI. Match its Linux package/core and cpu_capacity inputs.
+        record PhysicalCore(int socket, int core) {}
+        var threads = new HashMap<PhysicalCore, BitSet>();
+        var nonzeroCapacity = new HashSet<PhysicalCore>();
+        try (var cpus = Files.newDirectoryStream(root, path -> path.getFileName().toString().matches("cpu[0-9]+"))) {
+            for (var cpu : cpus) {
+                if (optionalInt(cpu.resolve("online"), 1) == 0) continue;
+                int id = Integer.parseInt(cpu.getFileName().toString().substring(3));
+                if (id / Long.SIZE > 0xffff) throw new IOException("Unsupported processor number " + id);
+                var topology = cpu.resolve("topology");
+                var key = new PhysicalCore(Integer.parseInt(Files.readString(topology.resolve("physical_package_id")).trim()),
+                        Integer.parseInt(Files.readString(topology.resolve("core_id")).trim()));
+                threads.computeIfAbsent(key, ignored -> new BitSet()).set(id);
+                if (optionalInt(cpu.resolve("cpu_capacity"), 0) != 0) nonzeroCapacity.add(key);
+            }
+        }
+        if (threads.isEmpty()) throw new IOException("No online CPU topology in sysfs");
+        var cores = new Core[threads.size()];
+        var siblings = new HashMap<Affinity, List<Affinity>>();
         int i = 0;
-        for (var entry : masks.int2ObjectEntrySet()) {
-            cores[i++] = new Core(false, new Affinity(entry.getValue()[0], groups.get(entry.getIntKey()).shortValue()));
+        for (var entry : threads.entrySet()) {
+            var ids = entry.getValue();
+            var words = ids.toLongArray();
+            int first = ids.nextSetBit(0) / Long.SIZE;
+            var primary = new Affinity(words[first], (short) first);
+            for (int j = first + 1; j < words.length; ++j) {
+                if (words[j] != 0) siblings.computeIfAbsent(primary, ignored -> new ArrayList<>())
+                        .add(new Affinity(words[j], (short) j));
+            }
+            cores[i++] = new Core(!nonzeroCapacity.isEmpty() && !nonzeroCapacity.contains(entry.getKey()), primary);
         }
         sort(cores);
-        return cores;
+        return new LinuxLayout(cores, siblings);
     }
 
-    private static String readSysfs(java.io.File cpu, String path) {
+    private static int optionalInt(Path path, int fallback) {
         try {
-            return java.nio.file.Files.readString(new java.io.File(cpu, path).toPath()).trim();
-        } catch (java.io.IOException e) {
-            return null;
+            return Integer.parseInt(Files.readString(path).trim());
+        } catch (IOException | NumberFormatException ignored) {
+            return fallback;
         }
     }
-
 
     private static void sort(Core[] cores) {
         Arrays.sort(cores, (a,b)->{
@@ -138,17 +167,21 @@ public class CpuLayout {
     }
 
     public static final Core[] CORES;
+    private static final LinuxLayout LINUX;
     static {
         Core[] cores = null;
+        LinuxLayout linux = null;
         try {
             if (Platform.get() == Platform.WINDOWS) {
                 cores = generateCoreLayoutWindows();
             } else if (Platform.get() == Platform.LINUX) {
-                cores = generateCoreLayoutLinux();
+                linux = linuxLayout(Path.of("/sys/devices/system/cpu"));
+                cores = linux.cores();
             }
         } catch (Exception e) {
             Logger.error("Failed to generate cpu core layout, falling back to null: ", e);
         }
+        LINUX = linux;
         CORES = cores;
     }
 

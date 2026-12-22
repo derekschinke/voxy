@@ -47,7 +47,7 @@ public class VkViewport extends Viewport<VkViewport> {
     //Offscreen targets, lazily (re)created on resize
     public VkImage2D colour;
     public VkImage2D depthStencil;
-    private static final boolean SAMPLE_COMBINED_DEPTH_VIEW = Boolean.getBoolean("voxy.depthSampleCombinedView");
+    private static final boolean REPORT_COMBINED_DEPTH_VIEW = Boolean.getBoolean("voxy.depthSampleCombinedView");
     public long depthSampleView;//DEPTH-aspect view of depthStencil for sampling
     public VkImage2D depthBound;
     public long depthBoundSampleView;
@@ -120,10 +120,7 @@ public class VkViewport extends Viewport<VkViewport> {
             // (VUID-VkDescriptorImageInfo-imageView-01976), and what a driver returns for
             // such a view is undefined. A view of one aspect keeps the image's format, so it
             // needs no mutable-format image.
-            //-Dvoxy.depthSampleCombinedView=true samples the combined view again, to compare.
-            depthSampleView = SAMPLE_COMBINED_DEPTH_VIEW
-                    ? depthStencil.view
-                    : depthStencil.createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT);
+            depthSampleView = depthStencil.createAspectView(VK_IMAGE_ASPECT_DEPTH_BIT);
             depthBound = createTarget(VK_FORMAT_D32_SFLOAT,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                     VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -144,6 +141,12 @@ public class VkViewport extends Viewport<VkViewport> {
         this.depthSampleView = depthSampleView;
         this.depthBound = depthBound;
         this.depthBoundSampleView = depthBound.view;
+        if (REPORT_COMBINED_DEPTH_VIEW) {
+            // Keep the old diagnostic flag useful without binding an invalid descriptor.
+            me.cortex.voxy.common.Logger.warn("voxy.depthSampleCombinedView: Vulkan requires a single sampled aspect. "
+                    + this.width + "x" + this.height + " D32_SFLOAT_S8_UINT attachment uses depth and stencil, "
+                    + "sampled view uses only depth. Distinct views=" + (depthSampleView != depthStencil.view));
+        }
         return true;
     }
 

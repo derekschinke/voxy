@@ -24,6 +24,7 @@ import me.cortex.voxy.client.core.vk.VkShaderSource;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
 import me.cortex.voxy.client.core.vk.VkViewJitter;
 import me.cortex.voxy.common.Logger;
+import me.cortex.voxy.common.RenderingPolicy;
 import net.minecraft.world.level.CardinalLighting;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
@@ -285,9 +286,16 @@ public class VkTerrainRenderer {
         terrain.rebuild(request, () -> buildTerrainPipelines(cf, df, translucentSkipBound, smoothLighting));
     }
 
+    // Keep the opaque, temporal and Iris-patched paths on the same alpha and shading rules.
+    static VkShaderSource.DefineBuilder opaqueDefines(RenderProperties properties) {
+        return VkShaderSource.defs().props(properties)
+                .defIf("VOXY_UPSTREAM_CUTOUT", RenderingPolicy.upstreamCutout())
+                .defIf("VOXY_UPSTREAM_AO", RenderingPolicy.upstreamAmbientOcclusion());
+    }
+
     private void buildTerrainPipelines(int cf, int df, String translucentSkipBound, boolean smoothLighting) {
         var cardinalLight = net.minecraft.client.Minecraft.getInstance().level.cardinalLighting();
-        String vert = VkShaderSource.load("voxy:lod/gl46/quads3.vert", addAdjacentBlockShade(VkShaderSource.defs().props(this.properties)
+        String vert = VkShaderSource.load("voxy:lod/gl46/quads3.vert", addAdjacentBlockShade(opaqueDefines(this.properties)
                 .defIf("VOXY_DEBUG_FLUID_MARKER", FLUID_MARKER)
                 //-Dvoxy.waterForceCenter=true: far quads land as a fixed square at the centre.
                 .defIf("VOXY_WATER_FORCE_CENTER", Boolean.getBoolean("voxy.waterForceCenter"))
@@ -312,7 +320,7 @@ public class VkTerrainRenderer {
         var opaque = new VkShaderPipeline.GfxDesc();
         opaque.name = "terrain-opaque";
         opaque.vertGlsl = vert;
-        opaque.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
+        opaque.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", opaqueDefines(this.properties)
                 .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                 .defIf("VOXY_DEBUG_OPAQUE_TINT", VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.OPAQUE))
                 //Same magenta test on the opaque pipeline, so one draw can compare the two.
@@ -353,7 +361,7 @@ public class VkTerrainRenderer {
             var temporal = new VkShaderPipeline.GfxDesc();
             temporal.name = "terrain-temporal";
             temporal.vertGlsl = vert;
-            temporal.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", VkShaderSource.defs().props(this.properties)
+            temporal.fragGlsl = VkShaderSource.load("voxy:lod/gl46/quads.frag", opaqueDefines(this.properties)
                     .defIf("VOXY_VULKAN_SAMPLE_MASK_DISCARD", this.ctx.vk().needsSampleMaskDiscard)
                     .def("VOXY_DEBUG_TEMPORAL_TINT")
                     .defIf("VOXY_DEBUG_NO_CHUNK_BOUND", Boolean.getBoolean("voxy.debugNoChunkBound"))

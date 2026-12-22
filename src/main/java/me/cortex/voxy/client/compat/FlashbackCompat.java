@@ -11,16 +11,30 @@ public class FlashbackCompat {
     public static final boolean FLASHBACK_INSTALLED = FabricLoader.getInstance().isModLoaded("flashback");
 
     /** A replay without a local cache still suppresses recording new terrain. */
-    public record ReplayCache(Path path, String worldId, String reportScope) {
+    public record ReplayCache(Path path, String worldId, String reportScope, Long biomeSeed) {
         public ReplayCache(Path path, String worldId) {
             this(path, worldId, null);
+        }
+
+        public ReplayCache(Path path, String worldId, String reportScope) {
+            this(path, worldId, reportScope, null);
+        }
+
+        public String selectWorldId(String configuredId) {
+            // An explicit seed, even zero, selects the recording's original unnamed cache.
+            if (biomeSeed != null) return null;
+            return worldId == null || worldId.isBlank() ? configuredId : worldId;
+        }
+
+        public Long selectBiomeSeed(Long configuredSeed) {
+            return biomeSeed == null ? configuredSeed : biomeSeed;
         }
 
         static ReplayCache from(IFlashbackMeta meta) {
             if (meta != null && meta.getVoxyPath() != null) {
                 var path = meta.getVoxyPath().toPath();
                 if (path.isAbsolute() && Files.isDirectory(path) && Files.isRegularFile(path.resolve("config.json")))
-                    return new ReplayCache(path.normalize(), meta.getVoxyWorldId(), meta.getVoxyReportScope());
+                    return new ReplayCache(path.normalize(), meta.getVoxyWorldId(), meta.getVoxyReportScope(), meta.getVoxyBiomeSeed());
             }
             return new ReplayCache(null, null);
         }

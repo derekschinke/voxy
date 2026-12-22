@@ -9,6 +9,7 @@ import me.cortex.voxy.client.core.vk.VkDownloadStream;
 import me.cortex.voxy.client.core.vk.VkFrameCtx;
 import me.cortex.voxy.client.core.vk.VkImage2D;
 import me.cortex.voxy.client.core.vk.VkUploadStream;
+import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.common.util.MemoryBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -19,6 +20,8 @@ import static org.lwjgl.vulkan.VK10.*;
 public final class VkTerrainRegression {
     public static void run(VkFrameCtx ctx, VkUploadStream up, VkDownloadStream down) {
         int before = VkBuffer.getCount();
+        VkTerrainPolicyTest.run(ctx, down);
+        VkFaceMaskRegression.run(ctx, up, down);
         sharedGeometry(ctx, up, down);
         modelTiles(ctx, up.baseAlignment(), down);
         if (before != VkBuffer.getCount()) throw new AssertionError("Leaked Vulkan terrain fixture buffers");
@@ -80,6 +83,8 @@ public final class VkTerrainRegression {
                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, false);
         var store = new VkModelStore(ctx, up, 3, atlas);
+        if (store.supportsCutoutLeaves() == RenderingPolicy.upstreamCutout())
+            throw new AssertionError("Incorrect Vulkan leaf layer");
         var texture = new MemoryBuffer(tileBytes);
         var model = new MemoryBuffer(IModelStore.MODEL_SIZE).zero();
         var result = new VkBuffer(ctx, tileBytes * 2L);

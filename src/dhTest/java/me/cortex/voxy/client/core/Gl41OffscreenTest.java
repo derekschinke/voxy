@@ -53,6 +53,14 @@ public final class Gl41OffscreenTest {
                     }
                 });
                 GL.createCapabilities();
+                int surface = glGetInteger(GL_FRAMEBUFFER_BINDING);
+                // The synthetic pack declares a single std140 mat4. Even an unused
+                // block can remain active and must have storage before the first draw.
+                int fixtureBlock = glGenBuffers();
+                glBindBuffer(GL_UNIFORM_BUFFER, fixtureBlock);
+                glBufferData(GL_UNIFORM_BUFFER, new Matrix4f().get(new float[16]), GL_STATIC_DRAW);
+                glBindBufferBase(GL_UNIFORM_BUFFER, 0, fixtureBlock);
+                glBindBuffer(GL_UNIFORM_BUFFER, 0);
                 if (desktop) {
                     Gl45TerrainStateTest.verify();
                     Gl45CutoutTest.verify();
@@ -68,12 +76,25 @@ public final class Gl41OffscreenTest {
                 checkScissoredView();
                 Gl41HiZTest.check();
                 System.out.println(glGetString(GL_VERSION) + ", " + glGetString(GL_RENDERER));
+                // An offscreen core context may provide an FBO instead of framebuffer zero.
+                glBindFramebuffer(GL_FRAMEBUFFER, surface);
                 for (int i = 0; i < 3; i++) checkFrame();
+                glDeleteBuffers(fixtureBlock);
                 GL.setCapabilities(null);
                 GL.destroy();
             } finally {
                 destroy.invokeExact(ctx);
             }
+        }
+    }
+
+    private static void useFixtureProgram(int program) {
+        glUseProgram(program);
+        int block = glGetUniformBlockIndex(program, "PackUniforms");
+        if (block != GL_INVALID_INDEX) {
+            check(glGetActiveUniformBlocki(program, block, GL_UNIFORM_BLOCK_DATA_SIZE) == 64
+                    && glGetIntegeri(GL_UNIFORM_BUFFER_BINDING, 0) != 0, "missing synthetic pack matrix");
+            glUniformBlockBinding(program, block, 0);
         }
     }
 
@@ -154,7 +175,7 @@ public final class Gl41OffscreenTest {
             glDrawBuffer(GL_NONE);
             glReadBuffer(GL_NONE);
             glViewport(0, 0, 3, 1);
-            glUseProgram(program);
+            useFixtureProgram(program);
             glEnable(GL_DEPTH_TEST);
             glDepthFunc(GL_ALWAYS);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_DEPTH_COMPONENT, GL_FLOAT,
@@ -253,7 +274,21 @@ public final class Gl41OffscreenTest {
             secondBlank = (int) Gl41VoxyFrame.depthView(false, 19, 11);
             check(firstBlank != secondBlank && glIsTexture(firstBlank), "right invalidated left blank");
             Gl41VoxyFrame.beginDepth(9, 17, 1);
-            check(!glIsTexture(secondBlank) && glIsTexture(firstBlank), "resize affected both views");
+            // Drivers can immediately reuse a deleted texture name. Verify both images.
+            int resized = (int) Gl41VoxyFrame.depthView(false, 9, 17);
+            check(resized != firstBlank && glIsTexture(resized) && glIsTexture(firstBlank)
+                    && (resized == secondBlank || !glIsTexture(secondBlank)), "resize affected both views");
+            int oldBinding = glGetInteger(GL_TEXTURE_BINDING_2D);
+            try {
+                glBindTexture(GL_TEXTURE_2D, resized);
+                check(glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) == 9
+                        && glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT) == 17, "right not resized");
+                glBindTexture(GL_TEXTURE_2D, firstBlank);
+                check(glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) == 19
+                        && glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT) == 11, "left changed");
+            } finally {
+                glBindTexture(GL_TEXTURE_2D, oldBinding);
+            }
             Gl41VoxyFrame.selectView(left);
             check(Gl41VoxyFrame.depthView(false, 19, 11) == solid && Gl41VoxyFrame.depthView(true, 19, 11) == water
                     && Gl41VoxyFrame.packedDepthView() == packed, "left attachments overwritten");
@@ -575,6 +610,100 @@ public final class Gl41OffscreenTest {
         System.out.println("PASS 48 animated atlas updates, 16/64/256 pixels, nearest and mip filtering, slab UV and alpha");
     }
 
+    // Give the base level and mip opposite coverage and colors. At this scale
+    // the sampled mip is green. The red texel can only determine coverage.
+    private static void checkUpstreamSurface(int buffer, int atlas) throws Exception {
+        int testAtlas = texture(1, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
+        int[] base = new int[256];
+        int[] mip = new int[64];
+        int bare = Gl41TerrainRenderer.createProgram(Gl41TerrainTest.source(Gl41TerrainRenderer.class, "FRAGMENT"));
+        int pack = Gl41TerrainRenderer.createProgram(Gl41PackShader.fragment("""
+                layout(location = 0) out vec4 testOutput;
+                void voxy_emitFragment(VoxyFragmentParameters p) {
+                    testOutput = vec4(p.sampledColour.rgb, 1.);
+                }
+                """, "{ mat4 vxModelView; }", false, false, Map.of()));
+        int ambient = Gl41TerrainRenderer.createProgram(Gl41TerrainTest.source(Gl41AmbientOcclusion.class, "FRAGMENT"));
+        glDisable(GL_BLEND);
+        try (var table = new Gl41ModelTable(8)) {
+            int cube = table.append(42, false, null);
+            int slab = table.append(43, false, Gl41TerrainTest.slab());
+            int direct = 0xc0ffffff;
+            check(Gl41TerrainMesh.faceSlot(direct, 5, false) == direct, "direct model ID touched");
+            check(Gl41LookupTexture.MAX_TEXELS <= 1 << 20, "sky overlaps table index");
+            table.bind();
+            glBindBuffer(GL_ARRAY_BUFFER, buffer);
+            int[] face = {0, 0xffffffff, cube, 0x80008000, 0xffffffff};
+            int flags = (5 << 15) | (16 << 19);
+            int cases = 0;
+            for (int program : new int[]{bare, pack, ambient}) {
+                uniforms(program, table);
+                glUniform1i(glGetUniformLocation(program, "vxLoadedDepth"), 0);
+                glUniform1i(glGetUniformLocation(program, "sceneDepth"), 3);
+                glUniform1i(glGetUniformLocation(program, "sampleCount"), 1);
+                glUniform1i(glGetUniformLocation(program, "vxUpstreamAO"), program == ambient ? 1 : 0);
+                glUniform2f(glGetUniformLocation(program, "vxDepthExtent"), SIZE, SIZE);
+                var projection = new Matrix4f().scaling(.25f, .25f, -.1f);
+                glUniformMatrix4fv(glGetUniformLocation(program, "viewProjection"), false, projection.get(new float[16]));
+                glUniformMatrix4fv(glGetUniformLocation(program, "inverseViewProjection"), false,
+                        projection.invert().get(new float[16]));
+                for (int level0 : new int[]{25, 26}) for (int filtered : new int[]{127, 128}) {
+                    Arrays.fill(base, 0xff000000 | level0);
+                    Arrays.fill(mip, 0x00ff0000 | filtered);
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 16, 16, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, base);
+                    glTexImage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 8, 8, 0, GL_RGBA, GL_UNSIGNED_INT_8_8_8_8, mip);
+                    for (boolean upstream : new boolean[]{false, true}) {
+                        glUniform1i(glGetUniformLocation(program, "vxUpstreamCutout"), upstream ? 1 : 0);
+                        for (int kind = 0; kind < 3; kind++) {
+                            boolean leaf = kind == 2;
+                            face[0] = flags | (leaf ? 0xc0000000 : 0x40000000);
+                            face[2] = Gl41TerrainMesh.faceSlot(kind == 0 ? slab : cube, 15, true);
+                            // Leaf sky stores four 0-15 samples per corner, so full sky is 60.
+                            face[4] = leaf ? 0x7c7c7c7c : 0xffffffff;
+                            glBufferData(GL_ARRAY_BUFFER, face, GL_STATIC_DRAW);
+                            draw();
+                            int rgba = readColor(30);
+                            boolean expected = upstream ? leaf || level0 == 26 : filtered == 128;
+                            check((((rgba >> 16) & 255) > 0) == expected && (program == ambient || (rgba >>> 24) == 0),
+                                    "cutout " + kind + " levels " + level0 + "/" + filtered + " upstream=" + upstream
+                                            + " program=" + program + " got " + Integer.toHexString(rgba));
+                            cases++;
+                        }
+                    }
+                }
+            }
+            // The ambient pass is active only on shaded 26.3 models. A
+            // non-default dimension tint also catches baked corner shading
+            // applied a second time on the bare path.
+            for (boolean shaded : new boolean[]{false, true}) {
+                face[0] = flags;
+                face[2] = Gl41TerrainMesh.faceSlot(cube, 15, shaded);
+                face[4] = 0x0f0f0f0f;
+                glBufferData(GL_ARRAY_BUFFER, face, GL_STATIC_DRAW);
+                uniforms(ambient, table);
+                draw();
+                check((pixel(16) > 0) == shaded, "26.3 model AO=" + shaded);
+                uniforms(bare, table);
+                glUniform1i(glGetUniformLocation(bare, "vxUpstreamAO"), 1);
+                glUniform4f(glGetUniformLocation(bare, "vxCardinalLight"), .25f, .5f, .75f, 1);
+                draw();
+                check(Math.abs(((readColor(16) >> 16) & 255) - (shaded ? 128 : 191)) <= 1, "dimension shading=" + shaded);
+            }
+            table.unbind();
+            System.out.println("PASS GL 4.1 " + cases + " bare, pack and AO cutouts, dimension shading and AO flags");
+        } finally {
+            glUseProgram(0);
+            glDeleteProgram(ambient);
+            glDeleteProgram(pack);
+            glDeleteProgram(bare);
+            glBindTexture(GL_TEXTURE_2D, atlas);
+            glDeleteTextures(testAtlas);
+            glActiveTexture(GL_TEXTURE2);
+        }
+    }
+
     private static void checkFrame() throws Exception {
         int vao = glGenVertexArrays();
         int buffer = glGenBuffers();
@@ -594,6 +723,7 @@ public final class Gl41OffscreenTest {
         glActiveTexture(GL_TEXTURE2);
         glViewport(0, 0, SIZE, SIZE);
         glClearColor(0, 0, 0, 0);
+        checkUpstreamSurface(buffer, atlas);
         try (var host = new Host(); var table = new Gl41ModelTable(1 << 20)) {
             int slot = checkModelUploads(table, host);
             int[] face = {(5 << 15) | (16 << 19), 0xffffffff, slot, 0x80008000, 0xffffffff};
@@ -747,7 +877,7 @@ public final class Gl41OffscreenTest {
     }
 
     private static void uniforms(int program, Gl41ModelTable table) {
-        glUseProgram(program);
+        useFixtureProgram(program);
         glUniform1i(glGetUniformLocation(program, "vxModelTable"), table.unit());
         glUniform1i(glGetUniformLocation(program, "vxCoverage"), table.unit());
         glUniform1i(glGetUniformLocation(program, "vxAtlas"), 1);

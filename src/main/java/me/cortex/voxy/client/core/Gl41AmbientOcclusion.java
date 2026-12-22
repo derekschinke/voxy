@@ -6,7 +6,7 @@ import org.joml.Matrix4f;
 
 import static org.lwjgl.opengl.GL41C.*;
 
-/** Fragment pass for systems without compute shaders. Full-resolution blocks and leaves already have corner lighting. */
+/** Fragment pass for systems without compute shaders. The default skips faces with baked corner lighting. */
 final class Gl41AmbientOcclusion implements AutoCloseable {
     private int program;
     private boolean failed;
@@ -73,17 +73,20 @@ final class Gl41AmbientOcclusion implements AutoCloseable {
     private static final String FRAGMENT = """
             #version 410 core
             in vec3 position;
+            in vec3 localPosition;
+            flat in vec4 vxBase;
             flat in uint vxFace;
-            flat in uint vxFlags;
             uniform vec2 distanceRange;
+            uniform bool vxUpstreamAO;
             uniform mat4 viewProjection;
             uniform mat4 inverseViewProjection;
             uniform sampler2D sceneDepth;
             uniform bool vxZeroToOne;
             uniform int sampleCount;
             layout(location=0) out vec4 factor;
+            """ + Gl41TerrainRenderer.SURFACE + """
 
-            float shade(vec3 probe, vec3 normal) {
+            float shade(vec3 probe, vec3 normal, vec3 centerPosition) {
                 vec4 clip = viewProjection * vec4(probe, 1.);
                 vec2 uv = clip.xy / clip.w * .5 + .5;
                 if (any(lessThan(uv, vec2(0.))) || any(greaterThanEqual(uv, vec2(1.)))) return 0.;
@@ -93,21 +96,40 @@ final class Gl41AmbientOcclusion implements AutoCloseable {
                 if (z <= 0. || z >= 1.) return 0.;
                 vec2 center = (vec2(pixel) + .5) / vec2(size);
                 vec4 point = inverseViewProjection * vec4(center * 2. - 1., vxZeroToOne ? z : z * 2. - 1., 1.);
-                vec3 delta = point.xyz / point.w - position;
+                vec3 delta = point.xyz / point.w - centerPosition;
                 float d = length(delta);
                 if (d < .01 || d > 2.5) return 0.;
+                if (vxUpstreamAO && sampleCount == 1) {
+                    float cosine = dot(delta, normal) / d;
+                    return cosine < .01 ? 0. : cosine;
+                }
                 return max(0., dot(delta, normal) / d - .02) * (1. - smoothstep(1.5, 2.5, d));
             }
 
             void main() {
                 float distanceXZ = length(position.xz);
-                if (distanceXZ < distanceRange.x || distanceXZ > distanceRange.y || (vxFlags & 0xc0000000u) != 0u) discard;
+                vxSelectMesh(distanceXZ);
+                if (vxUpstreamAO) {
+                    if ((vxSurfaceFlags & 4u) != 0u) discard;
+                    // Match opaque coverage at coplanar cutouts before modulating the scene.
+                    if ((vxFlags & 0xc0000000u) != 0u || ((vxFlags >> 15u) & 7u) >= 6u) vxSurfaceSample();
+                } else if ((vxFlags & 0xc0000000u) != 0u) discard;
                 int axis = (int(vxFace / 2u) + 1) % 3;
                 vec3 n = vec3(0.);
                 n[axis] = (vxFace & 1u) == 0u ? -1. : 1.;
                 float ao = 0.;
                 if (sampleCount == 1) {
-                    ao = pow(shade(position + n * .5, n), .15) / 3.;
+                    vec3 center = position;
+                    if (vxUpstreamAO) {
+                        // Reconstruct both points from framebuffer depth. Comparing
+                        // a biased neighbor against the unshifted interpolant moves
+                        // the AO threshold appreciably on distant faces.
+                        vec4 clip = viewProjection * vec4(position, 1.);
+                        float z = vxZeroToOne ? gl_FragCoord.z : gl_FragCoord.z * 2. - 1.;
+                        vec4 point = inverseViewProjection * vec4(clip.xy / clip.w, z, 1.);
+                        center = point.xyz / point.w;
+                    }
+                    ao = pow(shade(center + n * .5, n, center), .15) / 3.;
                 } else {
                     vec3 tangent = vec3(0.);
                     tangent[(axis + 1) % 3] = 1.;
@@ -115,7 +137,7 @@ final class Gl41AmbientOcclusion implements AutoCloseable {
                     for (int i = 0; i < sampleCount; ++i) {
                         float a = float(i) * 2.399963;
                         float r = 1.5 * sqrt((float(i) + .5) / float(sampleCount));
-                        ao += shade(position + r * (cos(a) * tangent + sin(a) * bitangent), n);
+                        ao += shade(position + r * (cos(a) * tangent + sin(a) * bitangent), n, position);
                     }
                     ao = min(.45, ao / float(sampleCount));
                 }
