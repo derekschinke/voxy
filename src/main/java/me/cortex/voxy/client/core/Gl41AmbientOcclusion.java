@@ -110,7 +110,8 @@ final class Gl41AmbientOcclusion implements AutoCloseable {
                 float distanceXZ = length(position.xz);
                 vxSelectMesh(distanceXZ);
                 if (vxUpstreamAO) {
-                    if ((vxSurfaceFlags & 4u) != 0u) discard;
+                    // Unshaded or already covered by an identical solid face.
+                    if ((vxSurfaceFlags & 12u) != 0u) discard;
                     // Match opaque coverage at coplanar cutouts before modulating the scene.
                     if ((vxFlags & 0xc0000000u) != 0u || ((vxFlags >> 15u) & 7u) >= 6u) vxSurfaceSample();
                 } else if ((vxFlags & 0xc0000000u) != 0u) discard;

@@ -5,6 +5,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import me.cortex.voxy.common.world.WorldEngine;
 import net.irisshaders.iris.gl.sampler.GlSampler;
 import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -29,6 +30,7 @@ public final class Gl41TerrainTest {
         checkEdges();
         checkModels();
         checkProjection();
+        checkAmbientLayers();
         checkCoverage();
         checkSorting();
         checkPriority();
@@ -349,6 +351,25 @@ public final class Gl41TerrainTest {
                 new Vector3f(1, .5f, 1), new Vector3f(0, .5f, 1),
                 UVPair.pack(0, 1), UVPair.pack(1, 1), UVPair.pack(1, .5f), UVPair.pack(0, .5f),
                 Direction.SOUTH, null);
+    }
+
+    private static void checkAmbientLayers() {
+        var group = new Gl41TerrainMesh.AmbientLayers();
+        group.add(slab(), 5, 2, ChunkSectionLayer.CUTOUT);
+        group.add(slab(), 5, 3, ChunkSectionLayer.CUTOUT);
+        check(!group.covered(0) && !group.covered(1), "two cutouts need independent coverage");
+        group.add(slab(), -1, 4, ChunkSectionLayer.SOLID);
+        group.add(slab(), 5, Integer.MIN_VALUE, ChunkSectionLayer.SOLID);
+        group.add(slab(), 5, 5, ChunkSectionLayer.TRANSLUCENT);
+        var s = slab();
+        var half = new BakedQuad(new Vector3f(0, .25f, 1), s.position(1), s.position(2), s.position(3),
+                0, 0, 0, 0, Direction.SOUTH, null);
+        group.add(half, 5, 6, ChunkSectionLayer.SOLID);
+        check(!group.covered(0), "different culling, shape, direct or translucent face became owner");
+        group.add(slab(), 5, 7, ChunkSectionLayer.SOLID);
+        group.add(slab(), 5, 8, ChunkSectionLayer.SOLID);
+        check(group.covered(0) && group.covered(1) && group.covered(7), "duplicate ambient modulation");
+        for (int i = 2; i <= 6; i++) check(!group.covered(i), "lost independent face " + i);
     }
 
     private static void checkProjection() {

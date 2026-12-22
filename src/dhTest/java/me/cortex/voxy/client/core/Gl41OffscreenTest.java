@@ -674,6 +674,23 @@ public final class Gl41OffscreenTest {
                     }
                 }
             }
+            // An opaque base with the same shape owns AO for its overlay.
+            // The overlay must still reach the bare color and pack programs.
+            for (int program : new int[]{bare, pack, ambient}) {
+                uniforms(program, table);
+                glUniform1i(glGetUniformLocation(program, "vxUpstreamAO"), 1);
+                glUniform4f(glGetUniformLocation(program, "vxCardinalLight"), 1, 1, 1, 1);
+                face[0] = flags | 0x40000000;
+                for (boolean duplicate : new boolean[]{false, true}) {
+                    int slot = duplicate ? slab | Gl41TerrainMesh.COVERED_AO : slab;
+                    face[2] = Gl41TerrainMesh.faceSlot(slot, 15, true);
+                    face[4] = 0xffffffff;
+                    glBufferData(GL_ARRAY_BUFFER, face, GL_STATIC_DRAW);
+                    draw();
+                    boolean drawn = (readColor(16) & 0xffffff00) != 0;
+                    check(drawn == (!duplicate || program != ambient), "coplanar AO coverage " + duplicate);
+                }
+            }
             // The ambient pass is active only on shaded 26.3 models. A
             // non-default dimension tint also catches baked corner shading
             // applied a second time on the bare path.

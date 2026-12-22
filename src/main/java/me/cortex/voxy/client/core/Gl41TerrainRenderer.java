@@ -1038,7 +1038,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 vxModelId = info.x;
                 vxMaterial = int(info.y);
                 bool unshaded = !direct && (face.z & 0x1000000u) != 0u;
-                vxSurfaceFlags = info.z | (unshaded ? 4u : 0u);
+                bool coveredAO = !direct && (face.z & 0x2000000u) != 0u;
+                vxSurfaceFlags = info.z | (unshaded ? 4u : 0u) | (coveredAO ? 8u : 0u);
                 vxExactUV = vec2(0.);
                 bool exact = (info.z & 2u) != 0u;
                 int corner = gl_VertexID;

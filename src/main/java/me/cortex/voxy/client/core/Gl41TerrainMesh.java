@@ -38,6 +38,7 @@ import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -58,6 +59,34 @@ final class Gl41TerrainMesh {
     private static final int SHADE_SHIFT = 7;
     record Data(int[] faces, int opaqueCount, int children, boolean canopy) {
         static final Data EMPTY = new Data(new int[0], 0, 0, false);
+    }
+
+    // Model slot bits 20-24 carry sky and shading. A direct ID cannot
+    // carry extra bits and does not guarantee the exact same shape.
+    static final int COVERED_AO = 1 << 25;
+
+    // On GL_EQUAL the ambient pass can cover a pixel twice. Keep one
+    // full solid owner for identical vertices with the same cull rule.
+    // Cutouts alone never establish full coverage.
+    static final class AmbientLayers {
+        private record Area(int cull, Direction direction, Vector3fc a, Vector3fc b, Vector3fc c, Vector3fc d) {}
+        private final ArrayList<Area> area = new ArrayList<>();
+        private final Map<Area, Integer> solid = new HashMap<>();
+
+        void add(BakedQuad quad, int cull, int slot, ChunkSectionLayer layer) {
+            if (slot < 0 || layer == ChunkSectionLayer.TRANSLUCENT) {
+                area.add(null);
+                return;
+            }
+            var key = new Area(cull, quad.direction(), quad.position(0), quad.position(1), quad.position(2), quad.position(3));
+            if (layer == ChunkSectionLayer.SOLID) solid.putIfAbsent(key, area.size());
+            area.add(key);
+        }
+
+        boolean covered(int i) {
+            var key = area.get(i);
+            return key != null && solid.getOrDefault(key, i) != i;
+        }
     }
 
     private static final Direction[] DIRECTIONS = {
@@ -431,6 +460,8 @@ final class Gl41TerrainMesh {
         boolean shaded = false;
         var cube = new Surface[6];
         var layers = new ArrayList<Layer>();
+        var ambient = UPSTREAM_GEOMETRY && RenderingPolicy.upstreamAmbientOcclusion() && inset < 0 && !leaves && !plant
+                ? new AmbientLayers() : null;
         for (int face = 0; face <= 6; face++) {
             for (var part : parts) {
                 for (var quad : part.getQuads(face < 6 ? DIRECTIONS[face] : null)) {
@@ -450,8 +481,10 @@ final class Gl41TerrainMesh {
                         layers.add(new Layer(sideIndex(projected.direction()), -1,
                                 surface(original, tint, info.sprite(), info.layer(), false, projected)));
                     } else if (!leaves && !plant) {
-                        layers.add(new Layer(side, face < 6 ? face : -1,
-                                surface(original, tint, info.sprite(), info.layer(), false, quad)));
+                        int cull = face < 6 ? face : -1;
+                        var surface = surface(original, tint, info.sprite(), info.layer(), false, quad);
+                        if (ambient != null) ambient.add(quad, cull, surface.slot, info.layer());
+                        layers.add(new Layer(side, cull, surface));
                     }
                 }
             }
@@ -462,6 +495,15 @@ final class Gl41TerrainMesh {
             var layer = particle.forceTranslucent() ? ChunkSectionLayer.TRANSLUCENT
                     : ChunkSectionLayer.byTransparency(particle.sprite().contents().transparency());
             cube[i] = surface(original, 0xffffff, particle.sprite(), layer, leaves, null);
+        }
+        if (ambient != null) {
+            for (int i = 0; i < layers.size(); i++) {
+                if (!ambient.covered(i)) continue;
+                var layer = layers.get(i);
+                var s = layer.surface;
+                layers.set(i, new Layer(layer.direction, layer.cullFace, new Surface(s.tint, s.slot | COVERED_AO,
+                        s.uv, s.flags, s.emission, s.translucent, s.plane)));
+            }
         }
         // The software bakery lets the last solid sample at equal depth
         // win. GL uses a strict depth test. Reverse only the opaque draws
