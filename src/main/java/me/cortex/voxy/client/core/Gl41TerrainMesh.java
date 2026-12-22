@@ -6,6 +6,7 @@ import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.world.other.Mapper;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
@@ -36,6 +37,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.SingleThreadedRandomSource;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -45,6 +47,7 @@ import static me.cortex.voxy.client.core.Gl41SectionEdges.*;
 
 final class Gl41TerrainMesh {
     static final int WORDS = 5;
+    private static final boolean UPSTREAM_GEOMETRY = Boolean.getBoolean("voxy.upstreamRendering");
     private static final int FLUID = 1;
     private static final int CROSS = 2;
     private static final int LEAVES = 4;
@@ -131,7 +134,7 @@ final class Gl41TerrainMesh {
                 }
             }
             if ((type & INVISIBLE) != 0) continue;
-            if ((type & CROSS) != 0) {
+            if ((type & CROSS) != 0 && !(fullResolution && model.detail != null)) {
                 emit(i, 6, i, model.cube[3], model);
                 emit(i, 7, i, model.cube[3], model);
             } else if (fullResolution && model.detail != null) {
@@ -201,6 +204,19 @@ final class Gl41TerrainMesh {
     }
 
     private BlockState state(int i) {
+        return project(original(i));
+    }
+
+    // Project the same stair base as ModelFactory. Keep the original
+    // block id for the Iris material table.
+    static BlockState project(BlockState state) {
+        if (UPSTREAM_GEOMETRY && state != null && state.getBlock() instanceof net.minecraft.world.level.block.StairBlock stair) {
+            return stair.baseState.getBlock().withPropertiesOf(state);
+        }
+        return state;
+    }
+
+    private BlockState original(int i) {
         return world.getMapper().getBlockStateFromBlockId(Mapper.getBlockId(blocks[i]));
     }
 
@@ -263,7 +279,7 @@ final class Gl41TerrainMesh {
         int key = (biome << 20) | Mapper.getBlockId(blocks[index]);
         Model model = models.get(key);
         if (model == null) {
-            model = surfaces(state(index), biome);
+            model = surfaces(original(index), biome);
             models.put(key, model);
         }
         return model;
@@ -388,7 +404,8 @@ final class Gl41TerrainMesh {
         return light & 15;
     }
 
-    private Model surfaces(BlockState state, int biomeId) {
+    private Model surfaces(BlockState original, int biomeId) {
+        var state = project(original);
         var client = Minecraft.getInstance();
         var manager = client.getModelManager();
         var biome = biome(biomeId);
@@ -410,6 +427,7 @@ final class Gl41TerrainMesh {
         var context = new TintContext(state, biome);
         boolean leaves = state.is(BlockTags.LEAVES);
         boolean plant = crossedPlant(state);
+        float inset = UPSTREAM_GEOMETRY && !leaves && parts.size() == 1 ? projectedInset(parts.getFirst()) : -1;
         boolean shaded = false;
         var cube = new Surface[6];
         var layers = new ArrayList<Layer>();
@@ -422,16 +440,18 @@ final class Gl41TerrainMesh {
                     int index = info.tintIndex();
                     int tint = index >= 0 && index < sources.size() && sources.get(index) != null
                             ? sources.get(index).colorInWorld(state, context, BlockPos.ZERO) : 0xffffff;
-                    int side = switch (quad.direction()) {
-                        case WEST -> 0; case EAST -> 1; case DOWN -> 2; case UP -> 3; case NORTH -> 4; case SOUTH -> 5;
-                    };
+                    int side = sideIndex(quad.direction());
                     int fallback = plant ? 3 : face < 6 ? face : side;
                     if (cube[fallback] == null) {
-                        cube[fallback] = surface(state, tint, info.sprite(), info.layer(), leaves, null);
+                        cube[fallback] = surface(original, tint, info.sprite(), info.layer(), leaves, null);
                     }
-                    if (!leaves && !plant) {
+                    if (inset > 0) {
+                        var projected = projectCard(quad, inset);
+                        layers.add(new Layer(sideIndex(projected.direction()), -1,
+                                surface(original, tint, info.sprite(), info.layer(), false, projected)));
+                    } else if (!leaves && !plant) {
                         layers.add(new Layer(side, face < 6 ? face : -1,
-                                surface(state, tint, info.sprite(), info.layer(), false, quad)));
+                                surface(original, tint, info.sprite(), info.layer(), false, quad)));
                     }
                 }
             }
@@ -441,9 +461,97 @@ final class Gl41TerrainMesh {
             if (cube[i] != null) continue;
             var layer = particle.forceTranslucent() ? ChunkSectionLayer.TRANSLUCENT
                     : ChunkSectionLayer.byTransparency(particle.sprite().contents().transparency());
-            cube[i] = surface(state, 0xffffff, particle.sprite(), layer, leaves, null);
+            cube[i] = surface(original, 0xffffff, particle.sprite(), layer, leaves, null);
         }
-        return new Model(cube, leaves || plant || layers.isEmpty() ? null : layers.toArray(Layer[]::new), liquid, shaded);
+        // The software bakery lets the last solid sample at equal depth
+        // win. GL uses a strict depth test. Reverse only the opaque draws
+        // so coplanar overlays keep their tint and cutout over the base.
+        if (UPSTREAM_GEOMETRY) reverseOpaque(layers, layer -> layer.surface.translucent);
+        return new Model(cube, layers.isEmpty() ? null : layers.toArray(Layer[]::new), liquid, shaded);
+    }
+
+    private static int sideIndex(Direction direction) {
+        return switch (direction) {
+            case WEST -> 0; case EAST -> 1; case DOWN -> 2; case UP -> 3; case NORTH -> 4; case SOUTH -> 5;
+        };
+    }
+
+    static <T> void reverseOpaque(ArrayList<T> layers, java.util.function.Predicate<T> translucent) {
+        for (int i = 0, j = layers.size() - 1; i < j;) {
+            if (translucent.test(layers.get(i))) i++;
+            else if (translucent.test(layers.get(j))) j--;
+            else java.util.Collections.swap(layers, i++, j--);
+        }
+    }
+
+    // The 26.3 cutout bakery keeps the nearest covered texel in a
+    // sixteen-sample orthographic projection of each face. Only collapse
+    // a symmetric pair of full-height, two-sided, single-sprite cards.
+    private static float projectedInset(BlockStateModelPart part) {
+        var quads = part.getQuads(null);
+        if (quads.size() != 4) return -1;
+        for (var face : DIRECTIONS) if (!part.getQuads(face).isEmpty()) return -1;
+        var material = quads.getFirst().materialInfo();
+        var texture = material.sprite();
+        var sprite = texture.contents();
+        if (material.layer() != ChunkSectionLayer.CUTOUT || sprite.isAnimated()) return -1;
+        float radius = Math.abs(quads.getFirst().position(0).x() - .5f);
+        if (radius <= 0 || radius > .5f) return -1;
+        var seen = java.util.EnumSet.noneOf(Direction.class);
+        float minU = 1, minV = 1, maxU = 0, maxV = 0;
+        for (var quad : quads) {
+            if (!quad.materialInfo().equals(material)) return -1;
+            boolean diagonal = (quad.position(0).x() > .5f) == (quad.position(0).z() > .5f);
+            int corners = 0;
+            for (int i = 0; i < 4; i++) {
+                var point = quad.position(i);
+                if (((point.x() > .5f) == (point.z() > .5f)) != diagonal) return -1;
+                corners |= 1 << ((point.x() > .5f ? 1 : 0) + (point.y() > .5f ? 2 : 0));
+                float u = (UVPair.unpackU(quad.packedUV(i)) - texture.getU0()) / (texture.getU1() - texture.getU0());
+                float v = (UVPair.unpackV(quad.packedUV(i)) - texture.getV0()) / (texture.getV1() - texture.getV0());
+                if (Math.min(Math.abs(u), Math.abs(1 - u)) * sprite.width() > .5f
+                        || Math.min(Math.abs(v), Math.abs(1 - v)) * sprite.height() > .5f) return -1;
+                minU = Math.min(minU, u);
+                maxU = Math.max(maxU, u);
+                minV = Math.min(minV, v);
+                maxV = Math.max(maxV, v);
+                if (Math.abs(Math.abs(point.x() - .5f) - radius) > .0001f
+                        || Math.abs(Math.abs(point.z() - .5f) - radius) > .0001f
+                        || (point.y() != 0 && point.y() != 1)) return -1;
+            }
+            if (corners != 15 || !seen.add(cardDirection(quad))) return -1;
+        }
+        for (int i = 0; i < 8; i++) {
+            float depth = (i + .5f) / 16f;
+            float u = (depth - .5f) / (2 * radius) + .5f;
+            if (u < 0) continue;
+            int x = Math.clamp((int) ((minU + u * (maxU - minU)) * sprite.width()), 0, sprite.width() - 1);
+            for (int j = 0; j < 16; j++) {
+                float v = minV + (j + .5f) * (maxV - minV) / 16;
+                int y = Math.clamp((int) (v * sprite.height()), 0, sprite.height() - 1);
+                if (!sprite.isTransparent(0, x, y) || !sprite.isTransparent(0, sprite.width() - x - 1, y)) return depth;
+            }
+        }
+        return -1;
+    }
+
+    private static Direction cardDirection(BakedQuad quad) {
+        var p = quad.position(0);
+        var normal = new Vector3f(quad.position(1)).sub(p).cross(new Vector3f(quad.position(3)).sub(p));
+        if (Math.abs(p.x() - p.z()) < .0001f) return normal.x() < 0 ? Direction.WEST : Direction.EAST;
+        return normal.z() < 0 ? Direction.NORTH : Direction.SOUTH;
+    }
+
+    static BakedQuad projectCard(BakedQuad quad, float inset) {
+        Direction face = cardDirection(quad);
+        var points = new Vector3f[4];
+        for (int i = 0; i < 4; i++) {
+            points[i] = new Vector3f(quad.position(i));
+            if (face.getStepX() != 0) points[i].x = face == Direction.WEST ? inset : 1 - inset;
+            else points[i].z = face == Direction.NORTH ? inset : 1 - inset;
+        }
+        return new BakedQuad(points[0], points[1], points[2], points[3],
+                quad.packedUV(0), quad.packedUV(1), quad.packedUV(2), quad.packedUV(3), face, quad.materialInfo());
     }
 
     private Surface surface(BlockState state, int tint, TextureAtlasSprite sprite, ChunkSectionLayer layer,

@@ -28,6 +28,7 @@ public final class Gl41TerrainTest {
     public static void main(String[] args) throws Exception {
         checkEdges();
         checkModels();
+        checkProjection();
         checkCoverage();
         checkSorting();
         checkPriority();
@@ -348,6 +349,34 @@ public final class Gl41TerrainTest {
                 new Vector3f(1, .5f, 1), new Vector3f(0, .5f, 1),
                 UVPair.pack(0, 1), UVPair.pack(1, 1), UVPair.pack(1, .5f), UVPair.pack(0, .5f),
                 Direction.SOUTH, null);
+    }
+
+    private static void checkProjection() {
+        check(Gl41TerrainMesh.project(null) == null, "missing state");
+        var layers = new java.util.ArrayList<>(java.util.List.of(-1, 1, 2, -3, 3, 4, -2));
+        Gl41TerrainMesh.reverseOpaque(layers, i -> i < 0);
+        check(layers.equals(java.util.List.of(-1, 4, 3, -3, 2, 1, -2)), "opaque order and stable translucent layers");
+        var faces = java.util.EnumSet.noneOf(Direction.class);
+        for (boolean rotate : new boolean[]{false, true}) {
+            for (boolean flip : new boolean[]{false, true}) {
+                float x = flip ? 1 : 0, z = rotate ? 1 - x : x;
+                var card = new BakedQuad(new Vector3f(x, 0, z), new Vector3f(1 - x, 0, 1 - z),
+                        new Vector3f(1 - x, 1, 1 - z), new Vector3f(x, 1, z),
+                        UVPair.pack(0, 1), UVPair.pack(1, 1), UVPair.pack(1, 0), UVPair.pack(0, 0), Direction.NORTH, null);
+                var projected = Gl41TerrainMesh.projectCard(card, 6 / 64f);
+                Direction face = projected.direction();
+                check(faces.add(face), "unique projected side");
+                for (int i = 0; i < 4; i++) {
+                    var point = projected.position(i);
+                    float depth = face.getStepX() != 0 ? point.x() : point.z();
+                    check(depth == (face.getStepX() + face.getStepZ() < 0 ? 6 / 64f : 58 / 64f), "cutout inset");
+                    check(projected.packedUV(i) == card.packedUV(i) && point.y() == card.position(i).y(), "card UV and height");
+                }
+                var origin = projected.position(0);
+                var normal = new Vector3f(projected.position(1)).sub(origin).cross(new Vector3f(projected.position(3)).sub(origin));
+                check(normal.x * face.getStepX() + normal.z * face.getStepZ() > 0, "projected winding");
+            }
+        }
     }
 
     private static void checkModels() {
