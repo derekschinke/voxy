@@ -8,12 +8,14 @@ package me.cortex.voxy.common;
 public final class RenderingPolicy {
     private RenderingPolicy() {}
 
-    private static final String DEFAULT = Boolean.toString(Boolean.getBoolean("voxy.upstreamRendering"));
+    private static final boolean UPSTREAM = Boolean.getBoolean("voxy.upstreamRendering");
+    private static final String DEFAULT = Boolean.toString(UPSTREAM);
     private static final boolean MIP_LIGHT = Boolean.parseBoolean(System.getProperty("voxy.upstreamMipLight", DEFAULT));
     private static final boolean CUTOUT = Boolean.parseBoolean(System.getProperty("voxy.upstreamCutout", DEFAULT));
     private static final boolean AO = Boolean.parseBoolean(System.getProperty("voxy.upstreamAO", DEFAULT));
     private static final boolean FOG = Boolean.parseBoolean(System.getProperty("voxy.debugFogUnstretched", DEFAULT));
 
+    public static boolean upstreamFluidFaces() { return UPSTREAM; }
     public static boolean upstreamMipLight() { return MIP_LIGHT; }
     public static boolean upstreamCutout() { return CUTOUT; }
     public static boolean upstreamAmbientOcclusion() { return AO; }

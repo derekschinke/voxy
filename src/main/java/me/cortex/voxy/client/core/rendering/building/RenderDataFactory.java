@@ -9,6 +9,7 @@ import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import me.cortex.voxy.client.core.util.IrisUtil;
 import me.cortex.voxy.client.core.util.ScanMesher2D;
 import me.cortex.voxy.common.Logger;
+import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.common.util.MemoryBuffer;
 import me.cortex.voxy.common.world.WorldEngine;
 import me.cortex.voxy.common.world.WorldSection;
@@ -2869,10 +2870,12 @@ public class RenderDataFactory {
     }
 
     //How far the face plane the shader draws lies inside its cell, from the face's own side, in 64ths of a cell.
-    // A fluid quad ignores the model's face indentation and sits on the cell boundary (setupQuad in quad_util.glsl),
-    // except its top face, which getQuadCornerPos drops to the vanilla surface height
+    // Normally fluid sides sit on the cell boundary and the top drops to vanilla surface height.
+    // For the 26.3 full-resolution desktop path, sort on the baked face used by setupQuad.
     private int drawnFaceDepth(int modelId, int face) {
-        if (!ModelQueries.isFluid(this.modelMan.getModelMetadataFromClientId(modelId))) {
+        long metadata = this.modelMan.getModelMetadataFromClientId(modelId);
+        if (!ModelQueries.isFluid(metadata) || (this.currentLvl == 0 && RenderingPolicy.upstreamFluidFaces()
+                && ModelQueries.isTranslucent(metadata) && VoxyGraphicsBackend.usesNativeOpenGlRenderer())) {
             return this.modelMan.getFaceDepth(modelId, face);
         }
         boolean isTopFace = face == 1;

@@ -27,6 +27,9 @@ public final class RenderingPolicyTest {
                 }
                 try (var loader = new URLClassLoader(new java.net.URL[]{location}, null)) {
                     var policy = Class.forName(RenderingPolicy.class.getName(), true, loader);
+                    if (!Boolean.valueOf(Boolean.getBoolean(KEYS.getFirst())).equals(policy.getMethod("upstreamFluidFaces").invoke(null))) {
+                        throw new AssertionError("Unexpected upstream fluid policy at " + combination);
+                    }
                     for (int i = 0; i < METHODS.size(); ++i) {
                         String key = KEYS.get(i + 1);
                         boolean expected = Boolean.getBoolean(System.getProperty(key) == null ? KEYS.getFirst() : key);
