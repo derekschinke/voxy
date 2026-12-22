@@ -184,7 +184,6 @@ public class VkCompositor {
         var viewport = rt.viewport;
         int format = viewport.depthStencil.format;
         if (this.depthCopy != null && this.depthCopyFormat == format) return;
-        if (this.depthCopy != null) this.depthCopy.free();
         var d = new VkShaderPipeline.GfxDesc();
         d.name = "face-depth-copy";
         d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", VkShaderSource.defs().props(this.properties).build());
@@ -204,7 +203,9 @@ public class VkCompositor {
         d.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
         d.bindings = List.of(VkShaderPipeline.sampler(0));
         d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.DEPTH_CLEAR;
-        this.depthCopy = new VkShaderPipeline(this.ctx, d);
+        var next = new VkShaderPipeline(this.ctx, d);
+        if (this.depthCopy != null) this.depthCopy.free();
+        this.depthCopy = next;
         this.depthCopyFormat = format;
     }
 
@@ -271,7 +272,6 @@ public class VkCompositor {
 
     private void ensureSetupPipeline(VkViewportRT viewport) {
         if (this.depthSetup != null && this.setupDepthFormat == viewport.viewport.depthStencil.format) return;
-        if (this.depthSetup != null) this.depthSetup.free();
         var d = new VkShaderPipeline.GfxDesc();
         d.name = "depth-setup";
         d.vertGlsl = VkShaderSource.load("voxy:post/fullscreen2.vert", VkShaderSource.defs().props(this.properties).build());
@@ -299,21 +299,21 @@ public class VkCompositor {
         d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.sampler(1),
                 VkShaderPipeline.sampler(2), VkShaderPipeline.ssbo(3));
         d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.SETUP;
-        this.depthSetup = new VkShaderPipeline(this.ctx, d);
+        var next = new VkShaderPipeline(this.ctx, d);
+        if (this.depthSetup != null) this.depthSetup.free();
+        this.depthSetup = next;
         me.cortex.voxy.common.Logger.info("Voxy VK setup pass: " + d.bindings.size()
                 + " sampler bindings (0 current depth, 1 and 2 earlier faces), "
                 + d.pushConstantBytes + " push constant bytes");
         this.setupDepthFormat = viewport.viewport.depthStencil.format;
     }
 
-    private void ensureCompositePipeline(int mcColorFormat, int mcDepthFormat) {
+    VkShaderPipeline createCompositeStage(VkShaderPipeline.GfxDesc desc) {
+        return new VkShaderPipeline(this.ctx, desc);
+    }
+
+    void ensureCompositePipeline(int mcColorFormat, int mcDepthFormat) {
         if (this.composite != null && this.compositeColorFormat == mcColorFormat && this.compositeDepthFormat == mcDepthFormat) return;
-        if (this.composite != null) this.composite.free();
-        if (canopyBlit != null) canopyBlit.free();
-        if (rainEdge != null) {
-            rainEdge.free();
-            rainEdge = null;
-        }
         boolean holeTint = VoxyDebugPassTint.enabled(VoxyDebugPassTint.Pass.HOLE);
         var d = new VkShaderPipeline.GfxDesc();
         d.name = "composite";
@@ -346,27 +346,45 @@ public class VkCompositor {
         d.bindings = List.of(VkShaderPipeline.sampler(0), VkShaderPipeline.ubo(1),
                 VkShaderPipeline.sampler(3), VkShaderPipeline.ssbo(5), VkShaderPipeline.ssbo(6));
         d.renderPassUsage = me.cortex.voxy.client.core.vk.VkRenderPasses.COMPOSITE;
-        this.composite = new VkShaderPipeline(this.ctx, d);
         var blit = d.copy();
         blit.name = "canopy-blit";
         blit.depthWrite = false;
         blit.depthTest = false;
         blit.blend = false;
         blit.fragGlsl = VkShaderSource.load("voxy:post/canopy_blit.frag", VkShaderSource.defs().build());
-        canopyBlit = new VkShaderPipeline(ctx, blit);
+        VkShaderPipeline.GfxDesc edge = null;
         if (fogMode.hasFog && !holeTint) {
             // The pack's bloom also brightens the loaded side. Its depth belongs
             // to Minecraft and must survive the color correction unchanged.
-            var edge = d.copy();
+            edge = d.copy();
             edge.name = "rain-edge";
             edge.depthWrite = false;
             edge.fragGlsl = VkShaderSource.load("voxy:post/rain_edge.frag",
                     VkShaderSource.defs().props(properties).build());
-            rainEdge = new VkShaderPipeline(ctx, edge);
         }
-        VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.HOLE);
+
+        // All three stages share one format key. Keep the previous set usable if
+        // any replacement fails, and retire only the unpublished partial set.
+        var nextComposite = createCompositeStage(d);
+        VkShaderPipeline nextBlit = null;
+        VkShaderPipeline nextRain;
+        try {
+            nextBlit = createCompositeStage(blit);
+            nextRain = edge == null ? null : createCompositeStage(edge);
+        } catch (RuntimeException | Error failure) {
+            if (nextBlit != null) nextBlit.free();
+            nextComposite.free();
+            throw failure;
+        }
+        if (this.composite != null) this.composite.free();
+        if (this.canopyBlit != null) this.canopyBlit.free();
+        if (this.rainEdge != null) this.rainEdge.free();
+        this.composite = nextComposite;
+        this.canopyBlit = nextBlit;
+        this.rainEdge = nextRain;
         this.compositeColorFormat = mcColorFormat;
         this.compositeDepthFormat = mcDepthFormat;
+        VoxyDebugPassTint.painted(VoxyDebugPassTint.Pass.HOLE);
     }
 
     /** Wrapper carrying the per-frame MC attachment info alongside Voxy's viewport. */
@@ -768,8 +786,9 @@ public class VkCompositor {
         // Three measurements, two fitted colors and an 8 x 8 grid for rain or End beams.
         long bytes = (5L + 64L) * 16L * columns * rows;
         if (tileColors.size() < bytes) {
+            var next = new VkBuffer(ctx, bytes);
             tileColors.free();
-            tileColors = new VkBuffer(ctx, bytes);
+            tileColors = next;
         }
         if (boundaryPass == null) {
             boundaryPass = new VkShaderPipeline(ctx, "terrain-boundary",

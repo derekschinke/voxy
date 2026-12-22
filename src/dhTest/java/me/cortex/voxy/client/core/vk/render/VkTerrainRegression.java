@@ -22,6 +22,7 @@ public final class VkTerrainRegression {
         int before = VkBuffer.getCount();
         VkTerrainPolicyTest.run(ctx, down);
         VkFaceMaskRegression.run(ctx, up, down);
+        VkCompositorRegression.run(ctx, up);
         sharedGeometry(ctx, up, down);
         modelTiles(ctx, up.baseAlignment(), down);
         if (before != VkBuffer.getCount()) throw new AssertionError("Leaked Vulkan terrain fixture buffers");

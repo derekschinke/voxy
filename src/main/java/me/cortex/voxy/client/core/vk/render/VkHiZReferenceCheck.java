@@ -167,9 +167,10 @@ public class VkHiZReferenceCheck {
     private void ensureReference(VkImage2D tested) {
         if (this.reference != null && this.reference.width == tested.width
                 && this.reference.height == tested.height && this.reference.mipLevels == tested.mipLevels) return;
-        if (this.reference != null) this.reference.free();
-        this.reference = new VkImage2D(this.ctx, tested.width, tested.height, tested.mipLevels, tested.format,
+        var next = new VkImage2D(this.ctx, tested.width, tested.height, tested.mipLevels, tested.format,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, true);
+        if (this.reference != null) this.reference.free();
+        this.reference = next;
         this.referenceInGeneralLayout = false;
     }
 
