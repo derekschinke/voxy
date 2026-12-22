@@ -525,11 +525,18 @@ final class Gl41TerrainMesh {
             float depth = (i + .5f) / 16f;
             float u = (depth - .5f) / (2 * radius) + .5f;
             if (u < 0) continue;
-            int x = Math.clamp((int) ((minU + u * (maxU - minU)) * sprite.width()), 0, sprite.width() - 1);
+            // Interpolate in atlas space like SoftwareRasterizer. Rounding
+            // a relative UV before restoring the atlas origin can select
+            // the previous column exactly on a texel boundary.
+            float left = texture.getU(minU + u * (maxU - minU));
+            float right = texture.getU(maxU - u * (maxU - minU));
+            float scale = sprite.width() / (texture.getU1() - texture.getU0());
+            int x = Math.clamp((int) ((left - texture.getU0()) * scale), 0, sprite.width() - 1);
+            int mirror = Math.clamp((int) ((right - texture.getU0()) * scale), 0, sprite.width() - 1);
             for (int j = 0; j < 16; j++) {
                 float v = minV + (j + .5f) * (maxV - minV) / 16;
                 int y = Math.clamp((int) (v * sprite.height()), 0, sprite.height() - 1);
-                if (!sprite.isTransparent(0, x, y) || !sprite.isTransparent(0, sprite.width() - x - 1, y)) return depth;
+                if (!sprite.isTransparent(0, x, y) || !sprite.isTransparent(0, mirror, y)) return depth;
             }
         }
         return -1;
