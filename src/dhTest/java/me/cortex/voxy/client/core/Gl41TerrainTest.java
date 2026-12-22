@@ -31,6 +31,7 @@ public final class Gl41TerrainTest {
         checkModels();
         checkProjection();
         checkAmbientLayers();
+        checkLayerMips();
         checkCoverage();
         checkSorting();
         checkPriority();
@@ -351,6 +352,28 @@ public final class Gl41TerrainTest {
                 new Vector3f(1, .5f, 1), new Vector3f(0, .5f, 1),
                 UVPair.pack(0, 1), UVPair.pack(1, 1), UVPair.pack(1, .5f), UVPair.pack(0, .5f),
                 Direction.SOUTH, null);
+    }
+
+    private static void checkLayerMips() {
+        int[] image = new int[512];
+        for (int i = 0; i < 16; i++) java.util.Arrays.fill(image, i * 32, i * 32 + 16, 0xff0000ff);
+        int[] result = Gl41LayerAtlas.composite(image, 32, 0, 16);
+        check(result.length == 84 && java.util.Arrays.stream(result).allMatch(t -> t == 0xff0000ff), "clear overlay");
+        image[16] = 0xff00ff00;
+        result = Gl41LayerAtlas.composite(image, 32, 0, 16);
+        check(result[0] != 0xff0000ff && result[1] == 0xff0000ff && result[64] != 0xff0000ff, "mip propagation");
+        image[16] = 0x8000ff00;
+        check(Gl41LayerAtlas.composite(image, 32, 0, 16) == null, "blended overlay");
+        var table = new Gl41ModelTable(34);
+        int base = table.append(4, false, slab()), top = table.append(5, false, slab());
+        int pair = table.appendPair(base, top, result);
+        check(pair == 6 && table.append(6, false, null) == 33, "layered descriptor length");
+        table.remap(id -> id * 17);
+        int[] words = table.pendingWords();
+        check(words[25] == 68 && words[37] == 85 && words[133] == 102 && words[27] == 12 && words[39] == 12,
+                "layered remap");
+        check(java.util.Arrays.equals(result, 0, 84, words, 48, 132), "remap changed colors");
+        check(table.appendPair(base, top, result) == -1 && table.pendingWords().length == 136, "layer limit");
     }
 
     private static void checkAmbientLayers() {

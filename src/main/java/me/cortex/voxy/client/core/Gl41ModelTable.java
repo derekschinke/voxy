@@ -28,8 +28,10 @@ final class Gl41ModelTable implements AutoCloseable {
     // Iris can replace its material map without replacing the world or its meshes.
     // Rewrite only headers. Newly queued models see the same mapping under this lock.
     synchronized void remap(IntUnaryOperator next) {
-        for (int i = 0; i < words.size(); i += (words.getInt(i + 2) & 2) != 0 ? 12 : 4) {
+        for (int i = 0; i < words.size();) {
             words.set(i + 1, next.applyAsInt(words.getInt(i)));
+            int flags = words.getInt(i + 2);
+            i += (flags & 16) != 0 ? 96 : (flags & 2) != 0 ? 12 : 4;
         }
         materials = next;
         uploaded = 0;
@@ -61,6 +63,24 @@ final class Gl41ModelTable implements AutoCloseable {
                 words.add(uv(UVPair.unpackU(uv), UVPair.unpackV(uv)));
             }
         }
+        return slot;
+    }
+
+    // Two immutable copies of the exact geometry headers followed by
+    // 8x8, 4x4 and 2x2 colors. Remapping must skip the 84 color words.
+    synchronized int appendPair(int a, int b, int[] mips) {
+        int slot = words.size() / 4;
+        if (slot + 27 > limit || a < 0 || b < 0 || mips.length != 84) return -1;
+        for (int index : new int[]{a, b}) {
+            if (index + 3 > slot || words.getInt(index * 4 + 2) != 2) return -1;
+        }
+        for (int i = 0; i < 2; i++) {
+            int index = (i == 0 ? a : b) * 4;
+            for (int j = 0; j < 12; j++) words.add(words.getInt(index + j));
+            words.set(words.size() - 9, slot + 6);
+        }
+        words.set(words.size() - 10, 2 | 16);
+        words.addElements(words.size(), mips);
         return slot;
     }
 

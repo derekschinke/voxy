@@ -71,9 +71,11 @@ final class Gl41TerrainMesh {
     static final class AmbientLayers {
         private record Area(int cull, Direction direction, Vector3fc a, Vector3fc b, Vector3fc c, Vector3fc d) {}
         private final ArrayList<Area> area = new ArrayList<>();
+        private final ArrayList<BakedQuad> quads = new ArrayList<>();
         private final Map<Area, Integer> solid = new HashMap<>();
 
         void add(BakedQuad quad, int cull, int slot, ChunkSectionLayer layer) {
+            quads.add(quad);
             if (slot < 0 || layer == ChunkSectionLayer.TRANSLUCENT) {
                 area.add(null);
                 return;
@@ -81,6 +83,20 @@ final class Gl41TerrainMesh {
             var key = new Area(cull, quad.direction(), quad.position(0), quad.position(1), quad.position(2), quad.position(3));
             if (layer == ChunkSectionLayer.SOLID) solid.putIfAbsent(key, area.size());
             area.add(key);
+        }
+
+        void compose(ArrayList<Layer> layers, Gl41LayerAtlas atlas, Gl41ModelTable table) {
+            for (int top = 0; top < area.size(); top++) {
+                if (!covered(top) || quads.get(top).materialInfo().layer() != ChunkSectionLayer.CUTOUT) continue;
+                var key = area.get(top);
+                int base = solid.get(key);
+                if (base >= top || java.util.Collections.frequency(area, key) != 2) continue;
+                int pair = atlas.pair(table, layers.get(base).surface.slot, layers.get(top).surface.slot,
+                        quads.get(base), quads.get(top));
+                if (pair < 0) continue;
+                layers.set(base, layers.get(base).withSlot(pair));
+                layers.set(top, layers.get(top).withSlot(pair + 3));
+            }
         }
 
         boolean covered(int i) {
@@ -97,7 +113,12 @@ final class Gl41TerrainMesh {
             return (flags & Integer.MIN_VALUE) != 0;
         }
     }
-    private record Layer(int direction, int cullFace, Surface surface) {}
+    private record Layer(int direction, int cullFace, Surface surface) {
+        Layer withSlot(int slot) {
+            var s = surface;
+            return new Layer(direction, cullFace, new Surface(s.tint, slot, s.uv, s.flags, s.emission, s.translucent, s.plane));
+        }
+    }
     private record Model(Surface[] cube, Layer[] detail, Surface liquid, boolean shaded) {}
     private record ModelKey(int modelId, boolean translucent, BakedQuad quad) {}
 
@@ -111,6 +132,7 @@ final class Gl41TerrainMesh {
     private final Int2ObjectOpenHashMap<Model> models = new Int2ObjectOpenHashMap<>();
     private final Map<ModelKey, Integer> descriptors = new HashMap<>();
     private final Gl41ModelTable table;
+    private final Gl41LayerAtlas layerAtlas;
     private final WorldEngine world;
     private final Registry<Biome> registry;
     private final Biome[] biomes = new Biome[512];
@@ -118,6 +140,8 @@ final class Gl41TerrainMesh {
 
     Gl41TerrainMesh(WorldEngine world, Gl41ModelTable table) {
         this.table = table;
+        this.layerAtlas = UPSTREAM_GEOMETRY && RenderingPolicy.upstreamAmbientOcclusion() && RenderingPolicy.upstreamCutout()
+                ? Gl41LayerAtlas.capture() : null;
         this.world = world;
         this.registry = Minecraft.getInstance().level.registryAccess().lookupOrThrow(Registries.BIOME);
     }
@@ -497,12 +521,11 @@ final class Gl41TerrainMesh {
             cube[i] = surface(original, 0xffffff, particle.sprite(), layer, leaves, null);
         }
         if (ambient != null) {
+            if (layerAtlas != null) ambient.compose(layers, layerAtlas, table);
             for (int i = 0; i < layers.size(); i++) {
                 if (!ambient.covered(i)) continue;
                 var layer = layers.get(i);
-                var s = layer.surface;
-                layers.set(i, new Layer(layer.direction, layer.cullFace, new Surface(s.tint, s.slot | COVERED_AO,
-                        s.uv, s.flags, s.emission, s.translucent, s.plane)));
+                layers.set(i, layer.withSlot(layer.surface.slot | COVERED_AO));
             }
         }
         // The software bakery lets the last solid sample at equal depth

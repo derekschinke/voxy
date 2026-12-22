@@ -992,6 +992,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                 return (texelFetch(vxCoverage, vxLookup(bit >> 5), 0).x & (1u << uint(bit & 31))) != 0u;
             }
             flat out uint vxModelId;
+            flat out uint vxLayerMip;
             flat out uint vxSurfaceFlags;
             out vec2 vxExactUV;
             vec3 vxOffset(uint packedPosition) {
@@ -1036,6 +1037,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                         : texelFetch(vxModelTable, vxLookup(slot), 0);
                 bool water = liquid && (info.z & 1u) != 0u;
                 vxModelId = info.x;
+                vxLayerMip = info.w;
                 vxMaterial = int(info.y);
                 bool unshaded = !direct && (face.z & 0x1000000u) != 0u;
                 bool coveredAO = !direct && (face.z & 0x2000000u) != 0u;
@@ -1251,8 +1253,28 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             uniform vec2 fadeRange;
             layout(location = 0) out vec4 result;
             """ + SURFACE + """
+            flat in uint vxLayerMip;
+            uniform usampler2D vxModelTable;
+            vec3 vxLayerLevel(int level, vec2 uv) {
+                if (level == 0) return textureLod(vxAtlas, vxExactUV, 0.).rgb;
+                int size = 16 >> level;
+                ivec2 p = clamp(ivec2(uv * float(size)), ivec2(0), ivec2(size - 1));
+                int index = (level == 1 ? 0 : level == 2 ? 64 : 80) + p.y * size + p.x;
+                int slot = int(vxLayerMip) + (index >> 2);
+                uint rgba = texelFetch(vxModelTable, ivec2(slot & 1023, slot >> 10), 0)[index & 3];
+                return vec3((uvec3(rgba) >> uvec3(0, 8, 16)) & 255u) / 255.;
+            }
+            vec3 vxLayerColour() {
+                vec2 size = vec2(textureSize(vxAtlas, 0));
+                vec2 uv = (vxExactUV * size - round(vxSprite.xy * size)) / 16. + .5;
+                float rho = max(length(dFdx(uv)), length(dFdy(uv))) * 16.;
+                float lod = clamp(log2(max(1., rho)), 0., 3.);
+                return mix(vxLayerLevel(int(lod), uv), vxLayerLevel(min(3, int(lod) + 1), uv), fract(lod));
+            }
             void main() {
+                vec3 merged = vxLayerMip != 0u ? vxLayerColour() : vec3(0.);
                 vec4 surface = vxSurfaceSample();
+                if (vxLayerMip != 0u) surface.rgb = merged;
                 float distanceXZ = length(position.xz);
                 vxSelectMesh(distanceXZ);
                 if (vxMaskLoaded) {

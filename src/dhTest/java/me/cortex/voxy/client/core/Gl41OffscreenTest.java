@@ -627,9 +627,13 @@ public final class Gl41OffscreenTest {
                 """, "{ mat4 vxModelView; }", false, false, Map.of()));
         int ambient = Gl41TerrainRenderer.createProgram(Gl41TerrainTest.source(Gl41AmbientOcclusion.class, "FRAGMENT"));
         glDisable(GL_BLEND);
-        try (var table = new Gl41ModelTable(8)) {
+        try (var table = new Gl41ModelTable(31)) {
             int cube = table.append(42, false, null);
             int slab = table.append(43, false, Gl41TerrainTest.slab());
+            int[] levels = new int[84];
+            Arrays.fill(levels, 0xffff0000);
+            int pair = table.appendPair(slab, slab, levels);
+            check(pair == 4 && table.appendPair(slab, slab, levels) < 0, "bounded layer table");
             int direct = 0xc0ffffff;
             check(Gl41TerrainMesh.faceSlot(direct, 5, false) == direct, "direct model ID touched");
             check(Gl41LookupTexture.MAX_TEXELS <= 1 << 20, "sky overlaps table index");
@@ -674,6 +678,50 @@ public final class Gl41OffscreenTest {
                     }
                 }
             }
+            // A blue overlay mip should replace the green live sprite on
+            // the bare pass. The pack still owns its original atlas samples.
+            check(Gl41LayerAtlas.read(testAtlas, 2048, 2049) == null, "oversized layer snapshot");
+            int hostPbo = glGenBuffers();
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, hostPbo);
+            glPixelStorei(GL_PACK_ROW_LENGTH, 29);
+            glPixelStorei(GL_PACK_SKIP_ROWS, 2);
+            glPixelStorei(GL_PACK_SKIP_PIXELS, 3);
+            glPixelStorei(GL_PACK_ALIGNMENT, 8);
+            try {
+                check(Gl41LayerAtlas.read(testAtlas, 16, 16) != null, "snapshot failed");
+                check(Gl41LayerAtlas.read(testAtlas, 16, 32) == null, "wrong dimensions accepted");
+                check(glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING) == hostPbo && glGetInteger(GL_PACK_ROW_LENGTH) == 29
+                        && glGetInteger(GL_PACK_SKIP_ROWS) == 2 && glGetInteger(GL_PACK_SKIP_PIXELS) == 3
+                        && glGetInteger(GL_PACK_ALIGNMENT) == 8 && glGetInteger(GL_TEXTURE_BINDING_2D) == testAtlas,
+                        "host pack state lost");
+            } finally {
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                glDeleteBuffers(hostPbo);
+                glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+                glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+                glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+                glPixelStorei(GL_PACK_ALIGNMENT, 4);
+            }
+            for (int program : new int[]{bare, pack}) {
+                uniforms(program, table);
+                glUniform1i(glGetUniformLocation(program, "vxUpstreamAO"), 1);
+                glUniform4f(glGetUniformLocation(program, "vxCardinalLight"), 1, 1, 1, 1);
+                glUniformMatrix4fv(glGetUniformLocation(program, "viewProjection"), false,
+                        new Matrix4f().scaling(.25f, .25f, -.1f).get(new float[16]));
+                for (int slot : new int[]{slab, pair, pair + 3}) {
+                    face[0] = flags;
+                    face[2] = Gl41TerrainMesh.faceSlot(slot, 15, true);
+                    face[4] = 0xffffffff;
+                    glBufferData(GL_ARRAY_BUFFER, face, GL_STATIC_DRAW);
+                    draw();
+                    int sample = readColor(30);
+                    boolean composed = slot != slab && program == bare;
+                    check(((sample >>> 8) & 255) == (composed ? 255 : 0)
+                            && ((sample >>> 16) & 255) == (composed ? 0 : 255),
+                            "layered mip sample " + Integer.toHexString(sample));
+                }
+            }
+            System.out.println("PASS bounded layered mips, bare and pack samples, pack state and snapshot fallbacks");
             // An opaque base with the same shape owns AO for its overlay.
             // The overlay must still reach the bare color and pack programs.
             for (int program : new int[]{bare, pack, ambient}) {
