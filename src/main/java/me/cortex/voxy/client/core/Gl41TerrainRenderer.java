@@ -1153,9 +1153,9 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             // 26.3 bakes leaves as solid. Other cutouts test coverage at the
             // original texel while retaining the filtered RGB.
             // Use the same atlas coordinates for bare terrain and the pack callback.
-            bool vxRejectCutout(bool filtered) {
+            bool vxRejectCutout(vec2 atlasUV, bool filtered) {
                 if (!vxUpstreamCutout) return filtered;
-                return (vxFlags & 0x80000000u) == 0u && textureLod(vxAtlas, vxAtlasUV, 0.).a <= .1;
+                return (vxFlags & 0x80000000u) == 0u && textureLod(vxAtlas, atlasUV, 0.).a <= .1;
             }
             void vxSelectMesh(float distanceXZ) {
                 if (distanceXZ < distanceRange.x || distanceXZ > distanceRange.y) discard;
@@ -1170,7 +1170,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     vxAtlasUV = vxExactUV;
                     vxTile = vec2(0.);
                     vec4 texel = texture(vxAtlas, vxAtlasUV);
-                    if ((cutout && vxRejectCutout(texel.a < .5)) || (blend && texel.a < .01)) discard;
+                    if ((cutout && vxRejectCutout(vxAtlasUV, texel.a < .5)) || (blend && texel.a < .01)) discard;
                     return vec4(texel.rgb, blend ? texel.a : 1.);
                 }
                 // Project the sprite along the face, repeating once per block.
@@ -1199,7 +1199,7 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     vec4 sampleColor = textureGrad(vxAtlas, vxAtlasUV, dx * extent / atlas, dy * extent / atlas);
                     // Interior faces are present at this scale. Use the same
                     // cutout for every leaf layer so genuine openings stay open.
-                    if (vxRejectCutout(sampleColor.a <= .5)) discard;
+                    if (vxRejectCutout(vxAtlasUV, sampleColor.a <= .5)) discard;
                     return vec4(sampleColor.rgb, 1.);
                 }
                 float detail = plant || (cutout && !leaf) || (blend && !water) ? 1. : 1. - smoothstep(leaf ? .5 : .25, 1., footprint);
@@ -1223,12 +1223,12 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     float patternLod = log2(max(1., width * size));
                     vec4 pattern = textureLod(vxAtlas, vxAtlasUV, patternLod);
                     float coverage = 1. - smoothstep(.25, .5, footprint);
-                    if (vxRejectCutout(mix(1., texel.a, coverage) < .5)) discard;
+                    if (vxRejectCutout(vxAtlasUV, mix(1., texel.a, coverage) < .5)) discard;
                     vec3 base = mix(vxBase.rgb, texel.rgb, min(1., 2. * texel.a));
                     // The mip already averages covered texels. Preserve that
                     // color where part of the pixel still sees the leaf.
                     texel.rgb = mix(base, pattern.rgb, vxFace == 1u ? pattern.a : sqrt(pattern.a));
-                } else if ((plant || cutout) && vxRejectCutout(texel.a < .5)) discard;
+                } else if ((plant || cutout) && vxRejectCutout(vxAtlasUV, texel.a < .5)) discard;
                 return vec4(mix(vxBase.rgb, texel.rgb, detail), vxBase.a);
             }
             """;

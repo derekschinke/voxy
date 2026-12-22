@@ -86,7 +86,7 @@ final class Gl41PackShader {
             in vec3 position;
             in vec3 localPosition;
             flat in vec4 vxBase;
-            vec4 vxSample;
+            vec4 vxSample = vec4(0.);
             flat in vec3 vxTint;
             in vec2 vxLight;
             flat in uint vxFace;
