@@ -33,14 +33,16 @@ void main() {
         //Face masking: the pixel is masked only where a face drawn before this one
         //sits closer than this face's own depth. Everywhere else the fragment is
         //dropped, the stencil keeps its clear value and the LOD draws.
-        vec2 offset = vec2(0.0);
+        // Stored face copies already use viewport dimensions. Identify the same
+        // pixel in each image even if the game target is larger than the copy.
+        vec2 pixel = uv * vec2(textureSize(depthTex, 0));
 #ifdef VOXY_FACE_MASK_DEBUG_OFFSET
         //-Dvoxy.debugFaceMask=true: shift the earlier faces to prove that this branch
         //really throws fragments away on a moving picture. Never on by default.
-        offset = vec2(float(VOXY_FACE_MASK_DEBUG_OFFSET)) / vec2(textureSize(depthTex, 0));
+        pixel += vec2(float(VOXY_FACE_MASK_DEBUG_OFFSET));
 #endif
-        float a = texture(faceDepthA, uv + offset).r;
-        float b = texture(faceDepthB, uv + offset).r;
+        float a = texture(faceDepthA, pixel / vec2(textureSize(faceDepthA, 0))).r;
+        float b = texture(faceDepthB, pixel / vec2(textureSize(faceDepthB, 0))).r;
         float prev = DEPTH_SCALAR_COMPARE(a, b) ? a : b;
         hidden = DEPTH_SCALAR_COMPARE(prev, here);
     }

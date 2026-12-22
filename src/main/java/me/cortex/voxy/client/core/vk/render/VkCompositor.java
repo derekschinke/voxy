@@ -107,6 +107,7 @@ public class VkCompositor {
     private long[] faceDepthRingSampleViews;
     private int faceDepthRingNext;
     private int faceDepthRingW, faceDepthRingH, faceDepthRingFormat = -1;
+    private int faceDepthSourceW, faceDepthSourceH;
     private VkShaderPipeline depthCopy;
     private int depthCopyFormat = -1;
     private VkBuffer faceMaskCounter;
@@ -121,8 +122,11 @@ public class VkCompositor {
     private void ensureFaceDepthRing(VkViewportRT rt) {
         var viewport = rt.viewport;
         int format = viewport.depthStencil.format;
+        // The host target can resize while an Iris-scaled viewport keeps the same
+        // dimensions. Previously captured faces belong to the old source extent.
         if (this.faceDepthRing != null && this.faceDepthRingW == viewport.width
-                && this.faceDepthRingH == viewport.height && this.faceDepthRingFormat == format) return;
+                && this.faceDepthRingH == viewport.height && this.faceDepthRingFormat == format
+                && this.faceDepthSourceW == rt.mcWidth && this.faceDepthSourceH == rt.mcHeight) return;
         int usage = org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                 | org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT;
         int aspect = org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_DEPTH_BIT
@@ -147,6 +151,8 @@ public class VkCompositor {
         this.faceDepthRingW = viewport.width;
         this.faceDepthRingH = viewport.height;
         this.faceDepthRingFormat = format;
+        this.faceDepthSourceW = rt.mcWidth;
+        this.faceDepthSourceH = rt.mcHeight;
         //New images have undefined contents and the UNDEFINED layout, but the setup pass
         //samples both in SHADER_READ_ONLY_OPTIMAL from the first frame on. Clear them to
         //the far depth, so an empty ring hides nothing, and leave them ready for sampling.

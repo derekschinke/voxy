@@ -37,7 +37,13 @@ public final class VkFaceMaskRegression {
                     viewport.ensureTargets();
                     if (viewport.depthSampleView == 0 || viewport.depthSampleView == viewport.depthStencil.view)
                         throw new AssertionError("Missing dedicated sampled depth view");
-                    runCases(ctx, down, viewport, compositor, reverse);
+                    runCases(ctx, down, viewport, compositor, reverse, w, h);
+                    if (w == 17) {
+                        // Keep the same Voxy viewport as the host target changes.
+                        runCases(ctx, down, viewport, compositor, reverse, 31, h);
+                        runCases(ctx, down, viewport, compositor, reverse, 31, 19);
+                        runCases(ctx, down, viewport, compositor, reverse, w, 19);
+                    }
                 }
             } finally {
                 compositor.free();
@@ -46,23 +52,24 @@ public final class VkFaceMaskRegression {
             }
         }
         if (VkBuffer.getCount() != before) throw new AssertionError("Leaked face mask buffers");
-        System.out.println("PASS Vulkan face masks: 36 depth and stencil readbacks, both directions, external and owned faces, resize and counter reuse");
+        System.out.println("PASS Vulkan face masks: 72 depth and stencil readbacks, both directions, external and owned faces, resize and counter reuse");
     }
 
-    private static void runCases(VkFrameCtx ctx, VkDownloadStream down, VkViewport view, VkCompositor compositor, boolean reverse) {
+    private static void runCases(VkFrameCtx ctx, VkDownloadStream down, VkViewport view, VkCompositor compositor,
+                                 boolean reverse, int hostWidth, int hostHeight) {
         int w = view.width, h = view.height;
-        var current = new Depth(ctx, w, h, reverse, 0);
-        var a = new Depth(ctx, w, h, reverse, 1);
-        var b = new Depth(ctx, w, h, reverse, 2);
-        var rt = new VkCompositor.VkViewportRT(view, null, current.view, w, h);
+        var current = new Depth(ctx, hostWidth, hostHeight, w, reverse, 0);
+        var a = new Depth(ctx, hostWidth, hostHeight, w, reverse, 1);
+        var b = new Depth(ctx, hostWidth, hostHeight, w, reverse, 2);
+        var rt = new VkCompositor.VkViewportRT(view, null, current.view, hostWidth, hostHeight);
         try {
             check(ctx, down, compositor, rt, VkFaceMask.NONE, reverse, 0);
             check(ctx, down, compositor, rt, new VkFaceMask(3, a.view, b.view), reverse, 3);
             // A fresh or resized depth history contains only far-plane samples.
             check(ctx, down, compositor, rt, new VkFaceMask(1, null, null), reverse, 0);
-            compositor.captureFaceDepth(new VkCompositor.VkViewportRT(view, null, a.view, w, h));
+            compositor.captureFaceDepth(new VkCompositor.VkViewportRT(view, null, a.view, hostWidth, hostHeight));
             check(ctx, down, compositor, rt, new VkFaceMask(2, null, null), reverse, 1);
-            compositor.captureFaceDepth(new VkCompositor.VkViewportRT(view, null, b.view, w, h));
+            compositor.captureFaceDepth(new VkCompositor.VkViewportRT(view, null, b.view, hostWidth, hostHeight));
             check(ctx, down, compositor, rt, new VkFaceMask(3, null, null), reverse, 3);
             // Reuse the counter before the previous face's readback can retire.
             compositor.setupDepthStencil(rt, new VkFaceMask(3, null, null));
@@ -74,7 +81,7 @@ public final class VkFaceMaskRegression {
             compositor.offscreenToSampled(view);
             check(ctx, down, compositor, rt, VkFaceMask.NONE, reverse, 0);
             int count = 0;
-            for (int i = 0; i < w * h; i++) if (i % 5 == 1 || i % 5 == 2) count++;
+            for (int i = 0; i < w * h; i++) if (earlierHidden(i, w, h, w, 3)) count++;
             if (earlier[0] != count) throw new AssertionError("Lost prior face counter before reset");
         } finally {
             current.image.free();
@@ -82,6 +89,16 @@ public final class VkFaceMaskRegression {
             b.image.free();
             ctx.finishCaptureBatch();
         }
+    }
+
+    private static boolean earlierHidden(int i, int width, int height, int stride, int history) {
+        if (history == 0) return false;
+        int offset = Boolean.getBoolean("voxy.debugFaceMask") ? Math.max(0, Integer.getInteger("voxy.debugFaceMaskOffset", 48)) : 0;
+        int x = Math.min(width - 1, i % stride + offset);
+        int y = Math.min(height - 1, i / stride + offset);
+        int earlier = (x + y * stride) % 5;
+        if (earlier == 0) return false;
+        return i % 5 == 0 || (history & 1) != 0 && earlier == 1 || (history & 2) != 0 && earlier == 2;
     }
 
     private static void check(VkFrameCtx ctx, VkDownloadStream down, VkCompositor compositor,
@@ -110,10 +127,13 @@ public final class VkFaceMaskRegression {
             hidden[0] = 0;
             for (int i = 0; i < n; ++i) {
                 boolean covered = mask.faceIndex() == 0 ? i % 5 != 0 :
-                        ((history & 1) != 0 && i % 5 == 1) || ((history & 2) != 0 && i % 5 == 2);
+                        earlierHidden(i, mask.masksFaces() ? rt.mcWidth() : viewport.width,
+                                mask.masksFaces() ? rt.mcHeight() : viewport.height, viewport.width, history);
                 float expected = covered == reverse ? 1 : 0;
                 float actual = MemoryUtil.memGetFloat(ptr + 4L * i);
-                if (actual != expected) throw new AssertionError("Unexpected depth at " + i + ": " + actual + " expected " + expected);
+                if (actual != expected) throw new AssertionError("Unexpected depth at " + i + " in " + viewport.width
+                        + "x" + viewport.height + " of " + rt.mcWidth() + "x" + rt.mcHeight()
+                        + " face " + mask.faceIndex() + ": " + actual + " expected " + expected);
                 int stencil = MemoryUtil.memGetByte(ptr + 4L * n + i);
                 if (stencil != (covered ? 0 : 1)) throw new AssertionError("Unexpected stencil at " + i + ": " + stencil);
                 if (covered && mask.faceIndex() != 0) hidden[0]++;
@@ -130,20 +150,22 @@ public final class VkFaceMaskRegression {
         final VkImage2D image;
         final VulkanGpuTextureView view;
 
-        Depth(VkFrameCtx ctx, int w, int h, boolean reverse, int face) {
+        Depth(VkFrameCtx ctx, int w, int h, int stride, boolean reverse, int face) {
             image = new VkImage2D(ctx, w, h, 1, VK_FORMAT_D32_SFLOAT,
                     VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                     VK_IMAGE_ASPECT_DEPTH_BIT, false);
             view = wrapSource(image);
             var staging = new VkBuffer(ctx, w * h * 4L, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
             long ptr = staging.map();
-            for (int i = 0; i < w * h; ++i) {
+            for (int pixel = 0; pixel < w * h; ++pixel) {
+                // Keep the active rectangle identical across differently padded images.
+                int i = (pixel / w) * stride + pixel % w;
                 // A nearer face, a farther face and ties. Background stays uncovered.
                 float z;
                 if (i % 5 == 0) z = 1;
                 else if (face == 0 || i % 5 == 3) z = .5f;
                 else z = i % 5 == face ? .25f : .75f;
-                MemoryUtil.memPutFloat(ptr + i*4L, reverse ? 1 - z : z);
+                MemoryUtil.memPutFloat(ptr + pixel * 4L, reverse ? 1 - z : z);
             }
             vkUnmapMemory(ctx.vk().device, staging.memory);
             image.transition(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
