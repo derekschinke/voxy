@@ -50,6 +50,7 @@ public class SoftwareRasterizer {
     private boolean doTheBlending;
     private boolean rasterUV;
     private boolean includeTransparentUV;
+    private boolean localCutoutSampling;
     private boolean drawingTranslucentLayers;
 
     private int samplerWidth;
@@ -94,6 +95,17 @@ public class SoftwareRasterizer {
         this.samplerTexture = texture;
         this.samplerWidth = width;
         this.samplerHeight = height;
+    }
+
+    void setLocalCutoutSampling(boolean enabled) {
+        this.localCutoutSampling = enabled;
+    }
+
+    // Interpolating absolute atlas coordinates rounds independently at each sprite position.
+    // Keep the fixed-point weights and perform the final texel selection relative to one vertex.
+    private static int cutoutTexel(float a, float b, float c, float b1, float b2, int size) {
+        double uv = c + ((double)b1 * (a - c) + (double)b2 * (b - c));
+        return Math.clamp((int)(uv * size), 0, size - 1);
     }
 
     private int sampleTexture(float u, float v) {
@@ -294,7 +306,17 @@ public class SoftwareRasterizer {
         float u = Math.fma(b1, this.a1.y, Math.fma(b2, this.a2.y, b3 * this.a3.y));
         float v = Math.fma(b1, this.a1.z, Math.fma(b2, this.a2.z, b3 * this.a3.z));
 
-        int colour = this.sampleTexture(u,v);//The ABGR colour of this pixel
+        int colour;
+        // The tint mask and coverage must agree on a projected cutout. Keep flat faces,
+        // translucent layers and UV-only passes on their original sampling path.
+        if (this.localCutoutSampling && (meta & 5) == 5 && !this.doTheBlending && !this.rasterUV
+                && (this.scratchR1.z != this.scratchR2.z || this.scratchR1.z != this.scratchR3.z)) {
+            int x = cutoutTexel(this.a1.y, this.a2.y, this.a3.y, b1, b2, this.samplerWidth);
+            int y = cutoutTexel(this.a1.z, this.a2.z, this.a3.z, b1, b2, this.samplerHeight);
+            colour = this.samplerTexture[this.samplerWidth * y + x];
+        } else {
+            colour = this.sampleTexture(u,v);
+        }
 
         final int ALPHA_CUTOFF_THRESHOLD = 0;
         //TODO: meta&1 OR if we are blending

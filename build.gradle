@@ -515,6 +515,7 @@ regressionTest('checkGlSingletons', 'client.core.rendering.util.LegacyGlSingleto
 regressionTest('checkGlAccess', 'client.core.LegacyGlAccessTest')
 regressionTest('checkLegacyInterface', 'client.core.LegacyInterfaceTest')
 regressionTest('checkModelIdentity', 'client.core.model.ModelIdentityTest')
+regressionTest('checkProjectedCutouts', 'client.core.model.bakery.ProjectedCutoutTest')
 regressionTest('checkModelUploadQueue', 'client.core.model.ModelUploadQueueTest')
 regressionTest('checkSparseGeometry', 'client.core.rendering.section.geometry.SparseGeometryTest')
 regressionTest('checkTransferRange', 'client.core.rendering.TransferRangeTest')

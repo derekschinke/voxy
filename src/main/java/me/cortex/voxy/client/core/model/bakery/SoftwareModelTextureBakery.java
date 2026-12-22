@@ -2,9 +2,11 @@ package me.cortex.voxy.client.core.model.bakery;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.GpuFormat;
+import me.cortex.voxy.client.core.backend.VoxyGraphicsBackend;
 import me.cortex.voxy.client.core.model.FluidAnimation;
 import me.cortex.voxy.client.core.model.MipGen;
 import me.cortex.voxy.client.core.model.ModelFactory;
+import me.cortex.voxy.common.RenderingPolicy;
 import me.cortex.voxy.common.util.UnsafeUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
@@ -92,6 +94,8 @@ public class SoftwareModelTextureBakery {
         var reader = IAtlasTextureReader.INSTANCE();
         var texture = reader.read(tex, targetMipLevel, width, height);
         this.rasterizer.setSamplerTexture(texture, width, height);
+        this.rasterizer.setLocalCutoutSampling(RenderingPolicy.upstreamCutout()
+                && VoxyGraphicsBackend.usesNativeOpenGlRenderer());
         this.atlasTexels = texture;
         this.atlasWidth = width;
         this.atlasHeight = height;
