@@ -70,7 +70,7 @@ network = 'multiplayer-checks.md'
 
 group('bu01-10 bu12-13 bu16-17 bu19', unit, report,
       'Run the package on other target platforms and with the lowest supported dependency set.')
-group('bu11 da43-44', outside, report, 'Check platform packaging and processor discovery on the target OS and architecture.')
+group('bu11 da43-44', unit, 'software-checks.md', 'Check platform packaging and processor discovery on the target OS and architecture.')
 group('bu18', outside, report, 'Hosted Actions and its published artifacts require a hosted run.')
 group('bu14 da39 in32-33', game, 'chunky-checks.md',
       'Repeat recovery on other platforms and compatible Chunky versions. Normal shutdown and injected callback errors were tested.')
@@ -93,7 +93,8 @@ group('in22-23 in25-29', device, 'terrain-checks.md', 'Compare observed mesh arr
 group('in24', game, settings, 'Repeat Bobby cache ingestion on a live server.')
 group('in35', unit, storage, 'Check additional modded palettes with matching registries.')
 group('in31 x21 x23 x25', device, report, 'Repeat Apple linking, pack draw and teardown with the current JAR.')
-group('in38-39 in44', outside, settings, 'Needs compatible target builds and applicable VR or NVIDIA hardware.')
+group('in38-39', unit, 'software-checks.md', 'Confirm viewport and draw behavior on VR or NVIDIA hardware. Local checks cover dispatch and injection.')
+group('in44', unit, 'software-checks.md', 'Confirm behavior with compatible mods installed in a client.')
 group('in40-42', game, settings, 'Compare first exported frames against the native capture after teleport and reload.')
 group('in43 re36', device, 'vulkan-checks.md', 'Check real submission, timing and image completeness during recording.')
 group('in45-46 da46', unit, settings, 'Test callers that consume the changed platform types.')
@@ -165,6 +166,15 @@ def index(jar, revision, sha):
             followup = 'Check the native fog range and short-distance wall with the pack inactive. Compare the optional unstretched range.'
         if name in ('re20', 're21', 'x12') and renderer != 'apple-gl41':
             evidence = 'pressure-checks.md'
+        if name in ('re38', 're40', 'ir26', 'in43') and renderer in ('native-vulkan', 'moltenvk'):
+            evidence = 'vulkan-checks.md'
+        if name in ('ir05', 'ir09', 'ir35') and renderer in ('apple-gl41', 'desktop-gl') and iris == 'active':
+            evidence = 'iris-fallback-checks.md'
+            followup = 'Verify patched and unpatched packs on the native driver. The 26.3 shader-on reference needs compatible dependencies.'
+        if name in ('re09', 're40', 'mo13', 'mo14') and renderer == 'apple-gl41' and iris != 'active':
+            evidence = 'gl41.md'
+        if name in ('in36', 'in37', 'x13'):
+            evidence = 'software-checks.md'
         check((docs / evidence).is_file(), 'Missing ' + evidence)
         counts[result] += 1
         writer.writerow([name, row['Feature'], renderer, iris, revision[:8], result, evidence, followup,

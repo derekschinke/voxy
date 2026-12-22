@@ -1,6 +1,6 @@
 # Voxy 26.4 parity checkpoint
 
-**Current candidate.** Read the [verification report](current-results.md) and [updated case index](current-cases.csv) for local build `2385215f`. Native graphics verification is still open. The links in this review use the surrounding verification workspace. Generated historical indexes use the original checkout layout.
+**Current candidate.** Read the [verification report](current-results.md) and [updated case index](current-cases.csv) for local build `13880c95`. Native graphics verification is still open. The links in this review use the surrounding verification workspace. Generated historical indexes use the original checkout layout.
 
 **Earlier follow-up.** See the [ordered implementation results](ordered-results.md) for test candidate `0d0ace88`. The distribution, case counts and native evidence below describe the earlier Mac checkpoint.
 

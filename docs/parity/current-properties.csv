@@ -1,58 +1,58 @@
 name,upstream,baseline,candidate,locations
 voxy.checkSSBOMaxSize,True,True,True,src/main/java/me/cortex/voxy/client/core/rendering/util/BufferArena.java#L13
-voxy.debug,False,True,True,src/main/java/me/cortex/voxy/client/VoxyClient.java#L164 src/main/java/me/cortex/voxy/client/core/Gl41HiZ.java#L112 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L82 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L886 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L173 src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java#L47 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L40 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L49 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L58 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L69 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L74
+voxy.debug,False,True,True,src/main/java/me/cortex/voxy/client/VoxyClient.java#L164 src/main/java/me/cortex/voxy/client/core/Gl41HiZ.java#L112 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L83 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L895 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L173 src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java#L47 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L40 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L49 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L58 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L69 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L74
 voxy.debugBiomeTint,False,True,True,src/main/java/me/cortex/voxy/client/core/model/ModelFactory.java#L149
-voxy.debugBlockQuads,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L79
+voxy.debugBlockQuads,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L80
 voxy.debugChunky,False,True,True,src/main/java/me/cortex/voxy/commonImpl/mixin/chunky/MixinFabricWorld.java#L47
-voxy.debugDrawCounts,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L131
+voxy.debugDrawCounts,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L132
 voxy.debugFaceIndex,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java#L264
-voxy.debugFaceMask,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L117 src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java#L265
-voxy.debugFaceMaskOffset,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L118
-voxy.debugFaceMaskStats,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L249
-voxy.debugFluid,False,True,True,src/main/java/me/cortex/voxy/client/core/model/ModelFactory.java#L815 src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L2658
-voxy.debugFluidMarker,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L35 src/main/java/me/cortex/voxy/client/core/rendering/building/VoxyDebugFluidStats.java#L20 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L128
+voxy.debugFaceMask,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L119 src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java#L265
+voxy.debugFaceMaskOffset,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L120
+voxy.debugFaceMaskStats,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L257
+voxy.debugFluid,False,True,True,src/main/java/me/cortex/voxy/client/core/model/ModelFactory.java#L815 src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L2659
+voxy.debugFluidMarker,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L36 src/main/java/me/cortex/voxy/client/core/rendering/building/VoxyDebugFluidStats.java#L20 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L129
 voxy.debugFluidStats,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/VoxyDebugFluidStats.java#L19
-voxy.debugFogUnstretched,False,True,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L15
-voxy.debugLight,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L111
-voxy.debugNoChunkBound,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L261 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L328 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L359 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L387
-voxy.debugNoDepthTest,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L485
-voxy.debugNoStencil,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L486
+voxy.debugFogUnstretched,False,True,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L16
+voxy.debugLight,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L112
+voxy.debugNoChunkBound,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L262 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L336 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L367 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L395
+voxy.debugNoDepthTest,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L493
+voxy.debugNoStencil,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L494
 voxy.debugOpaqueTint,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L83
 voxy.debugPassTint,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L60
-voxy.debugQuadCorners,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L70
-voxy.debugQuadCounts,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L73
+voxy.debugQuadCorners,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L71
+voxy.debugQuadCounts,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L74
 voxy.debugRecordAfterMainPass,False,True,True,src/main/java/me/cortex/voxy/client/mixin/minecraft/MixinTerrainRenderPasses.java#L45
 voxy.debugTintOnly,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L89
-voxy.debugTranslucentTint,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L147 src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L84
+voxy.debugTranslucentTint,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L148 src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L84
 voxy.debugWaterAlpha,False,True,True,src/main/java/me/cortex/voxy/client/core/model/ModelFactory.java#L476
-voxy.debugWaterFace,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L412
-voxy.debugWaterInvisible,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L383
-voxy.debugWaterNoBlend,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L100
-voxy.debugWaterNoCull,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L121
-voxy.debugWaterOnly,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L36 src/main/java/me/cortex/voxy/client/core/rendering/building/VoxyDebugFluidStats.java#L21 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L129
-voxy.debugWaterTint,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L324 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L404 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L605
-voxy.debugWaterTintByLevel,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L325 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L408 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L410
+voxy.debugWaterFace,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L420
+voxy.debugWaterInvisible,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L391
+voxy.debugWaterNoBlend,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L101
+voxy.debugWaterNoCull,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L122
+voxy.debugWaterOnly,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L37 src/main/java/me/cortex/voxy/client/core/rendering/building/VoxyDebugFluidStats.java#L21 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L130
+voxy.debugWaterTint,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L332 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L412 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L613
+voxy.debugWaterTintByLevel,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L333 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L416 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L418
 voxy.depthSampleCombinedView,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkViewport.java#L50
-voxy.directDrawOpaque,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1070
-voxy.directDrawTest,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L962
+voxy.directDrawOpaque,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1078
+voxy.directDrawTest,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L970
 voxy.disableDistantShadows,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41PackLighting.java#L426 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L64 src/main/java/me/cortex/voxy/client/core/vk/render/VkPackLighting.java#L49
 voxy.disableIrisIntegration,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41VoxyFrame.java#L99 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L66 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L83 src/main/java/me/cortex/voxy/client/iris/VulkanVoxyFrame.java#L46
 voxy.disablePackLighting,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41VoxyFrame.java#L100 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L65 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L84 src/main/java/me/cortex/voxy/client/core/vk/render/VkPackLighting.java#L44 src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java#L104
 voxy.disableShadowMaps,False,True,True,src/main/java/me/cortex/voxy/client/iris/PackUniforms.java#L169
 voxy.disableShadowOverlap,False,True,True,src/main/java/me/cortex/voxy/client/mixin/sodium/MixinRenderSectionManager.java#L46
 voxy.disableTerrainShadows,False,True,True,src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L63
-voxy.disableTransition,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L149 src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L544
+voxy.disableTransition,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L150 src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L582
 voxy.enableShaderDebugPrintf,True,True,True,src/main/java/me/cortex/voxy/client/core/TerrainDiagnostics.java#L7 src/main/java/me/cortex/voxy/client/core/rendering/util/PrintfDebugUtil.java#L12
 voxy.ensureTrackedObjectsAreFreed,True,True,True,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L12
 voxy.exclusiveLock,True,True,True,src/main/java/me/cortex/voxy/client/VoxyClient.java#L90 src/main/java/me/cortex/voxy/client/VoxyClient.java#L113 src/main/java/me/cortex/voxy/client/VoxyClient.java#L133
 voxy.experimentalNativeVulkan,False,True,True,src/main/java/me/cortex/voxy/client/core/backend/VoxyGraphicsBackend.java#L99
 voxy.flatWater,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/FlatWaterQuads.java#L26
-voxy.flatWaterDepth,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L610
-voxy.flatWaterFullscreen,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L601
+voxy.flatWaterDepth,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L618
+voxy.flatWaterFullscreen,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L609
 voxy.flatWaterPass,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/FlatWaterQuads.java#L25
-voxy.flatWaterStencil,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L614
+voxy.flatWaterStencil,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L622
 voxy.forceGpuSelectionIndex,True,True,True,src/main/java/me/cortex/voxy/client/mixin/minecraft/util/MixinGPUSelect.java#L17
-voxy.geometryBufferSizeOverrideMB,True,True,True,src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L45 src/main/java/me/cortex/voxy/client/core/RenderResourceReuse.java#L79 src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java#L132
+voxy.geometryBufferSizeOverrideMB,True,True,True,src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L46 src/main/java/me/cortex/voxy/client/core/RenderResourceReuse.java#L79 src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java#L132
 voxy.gl41,False,True,True,src/main/java/me/cortex/voxy/client/VoxyClient.java#L112
 voxy.gl41HiZ,False,False,True,src/main/java/me/cortex/voxy/client/core/Gl41HiZ.java#L15
 voxy.glDebug,True,True,True,src/main/java/me/cortex/voxy/client/core/TerrainDiagnostics.java#L5 src/main/java/me/cortex/voxy/client/core/gl/GlDebug.java#L8
@@ -60,44 +60,44 @@ voxy.gpuTimer,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render
 voxy.hierarchicalShaderDebug,True,True,True,src/main/java/me/cortex/voxy/client/core/TerrainDiagnostics.java#L6 src/main/java/me/cortex/voxy/client/core/rendering/hierachical/HierarchicalOcclusionTraverser.java#L36
 voxy.hizCompare,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkHiZ.java#L34
 voxy.hizSubgroup,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkHiZ.java#L30
-voxy.opaqueNoDepth,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L344
-voxy.opaqueWater,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41PackTargets.java#L141 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L239
+voxy.opaqueNoDepth,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L352
+voxy.opaqueWater,False,True,True,src/main/java/me/cortex/voxy/client/core/Gl41PackTargets.java#L141 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L240
 voxy.patchVulkanDevice,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/VulkanDevicePatcher.java#L73
 voxy.sodiumCoverage,False,True,True,src/main/java/me/cortex/voxy/client/core/rendering/bounding/StreamedBoundStore.java#L16
 voxy.standaloneTest,False,True,True,src/main/java/me/cortex/voxy/commonImpl/VoxyCommon.java#L19
 voxy.trackBuffers,True,True,True,src/main/java/me/cortex/voxy/common/util/MemoryBuffer.java#L11
 voxy.trackObjectAllocationStacks,True,True,True,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L13
-voxy.translucentBehindWater,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1181
-voxy.translucentDepthPass,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1179
-voxy.translucentHardcode,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L246
-voxy.translucentNoSort,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L249
-voxy.translucentPaintAll,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L319 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L381
-voxy.translucentSkipBound,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L653
-voxy.upstreamAO,False,False,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L14
+voxy.translucentBehindWater,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1189
+voxy.translucentDepthPass,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1187
+voxy.translucentHardcode,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L247
+voxy.translucentNoSort,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L250
+voxy.translucentPaintAll,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L327 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L389
+voxy.translucentSkipBound,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L661
+voxy.upstreamAO,False,False,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L15
 voxy.upstreamConfig,False,False,True,src/main/java/me/cortex/voxy/client/config/VoxyConfig.java#L111
-voxy.upstreamCutout,False,False,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L13
-voxy.upstreamMipLight,False,False,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L12
-voxy.upstreamRendering,False,False,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L11
+voxy.upstreamCutout,False,False,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L14
+voxy.upstreamMipLight,False,False,True,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L13
+voxy.upstreamRendering,False,False,True,src/main/java/me/cortex/voxy/client/core/Gl41TerrainMesh.java#L51 src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L11
 voxy.verifyBuiltSectionOffsets,True,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/BuiltSection.java#L11
-voxy.verifyMeshing,True,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L30
+voxy.verifyMeshing,True,True,True,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L31
 voxy.verifyNodeManager,True,True,True,src/main/java/me/cortex/voxy/client/core/rendering/hierachical/AsyncNodeManager.java#L50
 voxy.verifyWorldSectionExecution,True,True,True,src/main/java/me/cortex/voxy/common/world/WorldSection.java#L16
 voxy.vkSubgroupScan,False,False,True,src/main/java/me/cortex/voxy/client/core/vk/VkPrefixScan.java#L31
 voxy.vkTraversal64,False,False,True,src/main/java/me/cortex/voxy/client/core/vk/VulkanContext.java#L92
-voxy.waterBand,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L114
-voxy.waterDepthBias,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L64
-voxy.waterDepthBiasSlope,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L65
-voxy.waterDepthEqual,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L487
-voxy.waterDirectOut,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L436
+voxy.waterBand,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L115
+voxy.waterDepthBias,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L65
+voxy.waterDepthBiasSlope,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L66
+voxy.waterDepthEqual,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L495
+voxy.waterDirectOut,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L444
 voxy.waterFirstMip,False,True,True,src/main/java/me/cortex/voxy/common/world/other/Mipper.java#L18
-voxy.waterFlatLight,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L422
-voxy.waterForceCenter,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L293 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L765
-voxy.waterForceVisible,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L227
-voxy.waterInOpaque,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L81
-voxy.waterNoBorder,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L424
-voxy.waterNoFragmentReject,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L379
+voxy.waterFlatLight,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L430
+voxy.waterForceCenter,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L301 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L773
+voxy.waterForceVisible,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L228
+voxy.waterInOpaque,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L82
+voxy.waterNoBorder,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L432
+voxy.waterNoFragmentReject,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L387
 voxy.waterNoOcclusion,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTraversal.java#L106
-voxy.waterOnce,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L527
-voxy.waterScale100,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L294 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L766
-voxy.waterTopOnly,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L108
-voxy.waterVanilla,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L430
+voxy.waterOnce,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L535
+voxy.waterScale100,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L302 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L774
+voxy.waterTopOnly,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L109
+voxy.waterVanilla,False,True,True,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L438
