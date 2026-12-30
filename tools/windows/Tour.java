@@ -18,6 +18,7 @@ public abstract class Tour {
     private long parityDeadline;
     private int parityIndex;
     private String parityLabel;
+    private boolean parityRestore;
 
     @Inject(method="renderFrame", at=@At("RETURN"))
     private void parityFrame(boolean tick, CallbackInfo ci) throws Exception {
@@ -32,6 +33,12 @@ public abstract class Tour {
         if (parityActions == null || game.player==null || game.level==null || game.gui.screen()!=null
                 || game.gui.overlay()!=null || System.nanoTime()<parityDeadline) return;
         if (!game.gui.hud.isHidden()) game.gui.hud.toggle();
+        if (parityRestore) {
+            parityRestore=false;
+            game.getWindow().setWindowed(854,480);
+            parityDeadline=System.nanoTime()+3_000_000_000L;
+            return;
+        }
         if (parityLabel!=null) {
             System.out.println("TOUR "+parityLabel+" "+game.level.dimension()+" "+game.player.position()
                 +" yaw="+game.player.getYRot()+" pitch="+game.player.getXRot()+" chunks="
@@ -60,7 +67,13 @@ public abstract class Tour {
             else if (command.equals("window")) {
                 game.getWindow().setFullscreen(false);
                 game.getWindow().updateFullscreenIfChanged();
-                game.getWindow().setWindowed(854,480);
+                long handle=game.getWindow().handle();
+                if ((org.lwjgl.sdl.SDLVideo.SDL_GetWindowFlags(handle)
+                        & org.lwjgl.sdl.SDLVideo.SDL_WINDOW_MINIMIZED)!=0) {
+                    System.out.println("Restoring minimized test window");
+                    org.lwjgl.sdl.SDLVideo.SDL_RestoreWindow(handle);
+                }
+                parityRestore=true;
             }
             else if (command.equals("reload")) game.reloadResourcePacks();
             else if (command.equals("fly") || command.equals("halt")) {
@@ -83,6 +96,6 @@ public abstract class Tour {
             }
             else game.player.connection.sendCommand(command);
         }
-        parityDeadline=System.nanoTime()+Long.parseLong(action[1])*1_000_000L;
+        parityDeadline=System.nanoTime()+(parityRestore ? 1000L : Long.parseLong(action[1]))*1_000_000L;
     }
 }

@@ -137,6 +137,7 @@ foreach ($backend in 'opengl','vulkan') {
     python -B tools/windows/tours.py "../runs/$backend-ocean.json" ../runs/ref-ocean "../runs/ocean-$backend"
 }
 python -B tools/windows/performance.py ../runs/performance.json bench warm
+python -B tools/windows/gallery.py ../artifacts/comparisons.html
 ```
 
 The timing script uses all frame intervals between login and the third
@@ -146,3 +147,8 @@ The startup timer begins at Fabric's loading message and ends at the
 local player's login. Both events have one-second timestamp precision.
 Native memory is HotSpot's committed total at JVM exit. GPU utilization and
 VRAM are for the whole device and the CPU percentage sums logical cores.
+
+The offline gallery uses the archived session names in the Windows manifests.
+It embeds the original PNG bytes after checking SHA-256 and omits pairs with
+different dimensions. Use a new manifest for new runs. The comparison slider
+changes only the browser clipping boundary.

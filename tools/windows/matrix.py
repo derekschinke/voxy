@@ -225,6 +225,7 @@ def run_audit(args):
     draws = collections.defaultdict(list)
     switches = collections.defaultdict(list)
     commands = collections.defaultdict(list)
+    overrides = collections.defaultdict(list)
     nvidium = collections.defaultdict(list)
     with zipfile.ZipFile(args.jar) as archive:
         meta = json.loads(archive.read("fabric.mod.json"))
@@ -379,6 +380,11 @@ def run_audit(args):
             "preset": "-Dvoxy.upstreamRendering=true" in inputs["args"],
             "pack": {pack: blobs[pack] for pack in sorted(packs)},
             "files": {f: sha((path / f).read_bytes()) for f in ("console.log", "inputs.json", *shots)}}
+        if "-Dvoxy.geometryBufferSizeOverrideMB=1024" in inputs["args"]:
+            capacities = [int(n) for n in re.findall(r"created with (\d+) geometry capacity", log)]
+            require(capacities, f"Missing geometry allocation in {path}")
+            evidence["routes"][path.name]["geometry_bytes"] = capacities
+            overrides[renderer, iris].append(path.name)
         if digest == ao_build:
             result = (path / "exit.json").read_bytes()
             require(json.loads(result)["exitCode"] == 0, f"Nonzero exit in {path}")
@@ -597,6 +603,12 @@ def run_audit(args):
         elif name in ("co18", "co19", "co20", "co21", "co23", "co24", "co25", "co26", "co27", "co28") and commands[renderer, iris]:
             state, test = partial, " ".join(commands[renderer, iris])
             result = "Live dispatch and shutdown passed. Seven imports completed, two cancelled and persisted occupancy reopened."
+        elif name == "co37" and overrides[renderer, iris]:
+            keys = overrides[renderer, iris]
+            actual = [n for key in keys for n in evidence["routes"][key]["geometry_bytes"]]
+            state, test = (partial if set(actual) == {1024**3} else failed), " ".join(keys)
+            result = f"Requested 1024 MiB. Observed {sorted(set(actual))} bytes over {len(actual)} renderer starts."
+            follow = "Compare fallback, sparse buffer defaults and upper bounds independently."
         elif name == "re30" and draws[renderer, iris]:
             state, test = partial, " ".join(draws[renderer, iris])
             result = ("Live Vulkan opaque, temporal and translucent draw markers observed. "

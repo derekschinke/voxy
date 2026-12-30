@@ -20,6 +20,7 @@ p.add_argument('--world',type=Path)
 p.add_argument('--iris',default='absent',help='absent, off, or pack zip')
 p.add_argument('--pack',type=Path,action='append',default=[],help='additional zip for in-game switching')
 p.add_argument('--mod',type=Path,action='append',default=[])
+p.add_argument('--water-levels',action='store_true',help='diagnostic fluid tint by LOD level')
 a = p.parse_args()
 repo,version,index = ('reference','26.3','26.3-34') if a.reference else ('voxy','26.4','26.4-36')
 out = root/'runs'/a.name
@@ -88,6 +89,9 @@ cmd = [str(java/'java'),'-Xmx6G','--enable-native-access=ALL-UNNAMED','-Dvoxy.gl
     '--version',version,'--accessToken','offline','--username','RouteTest','--gameDir',str(out),'--assetsDir',str(assets),
     '--assetIndex',index,'--width','854','--height','480']
 if a.geometry: cmd.insert(1, '-Dvoxy.geometryBufferSizeOverrideMB='+str(a.geometry))
+if a.water_levels:
+    if a.backend!='vulkan': p.error('Water level diagnostic requires Vulkan')
+    cmd[1:1]=['-Dvoxy.debugWaterTint=true','-Dvoxy.debugWaterTintByLevel=true']
 if a.nmt: cmd[1:1]=['-XX:NativeMemoryTracking=summary','-XX:+UnlockDiagnosticVMOptions','-XX:+PrintNMTStatistics']
 (out/'inputs.json').write_text(json.dumps({'args':cmd,'files':{str(f.relative_to(out)):hashlib.sha256(f.read_bytes()).hexdigest()
     for f in out.rglob('*') if f.is_file()}},indent=2))

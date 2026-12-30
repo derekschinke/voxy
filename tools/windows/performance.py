@@ -14,8 +14,10 @@ def summarize(d):
     assert elapsed['exitCode']==0
     nmt=re.search(r'Total: reserved=(\d+), committed=(\d+)',log)
     assert nmt,d
-    all_times=np.concatenate([np.array(row.rstrip(',').split(','),dtype=np.float64)
-        for row in re.findall(r'FRAMES \w+ ([0-9,]+)',log)])/1e6
+    segments={label:np.fromstring(raw.rstrip(','),sep=',')/1e6
+              for label,raw in re.findall(r'FRAMES (\w+) ([0-9,]+)',log)}
+    assert list(segments)==['ridge','short','restored']
+    all_times=np.concatenate(list(segments.values()))
     assert len(all_times)>0
     def timestamp(pattern):
         line=next(line for line in log.splitlines() if pattern in line)
@@ -32,6 +34,11 @@ def summarize(d):
         low1=round(1000/np.sort(all_times)[-int(np.ceil(len(all_times)*.01)):].mean(),2),
         frame_ms_p50_p95_p99_max=np.percentile(all_times,[50,95,99,100]).round(3).tolist(),
         over50ms=int((all_times>50).sum()),exit_hash=sha(d/'exit.json'))
+    row['worst_intervals']={}
+    for label,ms in segments.items():
+        index=int(ms.argmax())
+        row['worst_intervals'][label]=dict(frame_index=index,start_ms=round(float(ms[:index].sum()),3),
+                                           duration_ms=round(float(ms[index]),3))
     for key in ['process_cpu_percent','gpu_percent','rss_bytes','system_used_bytes','device_used_mib']:
         vals=[float(sample[key]) for sample in samples]
         row[key]=dict(mean=round(mean(vals),2),peak=max(vals))
@@ -44,6 +51,9 @@ def main(out,*prefixes):
         pairs=json.loads((runs/(prefix+'.json')).read_text())
         for name,data in pairs.items():
             metrics=summarize(runs/name)
+            for key,filename in [('log','console.log'),('samples','samples.csv'),('inputs','inputs.json')]:
+                assert data[key]==sha(runs/name/filename),name
+            assert metrics['geometry_bytes']==1024**3 and metrics['sha256'] in data['mods'].values()
             results[name]=dict(metrics=metrics,route=data)
             print(name,metrics['fps'],metrics['low1'],metrics['frame_ms_p50_p95_p99_max'],
                   metrics['geometry_bytes'],metrics['over50ms'])

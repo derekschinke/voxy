@@ -57,7 +57,9 @@ These functional trials overlapped with other workloads. Use serial trials for t
 | Vulkan, default | 23,541 | 27,748 | 23,541 |
 | Vulkan, upstream preset before producer fix (07bafcd0) | 91 | 2,161 | 91 |
 | Vulkan, upstream preset | 83 | 161 | 83 |
+| CPU terrain on NVIDIA, default | 22,599 | 24,056 | 22,599 |
 | CPU terrain on NVIDIA, upstream preset | 95 | 3,351 | 95 |
+| Desktop GL with Nvidium, default | 109 | 1,185 | 109 |
 
 The second control had 297 differences above 1 on return. The GL preset still had
 2,286 differences above 1 at two chunks. The Vulkan preset had 4,335. The default
@@ -142,7 +144,8 @@ The forest view labeled coast differed at 42,282 pixels. The screenshots show
 different tree placement in terrain generated outside the original frozen area.
 [The initial GL tour](windows-gl-scenes.json) stayed at 3840 × 2160 after
 windowing was requested. The comparator excluded the 15 mismatched sizes.
-The test driver now explicitly leaves fullscreen before resizing.
+[An immediate explicit exit and resize](windows-gl-repeat.json) also stayed at
+3840 × 2160. The driver logged a minimized window during fullscreen entry.
 
 ### Frozen shoreline
 

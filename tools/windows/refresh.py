@@ -19,6 +19,10 @@ cmd = [sys.executable, "-B", "tools/windows/matrix.py", "--jar", candidate,
        "--regressions", "../audit-e759e72", "--render", "../render-3ad2709",
        "--storage", "../storage-check/run5", "--sessions", "../storage-check/multi4",
        "--redis", "../storage-check/audit-redis"]
+for name in ("final-gl", "final-vk"):
+    path = Path("../storage-check") / name / "commands"
+    if (repo / path / "results.json").is_file():
+        cmd.extend(["--commands", path])
 for run in sorted((repo.parent / "runs").iterdir()):
     if not run.is_dir() or not run.name.startswith(("final-", "bench-", "warm-", "nvm-paired-")):
         continue
