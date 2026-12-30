@@ -1,0 +1,13 @@
+// Dump only external classpath entries. Packaged tests must not see Gradle's mod or test classes.
+allprojects {
+    afterEvaluate {
+        tasks.register('writeAuditClasspath') {
+            doLast {
+                ['compileClasspath', 'runtimeClasspath'].each { kind ->
+                    def entries = sourceSets.dhTest."${kind}".files.findAll { it.name.endsWith('.jar') }
+                    file("../audit-${kind}.txt").text = entries.collect { it.absolutePath }.join(File.pathSeparator)
+                }
+            }
+        }
+    }
+}
