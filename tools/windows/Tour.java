@@ -51,11 +51,32 @@ public abstract class Tour {
         String[] action=parityActions.get(parityIndex++).split(" ",3);
         parityLabel=action[0].equals("-") ? null : action[0];
         for (String command:action[2].split(";")) {
-            if (command.startsWith("distance ")) game.options.renderDistance().set(Integer.valueOf(command.substring(9)));
+            if (command.startsWith("distance ")) {
+                game.options.renderDistance().set(Integer.valueOf(command.substring(9)));
+                game.options.broadcastOptions();
+            }
             else if (command.equals("resize")) game.getWindow().setWindowed(1280,720);
             else if (command.equals("full")) game.getWindow().setFullscreen(true);
             else if (command.equals("window")) game.getWindow().setWindowed(854,480);
             else if (command.equals("reload")) game.reloadResourcePacks();
+            else if (command.equals("fly") || command.equals("halt")) {
+                game.options.keyUp.setDown(command.equals("fly"));
+                game.options.keySprint.setDown(command.equals("fly"));
+            }
+            else if (command.startsWith("pack ")) {
+                String name = command.substring(5);
+                var iris = Class.forName("net.irisshaders.iris.Iris");
+                var config = iris.getMethod("getIrisConfig").invoke(null);
+                var type = config.getClass();
+                boolean enabled = !name.equals("off");
+                type.getMethod("setShadersEnabled", boolean.class).invoke(config,enabled);
+                if (enabled) type.getMethod("setShaderPackName", String.class).invoke(config,name);
+                type.getMethod("save").invoke(config);
+                iris.getMethod("reload").invoke(null);
+                var loaded = (java.util.Optional<?>)iris.getMethod("getCurrentPack").invoke(null);
+                System.out.println("PACK "+name+" active="+loaded.isPresent());
+                if (enabled!=loaded.isPresent()) throw new AssertionError("Iris state mismatch: "+name);
+            }
             else game.player.connection.sendCommand(command);
         }
         parityDeadline=System.nanoTime()+Long.parseLong(action[1])*1_000_000L;

@@ -1,0 +1,15 @@
+initial 12000 time set noon;weather clear;tp @s 16.5 170 6.5 0 20
+expanded 45000 distance 32
+east 15000 tp @s 400 160 6 -90 18
+east2 15000 tp @s 800 160 6 -90 18
+east3 15000 tp @s 1200 160 6 -90 18
+turn 15000 tp @s 1200 160 406 0 18
+south 15000 tp @s 1200 160 806 0 18
+west 15000 tp @s 800 160 806 90 18
+west2 15000 tp @s 400 160 806 90 18
+west3 15000 tp @s 16.5 160 806 90 18
+north 15000 tp @s 16.5 160 406 180 18
+returned 25000 tp @s 16.5 170 6.5 0 20
+shrunk 15000 distance 2
+regrown 30000 distance 32
+settled 30000 distance 8

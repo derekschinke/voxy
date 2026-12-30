@@ -1,0 +1,8 @@
+off 10000 time set noon;weather clear;tp @s 16.5 170 6.5 0 20
+unbound 12000 pack ComplementaryUnbound_r5.10.1.zip
+short 7000 distance 2
+reimagined 12000 pack ComplementaryReimagined_r5.10.1.zip
+bsl 12000 pack BSL_v10.1.10.zip
+again 12000 pack BSL_v10.1.10.zip
+disabled 9000 pack off
+restored 7000 distance 8

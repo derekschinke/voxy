@@ -1,0 +1,7 @@
+origin 10000 time set noon;weather clear;gamemode spectator;tp @s 16.5 170 6.5 0 0
+flight 14000 fly
+halted 3000 halt
+turn 2500 tp @s ~ ~ ~ 90 0
+west 14000 fly
+landmark 4000 halt
+back 10000 tp @s 16.5 170 6.5 0 20

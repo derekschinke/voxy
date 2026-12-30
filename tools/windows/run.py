@@ -13,10 +13,12 @@ p.add_argument('--vanilla',action='store_true')
 p.add_argument('--policy',action='store_true')
 p.add_argument('--jar',type=Path)
 p.add_argument('--geometry',type=int)
+p.add_argument('--nmt',action='store_true',help='record HotSpot native allocations on exit')
 p.add_argument('--tour',type=Path)
 p.add_argument('--backend',choices=['opengl','vulkan','gl41'],default='opengl')
 p.add_argument('--world',type=Path)
 p.add_argument('--iris',default='absent',help='absent, off, or pack zip')
+p.add_argument('--pack',type=Path,action='append',default=[],help='additional zip for in-game switching')
 p.add_argument('--mod',type=Path,action='append',default=[])
 a = p.parse_args()
 repo,version,index = ('reference','26.3','26.3-34') if a.reference else ('voxy','26.4','26.4-36')
@@ -51,10 +53,16 @@ if not a.vanilla:
     shutil.copy(jar,mods)
 for f in a.mod: shutil.copy(f,mods)
 if a.iris!='absent':
+    if not list(mods.glob('iris-*.jar')):
+        candidates = [Path(item) for item in (root/(repo+'-compile.txt')).read_text().split(os.pathsep)
+                      if Path(item).name.startswith('iris-')]
+        iris, = candidates
+        shutil.copy(iris,mods)
     (out/'config').mkdir()
+    (out/'shaderpacks').mkdir()
+    for extra in a.pack: shutil.copy(extra,out/'shaderpacks')
     pack = Path(a.iris)
     if a.iris!='off':
-        (out/'shaderpacks').mkdir()
         shutil.copy(pack,out/'shaderpacks')
     (out/'config/iris.properties').write_text('enableShaders='+str(a.iris!='off').lower()+'\nshaderPack='+pack.name+'\n')
 if a.world: shutil.copytree(a.world,out/'saves/Parity')
@@ -80,6 +88,7 @@ cmd = [str(java/'java'),'-Xmx6G','--enable-native-access=ALL-UNNAMED','-Dvoxy.gl
     '--version',version,'--accessToken','offline','--username','RouteTest','--gameDir',str(out),'--assetsDir',str(assets),
     '--assetIndex',index,'--width','854','--height','480']
 if a.geometry: cmd.insert(1, '-Dvoxy.geometryBufferSizeOverrideMB='+str(a.geometry))
+if a.nmt: cmd[1:1]=['-XX:NativeMemoryTracking=summary','-XX:+UnlockDiagnosticVMOptions','-XX:+PrintNMTStatistics']
 (out/'inputs.json').write_text(json.dumps({'args':cmd,'files':{str(f.relative_to(out)):hashlib.sha256(f.read_bytes()).hexdigest()
     for f in out.rglob('*') if f.is_file()}},indent=2))
 with open(out/'console.log','w') as log, open(out/'samples.csv','w') as samples:
@@ -102,15 +111,17 @@ with open(out/'console.log','w') as log, open(out/'samples.csv','w') as samples:
                 time.sleep(1)
         finally:
             if proc.poll() is None: proc.kill()
-    if proc.returncode: raise RuntimeError(out)
+    (out/'exit.json').write_text(json.dumps(dict(exitCode=proc.returncode,seconds=time.monotonic()-start)))
+    if proc.returncode: raise RuntimeError(f'{out} exited with code {proc.returncode:#x}')
 log = (out/'console.log').read_text(errors='replace')
+if 'using graphics backend '+api not in log.lower() or 'Using graphics device: NVIDIA GeForce RTX 5090' not in log:
+    raise RuntimeError(f'Unexpected device: {out}')
 if a.tour:
     expected = [line.split()[0] for line in a.tour.read_text().splitlines() if not line.startswith('- ')]
     if 'TOUR finished' not in log or any(not (out/'screenshots'/('tour-'+k+'.png')).is_file() for k in expected):
         raise RuntimeError(f'Incomplete tour: {out}')
     raise SystemExit(0)
-if ('ROUTE finished' not in log or 'using graphics backend '+api not in log.lower()
-        or 'Using graphics device: NVIDIA GeForce RTX 5090' not in log
+if ('ROUTE finished' not in log
         or (not a.vanilla and not any(marker in log for marker in
             ['Voxy render system created','Voxy pure-Vulkan render core created','OpenGL 4.1 with CPU terrain meshing']))
         or re.findall(r'ROUTE .*?distance=(\d+) chunks=(\d+)',log) != [('8','329'),('2','49'),('8','329')]
