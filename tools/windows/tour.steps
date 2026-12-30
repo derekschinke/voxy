@@ -1,0 +1,21 @@
+ridge 12000 gamemode spectator;time set noon;weather clear;tp @s 16.5 170 6.5 0 20
+wide 4000 resize
+full 4000 full
+window 4000 window
+night 5500 time set midnight
+rain 6500 time set noon;weather rain
+coast 7000 weather clear;tp @s -64 98 192 90 25
+river 6000 tp @s -32 68 120 0 16
+pool 5000 fill -45 85 110 -19 93 130 minecraft:water;tp @s -32 96 110 0 28
+underwater 4000 tp @s -32 90 113 0 5
+glass 5000 fill -44 94 127 -20 97 127 minecraft:glass;fill -44 94 126 -32 95 126 minecraft:ice;fill -44 98 127 -20 99 127 minecraft:oak_leaves[persistent=true];tp @s -32 96 111 0 10
+cave 5000 tp @s 12 -24 12 45 0
+- 250 tp @s 120 170 120 0 22
+- 250 tp @s 260 180 260 0 22
+- 250 tp @s 520 180 520 0 22
+far 12000 distance 24;tp @s 1050 200 1050 0 30
+return 8000 distance 8;tp @s 16.5 170 6.5 0 20
+nether 12000 execute in minecraft:the_nether run tp @s 0 75 0 0 12
+end 12000 execute in minecraft:the_end run tp @s 32 120 32 135 30
+overworld 10000 execute in minecraft:overworld run tp @s 16.5 170 6.5 0 20
+reload 12000 reload

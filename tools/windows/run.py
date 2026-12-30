@@ -13,6 +13,7 @@ p.add_argument('--vanilla',action='store_true')
 p.add_argument('--policy',action='store_true')
 p.add_argument('--jar',type=Path)
 p.add_argument('--geometry',type=int)
+p.add_argument('--tour',type=Path)
 p.add_argument('--backend',choices=['opengl','vulkan','gl41'],default='opengl')
 p.add_argument('--world',type=Path)
 p.add_argument('--iris',default='absent',help='absent, off, or pack zip')
@@ -39,6 +40,14 @@ if not a.vanilla:
     jar = a.jar
     if not jar:
         jar, = (root/repo/'build/libs').glob('voxy-*.jar')
+    with zipfile.ZipFile(jar) as package:
+        metadata = json.loads(package.read('fabric.mod.json'))
+        for dependency in metadata['jars']:
+            package.getinfo(dependency['file'])
+        if a.backend=='gl41':
+            renderer = package.read('me/cortex/voxy/client/core/Gl41TerrainRenderer.class')
+            if b'glBlendFuncSeparatei' in renderer and b'glBlendFuncSeparateiARB' not in renderer:
+                raise RuntimeError('Unsafe core-only indexed blend on the NVIDIA 3.3 context. See a2ae4130.')
     shutil.copy(jar,mods)
 for f in a.mod: shutil.copy(f,mods)
 if a.iris!='absent':
@@ -53,11 +62,16 @@ classes = out/'driver'
 classes.mkdir()
 classpath = os.pathsep.join(cp).replace('\\','/')
 (out/'cp.args').write_text('-cp "'+classpath+'"')
-subprocess.run([java/'javac','-proc:none','@cp.args','-d',classes,here/'Route.java'],cwd=out,check=True)
+driver = 'Tour' if a.tour else 'Route'
+if a.tour:
+    if not a.world: p.error('A tour requires a template world')
+    shutil.copy(a.tour,out/'tour.steps')
+subprocess.run([java/'javac','-proc:none','@cp.args','-d',classes,here/(driver+'.java')],cwd=out,check=True)
 with zipfile.ZipFile(mods/'route.jar','w') as z:
-    z.write(classes/'parity/Route.class','parity/Route.class')
+    entry = 'parity/'+driver+'.class'
+    z.write(classes/entry,entry)
     z.writestr('fabric.mod.json',json.dumps(dict(schemaVersion=1,id='parityroute',version='1.0.0',mixins=['route.json'])))
-    z.writestr('route.json',json.dumps(dict(required=True,package='parity',client=['Route'],injectors=dict(defaultRequire=1))))
+    z.writestr('route.json',json.dumps(dict(required=True,package='parity',client=[driver],injectors=dict(defaultRequire=1))))
 api = 'vulkan' if a.backend=='vulkan' else 'opengl'
 (out/'options.txt').write_text(f'version:{5023 if a.reference else 5136}\ngraphicsPreset:"custom"\npreferredGraphicsBackend:"{api}"\nrenderDistance:8\nsimulationDistance:5\nenableVsync:false\nmaxFps:260\nskipMultiplayerWarning:true\nonboardAccessibility:false\npauseOnLostFocus:false\n')
 assets = Path.home()/'.gradle/caches/fabric-loom/assets'
@@ -77,7 +91,7 @@ with open(out/'console.log','w') as log, open(out/'samples.csv','w') as samples:
             child.cpu_percent()
             while proc.poll() is None:
                 elapsed = time.monotonic()-start
-                if elapsed > 240: raise TimeoutError(out)
+                if elapsed > (600 if a.tour else 240): raise TimeoutError(out)
                 gpu = subprocess.check_output(['nvidia-smi','-i','0','--query-gpu=utilization.gpu,memory.used',
                     '--format=csv,noheader,nounits'],text=True,timeout=5).strip()
                 if proc.poll() is not None: break
@@ -90,6 +104,11 @@ with open(out/'console.log','w') as log, open(out/'samples.csv','w') as samples:
             if proc.poll() is None: proc.kill()
     if proc.returncode: raise RuntimeError(out)
 log = (out/'console.log').read_text(errors='replace')
+if a.tour:
+    expected = [line.split()[0] for line in a.tour.read_text().splitlines() if not line.startswith('- ')]
+    if 'TOUR finished' not in log or any(not (out/'screenshots'/('tour-'+k+'.png')).is_file() for k in expected):
+        raise RuntimeError(f'Incomplete tour: {out}')
+    raise SystemExit(0)
 if ('ROUTE finished' not in log or 'using graphics backend '+api not in log.lower()
         or 'Using graphics device: NVIDIA GeForce RTX 5090' not in log
         or (not a.vanilla and not any(marker in log for marker in
