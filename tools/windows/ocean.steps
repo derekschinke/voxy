@@ -1,0 +1,8 @@
+birch 11000 time set noon;weather clear;gamemode spectator;tp @s -64 98 192 90 25
+shore 8500 tp @s -90 82 38 90 24
+ocean 7500 tp @s -140 68 32 90 12
+surface 4500 tp @s -140 62 32 90 0
+submerged 5500 tp @s -140 55 32 90 0
+raised 6500 tp @s -118 98 32 90 28
+distant 6500 distance 2
+restored 7500 distance 8

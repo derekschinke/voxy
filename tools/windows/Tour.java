@@ -57,7 +57,11 @@ public abstract class Tour {
             }
             else if (command.equals("resize")) game.getWindow().setWindowed(1280,720);
             else if (command.equals("full")) game.getWindow().setFullscreen(true);
-            else if (command.equals("window")) game.getWindow().setWindowed(854,480);
+            else if (command.equals("window")) {
+                game.getWindow().setFullscreen(false);
+                game.getWindow().updateFullscreenIfChanged();
+                game.getWindow().setWindowed(854,480);
+            }
             else if (command.equals("reload")) game.reloadResourcePacks();
             else if (command.equals("fly") || command.equals("halt")) {
                 game.options.keyUp.setDown(command.equals("fly"));
