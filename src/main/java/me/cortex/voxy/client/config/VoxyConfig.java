@@ -108,7 +108,7 @@ public class VoxyConfig {
     }
 
     static boolean upstreamConfig() {
-        return Boolean.getBoolean("voxy.upstreamConfig");
+        return Boolean.parseBoolean(System.getProperty("voxy.upstreamConfig", "true"));
     }
 
     static VoxyConfig loadOrCreate(Path path) {

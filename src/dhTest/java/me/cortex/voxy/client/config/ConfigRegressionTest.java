@@ -59,6 +59,7 @@ public class ConfigRegressionTest {
     }
 
     private static void checkSettingsFile() throws Exception {
+        String previousMode = System.getProperty("voxy.upstreamConfig");
         var folder = Files.createTempDirectory("voxy-global-settings");
         var file = folder.resolve("voxy-config.json");
         boolean quiet = Logger.SHUTUP;
@@ -95,7 +96,10 @@ public class ConfigRegressionTest {
                     }
                 }
             }
-            // Expected failures must leave the original file untouched, even after a save callback.
+            // Explicitly opting out preserves the broken file and uses factory reset values.
+            System.setProperty("voxy.upstreamConfig", "false");
+            if (VoxyConfigMenu.resetValues(config).sectionRenderDistance != 16)
+                throw new AssertionError("Missing factory reset opt-out");
             Logger.SHUTUP = true;
             var broken = List.of("".getBytes(), "null".getBytes(), "{".getBytes(), "[]".getBytes(),
                     "{\"service_threads\":{}}".getBytes(), new byte[]{(byte)0xC3, 0x28});
@@ -108,7 +112,9 @@ public class ConfigRegressionTest {
             }
             String oldMode = System.getProperty("voxy.upstreamConfig");
             try {
-                System.setProperty("voxy.upstreamConfig", "true");
+                System.clearProperty("voxy.upstreamConfig");
+                if (VoxyConfigMenu.resetValues(config) != config)
+                    throw new AssertionError("Menu lost its opening settings");
                 var previous = new HashSet<Path>();
                 for (var bytes : broken) {
                     Files.write(file, bytes);
@@ -134,6 +140,9 @@ public class ConfigRegressionTest {
                     if (!Files.isSymbolicLink(linked) || !Files.readString(file).equals("{"))
                         throw new AssertionError("Link target was rewritten during recovery");
                 }
+                System.setProperty("voxy.upstreamConfig", "true");
+                if (VoxyConfigMenu.resetValues(config) != config)
+                    throw new AssertionError("Explicit compatibility selector changed");
                 System.out.println("PASS 26.3 settings recovery with six byte-exact backups");
             } finally {
                 if (oldMode == null) System.clearProperty("voxy.upstreamConfig");
@@ -148,6 +157,8 @@ public class ConfigRegressionTest {
             if (!Files.readString(file).contains("\"service_threads\": 1")) throw new AssertionError("Still read-only");
             System.out.println("PASS global settings " + combinations + " round trips, " + broken.size() + " malformed files and repair");
         } finally {
+            if (previousMode == null) System.clearProperty("voxy.upstreamConfig");
+            else System.setProperty("voxy.upstreamConfig", previousMode);
             Logger.SHUTUP = quiet;
             try (var paths = Files.walk(folder)) {
                 for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);

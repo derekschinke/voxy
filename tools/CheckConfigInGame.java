@@ -20,6 +20,7 @@ import java.util.Objects;
 
 /** Optional test-driver extension. Compile only inside a disposable 26.4 client. */
 final class CheckConfigInGame {
+    private static final boolean upstream = Boolean.parseBoolean(System.getProperty("voxy.upstreamConfig", "true"));
     private static final Map<String,Object> defaults = new LinkedHashMap<>();
     static {
         var base = new VoxyConfig();
@@ -52,6 +53,7 @@ final class CheckConfigInGame {
         if (tick == 1) {
             switch (command) {
                 case "config-cancel" -> {
+                    if (upstream) defaults.replaceAll((key, ignored) -> option(key).getBinding().load());
                     if (!VoxyClient.usesGl41()) {
                         var stream = AbstractUploadStream.INSTANCE();
                         int alignment = stream.baseAlignment();
@@ -115,7 +117,7 @@ final class CheckConfigInGame {
                 var item = option(key);
                 expect(item.getAppliedValue().equals(expected) && item.getBinding().load().equals(expected), "apply " + key);
             });
-            expect(current.subDivisionSize == 64f && !current.dontUseSodiumBuilderThreads, "reset values");
+            if (!upstream) expect(current.subDivisionSize == 64f && !current.dontUseSodiumBuilderThreads, "factory values");
         }
         var active = !command.equals("config-stop");
         expect(current.enabled == active && (VoxyCommon.getInstance() != null) == active

@@ -21,6 +21,10 @@ import net.minecraft.resources.Identifier;
 import java.util.Locale;
 
 public class VoxyConfigMenu implements ConfigEntryPoint {
+    static VoxyConfig resetValues(VoxyConfig opening) {
+        return VoxyConfig.upstreamConfig() ? opening : new VoxyConfig();
+    }
+
     @Override
     public void registerConfigLate(ConfigBuilder B) {
         if (!VoxyCommon.isAvailable()) return;//Dont even register the config if its not avalible
@@ -28,7 +32,7 @@ public class VoxyConfigMenu implements ConfigEntryPoint {
         var CFG = VoxyConfig.CONFIG;
         // Sodium snapshots these values when it builds each option. 26.3 used the
         // current bindings as the reset targets, even after custom settings were saved.
-        var defaults = VoxyConfig.upstreamConfig() ? CFG : new VoxyConfig();
+        var defaults = resetValues(CFG);
 
         var cc = B.registerModOptions("voxy", "Voxy", VoxyCommon.MOD_VERSION)
                 .setIcon(Identifier.parse("voxy:icon.png"));

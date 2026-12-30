@@ -14,6 +14,7 @@ parser.add_argument("destination", type=Path, help="a new directory for the run"
 parser.add_argument("--flashback", type=Path, help="Flashback x7BfcoDE dependency to copy into the disposable profile")
 parser.add_argument("--bobby", type=Path, help="Bobby 5.2.18 dependency to copy into the disposable profile")
 parser.add_argument("--pack", choices=["bare", "off", "unbound"], default="bare")
+parser.add_argument("--factory", action="store_true", help="Exercise the opt-out factory reset mode")
 args = parser.parse_args()
 runtime, jar, output = (p.resolve() for p in (args.runtime, args.jar, args.destination))
 output.mkdir()
@@ -77,7 +78,8 @@ if args.flashback:
 env = dict(os.environ, CONFIG_RUNTIME=str(runtime), CONFIG_OUTPUT=str(output), VOXY_TEST_MODS="modmenu lithium",
            OSMESA_LIB=os.environ.get("OSMESA_LIB", "/Applications/Wolfram.app/Contents/Frameworks/libOSMesa.8.dylib"),
            SDL_VIDEO_DRIVER="dummy", MESA_SHADER_CACHE_DISABLE="true", LP_NUM_THREADS="4",
-           JDK_JAVA_OPTIONS="-Dvoxy.gl41=" + os.environ.get("VOXY_GL41", "true"))
+           JDK_JAVA_OPTIONS="-Dvoxy.gl41=" + os.environ.get("VOXY_GL41", "true")
+           + (" -Dvoxy.upstreamConfig=false" if args.factory else ""))
 subprocess.run(["bash", output / "run.sh", "config", "opengl", args.pack, jar, output / "route.steps"], env=env, check=True)
 game = output / "game-test"
 log = (game / "client.log").read_text()
@@ -97,9 +99,10 @@ for cmd in commands:
     if "[VoxyConfigCheck] PASS " + cmd not in log:
         raise SystemExit("Missing test result " + cmd)
 saved = json.loads((game / "game/config/voxy-config.json").read_text())
-for key, value in dict(enabled=True, enable_rendering=True, ingest_enabled=True, section_render_distance=16,
+expected = dict(enabled=True, enable_rendering=True, ingest_enabled=True, section_render_distance=16,
                        sub_division_size=64, end_fog_distance=0, nether_fog_distance=0,
-                       dont_use_sodium_builder_threads=False, ssao_mode="auto", fog_mode="fog_and_fade").items():
+                       dont_use_sodium_builder_threads=False, ssao_mode="auto", fog_mode="fog_and_fade") if args.factory else initial
+for key, value in expected.items():
     if saved[key] != value:
         raise SystemExit("Unexpected saved " + key)
 print("PASS saved settings and all live commands")

@@ -78,6 +78,23 @@ public final class CpuLayoutTest {
                 check(CpuLayout.CORES == null && CpuLayout.getCoreCount() == Runtime.getRuntime().availableProcessors(),
                         "macOS must keep the JVM fallback");
             }
+            if (Platform.get() == Platform.WINDOWS) {
+                check(CpuLayout.CORES != null && CpuLayout.CORES.length > 0, "Windows CPU discovery fell back");
+                var groups = new java.util.HashMap<Short, Long>();
+                for (var core : CpuLayout.CORES) {
+                    var affinity = core.affinity();
+                    long existing = groups.getOrDefault(affinity.group(), 0L);
+                    check(affinity.msk() != 0 && (existing & affinity.msk()) == 0, "Empty or overlapping native masks");
+                    groups.put(affinity.group(), existing | affinity.msk());
+                }
+                int logical = groups.values().stream().mapToInt(Long::bitCount).sum();
+                int active = com.sun.jna.NativeLibrary.getInstance("kernel32")
+                        .getFunction("GetActiveProcessorCount", com.sun.jna.Function.ALT_CONVENTION)
+                        .invokeInt(new Object[]{(short) 0xffff});
+                check(logical == active, "Windows mask coverage " + logical + " vs active processors " + active);
+                System.out.printf("PASS Windows native topology %d cores, %d threads in %d groups%n",
+                        CpuLayout.getCoreCount(), logical, groups.size());
+            }
             System.out.println("PASS Linux sysfs fallback, capacity, SMT, offline CPUs, socket isolation and 193-bit affinity");
         } finally {
             try (var paths = Files.walk(root)) {
