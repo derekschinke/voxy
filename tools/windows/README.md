@@ -191,3 +191,29 @@ python -B tools/windows/water_report.py
 python -B tools/windows/explorer.py ../artifacts/cases.html
 python -B tools/windows/gallery.py ../artifacts/comparisons.html
 ```
+
+### Extended checks
+
+For the integrated retest use fresh world copies from seed2. The following
+profile names match water_report.py. Set $official to the 26.4 Nvidium
+OpenGL JAR and $packs to the three shader ZIPs' parent folder. Use the
+same Iris off and pack arguments from the switch procedure above for
+water-cpu-switch with the gl41 backend.
+
+```powershell
+python -B tools/windows/run.py water-stream --backend vulkan --nmt --jar $jar --world $world --tour tools/windows/stream.steps
+foreach ($api in 'opengl','vulkan') {
+    foreach ($step in 'tour','flight') {
+        python -B tools/windows/run.py "water-$api-$step" --jar $jar --world $world --policy --backend $api --tour "tools/windows/$step.steps"
+    }
+    python -B tools/windows/run.py "guard-$api" --jar $jar --world $world --policy --backend $api --verify-runtime
+}
+python -B tools/windows/run.py guard-ref --reference --world $world --verify-runtime
+python -B tools/windows/run.py water-cpu-off --backend gl41 --iris off --world $world --jar $jar
+python -B tools/windows/run.py water-nvidium --world $world --jar $jar --mod $official
+```
+
+Use integrated-redis as the output for the Redis fixture. The extended report
+also checks the timed group, then joins the stream log to the nearest RSS
+sample relative to the first Fabric loading message. Allow timestamp error
+from process startup and log precision. Use the raw samples for peak RSS.

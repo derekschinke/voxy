@@ -89,8 +89,9 @@ from disabled to Unbound r5.10.1, Reimagined r5.10.1 and BSL v10.1.10,
 then reloaded BSL and disabled shaders. Iris pack output has no compatible
 unmodified upstream reference. The forced CPU terrain path on NVIDIA measured
 95, 3,351 and 95 above threshold. Native Apple GL and MoltenVK remain untested
-for this release. The Vulkan comparison route loaded the Khronos validation
-device layer and logged zero VUID, synchronization hazard or validation errors.
+for this build. A separate Vulkan run using the same preset loaded the Khronos
+validation device layer and logged zero VUID, synchronization hazard or validation
+errors. Its 3/75/3 counts repeated the earlier preset result.
 Standalone default and subgroup tests exercised 512 queue dispatches and four
 draw batches each, with zero live buffers reported after shutdown.
 
@@ -116,6 +117,42 @@ run variance and a version regression. Vulkan had better throughput but a
 longer stall. The timing runs used default rendering, which still differs
 visually from the upstream reference.
 
+## Extended checks on the integrated package
+
+The [desktop GL](windows-integrated-gl-tour.json) and [Vulkan](windows-integrated-vk-tour.json)
+tours resized from 854 × 480 to 1280 × 720 and entered 3840 × 2160 fullscreen.
+The fullscreen differences were 734 pixels on GL and 763 on Vulkan above 32.
+Both returned to 854 × 480 with three and six differing pixels respectively.
+Both visited the Nether and End, returned to the overworld and reloaded resources.
+The [flight](windows-integrated-flight.json) covered two movement legs on each
+backend. Different endpoint positions preclude a pixel parity verdict.
+These functional tests ran concurrently, so resource contention affects timing.
+
+The [CPU terrain shader tour](windows-integrated-cpu-switch.json) used the
+NVIDIA driver. All three Windows paths also completed fresh starts with Iris
+disabled. Official Nvidium was tested on GL. A separate local experimental
+Vulkan solid-terrain path recorded 19 mesh samples when enabled. Controls
+using the same local mod with the switch disabled differed by 20, 2 and 20
+pixels above 32. Neither cutout nor translucent terrain moved off Sodium.
+Redis passed authenticated and unauthenticated runs, each with 768 sections
+and 1,536 reads. See [the fixture hashes](windows-water/evidence.json).
+
+With mesh checks, allocation tracking and section guards enabled, the
+[paired profiles](windows-guarded.json) repeated 0/1/0 and 3/75/3.
+Vulkan recorded 274 draw readbacks. The first 26.3 control exited during
+world loading with 0xc0000374. The control in the manifest is a fresh
+retry with the same switches. The failed log SHA-256 is
+`923ab5eb6c8cbd87689fe947c26e575bdb9e9d82fbcb881b78cb9655ee231a8f`.
+The log does not isolate the cause. The guarded sessions exercised the
+success paths and did not deliberately inject invalid mesh data.
+
+The [streaming run](windows-integrated-stream.json) lasted 316 seconds including
+startup and shutdown. The [memory record](windows-integrated-memory.json) shows
+4,308 loaded chunks at the peak, 49 after shortening the distance, 3,725 on
+regrowth and 329 at the last stop. Peak RSS was 6.43 GiB. Near the final
+capture RSS remained at 6.33 GiB. HotSpot committed 5.50 GiB at exit.
+One traversal cannot distinguish retained allocator capacity from a leak.
+
 ## Remaining work
 
 - Treat [case-level observations and next checks](windows-water/cases.csv)
@@ -124,8 +161,8 @@ visually from the upstream reference.
   every image matched or that every check ran.
 - Quantify the two remaining horizontal edges and repeat raised and distant
   ocean views with matching input chunks. Establish longer-term memory and
-  resource lifetime behavior under pressure. Repeat the 32-chunk stream,
-  flight and fullscreen scenarios on this exact package.
+  resource lifetime behavior under pressure. Compare the flight and streaming
+  paths against controlled reference runs with matching generated terrain.
 - Investigate default light, canopy, fog and surface differences separately
   from the comparison preset. Obtain compatible reference shaders before
   judging Iris visual equivalence. Verify Apple drivers, tracked Vivecraft,

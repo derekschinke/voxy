@@ -21,6 +21,7 @@ p.add_argument('--iris',default='absent',help='absent, off, or pack zip')
 p.add_argument('--pack',type=Path,action='append',default=[],help='additional zip for in-game switching')
 p.add_argument('--mod',type=Path,action='append',default=[])
 p.add_argument('--water-levels',action='store_true',help='diagnostic fluid tint by LOD level')
+p.add_argument('--verify-runtime',action='store_true',help='exercise common Voxy mesh and object guards')
 a = p.parse_args()
 repo,version,index = ('reference','26.3','26.3-34') if a.reference else ('voxy','26.4','26.4-36')
 out = root/'runs'/a.name
@@ -89,6 +90,14 @@ cmd = [str(java/'java'),'-Xmx6G','--enable-native-access=ALL-UNNAMED','-Dvoxy.gl
     '--version',version,'--accessToken','offline','--username','RouteTest','--gameDir',str(out),'--assetsDir',str(assets),
     '--assetIndex',index,'--width','854','--height','480']
 if a.geometry: cmd.insert(1, '-Dvoxy.geometryBufferSizeOverrideMB='+str(a.geometry))
+if a.verify_runtime:
+    flags=['verifyBuiltSectionOffsets','verifyMeshing','verifyNodeManager','verifyWorldSectionExecution',
+           'trackBuffers','ensureTrackedObjectsAreFreed','trackObjectAllocationStacks']
+    if a.backend=='vulkan':
+        flags.append('debugDrawCounts')
+    else:
+        flags.extend(['checkSSBOMaxSize','glDebug'])
+    cmd[1:1]=['-Dvoxy.'+key+'=true' for key in flags]
 if a.water_levels:
     if a.backend!='vulkan': p.error('Water level diagnostic requires Vulkan')
     cmd[1:1]=['-Dvoxy.debugWaterTint=true','-Dvoxy.debugWaterTintByLevel=true']

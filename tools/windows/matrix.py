@@ -227,6 +227,7 @@ def run_audit(args):
     switches = collections.defaultdict(list)
     commands = collections.defaultdict(list)
     overrides = collections.defaultdict(list)
+    guarded = collections.defaultdict(list)
     nvidium = collections.defaultdict(list)
     with zipfile.ZipFile(args.jar) as archive:
         meta = json.loads(archive.read("fabric.mod.json"))
@@ -381,6 +382,16 @@ def run_audit(args):
             "preset": "-Dvoxy.upstreamRendering=true" in inputs["args"],
             "pack": {pack: blobs[pack] for pack in sorted(packs)},
             "files": {f: sha((path / f).read_bytes()) for f in ("console.log", "inputs.json", *shots)}}
+        if "-Dvoxy.verifyBuiltSectionOffsets=true" in inputs["args"]:
+            flags = ['verifyBuiltSectionOffsets','verifyMeshing','verifyNodeManager','verifyWorldSectionExecution',
+                     'trackBuffers','ensureTrackedObjectsAreFreed','trackObjectAllocationStacks']
+            flags += ['debugDrawCounts'] if renderer=='native-vulkan' else ['checkSSBOMaxSize','glDebug']
+            require(all(f'-Dvoxy.{flag}=true' in inputs["args"] for flag in flags),f"Incomplete guard set in {path}")
+            counts = re.findall(r"Voxy draw counts: opaque=(\d+) translucent=(\d+) temporal=(\d+) sections=(\d+)",log)
+            evidence["routes"][path.name].update(guards=flags,draw_readbacks=len(counts),
+                peak_readbacks=[max(map(int,c)) for c in zip(*counts)],
+                unfreed_markers=log.count("was not freed"))
+            guarded[renderer,iris].append(path.name)
         if "-Dvoxy.geometryBufferSizeOverrideMB=1024" in inputs["args"]:
             capacities = [int(n) for n in re.findall(r"created with (\d+) geometry capacity", log)]
             require(capacities, f"Missing geometry allocation in {path}")
@@ -399,7 +410,7 @@ def run_audit(args):
             errors = len(re.findall("Validation Error|VUID-|SYNC-HAZARD", log))
             evidence["routes"][path.name]["validation_messages"] = errors
             validated[renderer, iris].append(path.name)
-        elif path.name.startswith("final-validation"):
+        elif path.name.startswith(("final-validation","water-validation")):
             raise SystemExit(f"Missing device validation layer in {path}")
         if switching:
             require(iris == "active", "Missing pack inputs")
@@ -617,6 +628,17 @@ def run_audit(args):
         elif name in ("co18", "co19", "co20", "co21", "co23", "co24", "co25", "co26", "co27", "co28") and commands[renderer, iris]:
             state, test = partial, " ".join(commands[renderer, iris])
             result = "Live dispatch and shutdown passed. Seven imports completed, two cancelled and persisted occupancy reopened."
+        elif name in ("co39","co40") and guarded[renderer,iris]:
+            trials=guarded[renderer,iris]
+            markers=sum(evidence["routes"][key]["unfreed_markers"] for key in trials)
+            state, test = (failed if markers and name=="co40" else partial), " ".join(trials)
+            result=f"Guarded 8/2/8 session and shutdown completed. {markers} unfreed-object log markers."
+            follow="Verify rejection paths separately. Passing a flag and completing a route cannot show all guards executed."
+        elif name == "co51" and guarded[renderer,iris] and renderer=="native-vulkan":
+            test=guarded[renderer,iris][0]
+            count=evidence["routes"][test]["draw_readbacks"]
+            state=partial if count else failed
+            result=f"Captured {count} indirect draw counter readbacks. No per-pixel depth verdict."
         elif name == "co37" and overrides[renderer, iris]:
             trials = overrides[renderer, iris]
             actual = [n for key in trials for n in evidence["routes"][key]["geometry_bytes"]]

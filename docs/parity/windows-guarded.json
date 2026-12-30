@@ -1,0 +1,224 @@
+{
+  "guard-retry": {
+    "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+    "commit": "1db539c05e86e9d655f4ba4af1a349ef239c938f",
+    "mods": {
+      "fabric-api-0.169.0+26.3.jar": "d8d7182b2228979ba75efcbcb5610112d95a2035d0f682394b2d5ac0cfccee0b",
+      "route.jar": "370afbabdd9c21284f0cea037f465e9f2300aa312aedd567935a156f2344039a",
+      "sodium-mc26.3-0.9.4-fabric.jar": "eaabe835d00c45d27fecdaeb41f4a1d8b2152882619f8732b0f4a8c79667462f",
+      "voxy-0.2.21-beta-1db539c.jar": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0"
+    },
+    "device": "NVIDIA GeForce RTX 5090/PCIe/SSE2 (NVIDIA Corporation)",
+    "backend": "OpenGL, using drivers: 3.3.0 NVIDIA 621.47",
+    "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+    "log": "34aa94a06ece06da3eccc4354c4c1aee5ec621420029ab17a082d6ee19646fa4",
+    "inputs": "29d86da10b9f7f9d75722a24269c2411bf0a3ca83e601b2e8deed92fb3acdbfc",
+    "samples": "30223a8e98206a7d5402f3f356e151231d53d8838d6de541d0413ae712cfe25e",
+    "peak": {
+      "seconds": 51.516,
+      "process_cpu_percent": 1778.6,
+      "rss_bytes": 3074265088.0,
+      "system_used_bytes": 54224154624.0,
+      "gpu_percent": 94.0,
+      "device_used_mib": 15690.0
+    },
+    "views": {
+      "ridge": {
+        "sha256": "cb8edd77b21bb57727f5180f6e47da2fb989d5a77264e6db7052fa65a640440e",
+        "pixels_gt32": 0,
+        "pixels_gt1": 0,
+        "mean_abs_rgb": 0.0,
+        "frames": 7157,
+        "fps": 477.07,
+        "low1": 85.06,
+        "ms_p50_p95_p99_max": [
+          1.9142,
+          3.4492,
+          5.2381,
+          86.9648
+        ],
+        "over50ms": 3
+      },
+      "short": {
+        "sha256": "ab1fc7f351ea4b0858bcac84c8db4ed9854f7ef5de44b69b1585af7b70db1ed8",
+        "pixels_gt32": 0,
+        "pixels_gt1": 0,
+        "mean_abs_rgb": 0.0,
+        "frames": 6662,
+        "fps": 951.64,
+        "low1": 141.3,
+        "ms_p50_p95_p99_max": [
+          0.8503,
+          1.8195,
+          2.5782,
+          216.8518
+        ],
+        "over50ms": 2
+      },
+      "restored": {
+        "sha256": "e22b173fe6dc07db9820b5c0ff03e03dd70a542ae7dfb4dd5ead23043ee9b34e",
+        "pixels_gt32": 0,
+        "pixels_gt1": 0,
+        "mean_abs_rgb": 0.0,
+        "frames": 7925,
+        "fps": 1132.13,
+        "low1": 195.54,
+        "ms_p50_p95_p99_max": [
+          0.7667,
+          1.2622,
+          1.7797,
+          127.1866
+        ],
+        "over50ms": 1
+      }
+    }
+  },
+  "guard-opengl": {
+    "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+    "commit": "4c553891d4efeeac4c40cf08c532af470e0ca3e5",
+    "mods": {
+      "fabric-api-0.169.3+26.4.jar": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926",
+      "route.jar": "708981898bb5e55e0449696131e5584919ca2dbdb624fda31418656595b99fd6",
+      "sodium-mc26.4-0.9.4-fabric.jar": "bc0ba7ee823b83b141064d7cc6a6c4ad1c364675ca9004d0bfa39dcb3e1004ce",
+      "voxy-0.2.21-beta-4c55389.jar": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911"
+    },
+    "device": "NVIDIA GeForce RTX 5090/PCIe/SSE2 (NVIDIA Corporation)",
+    "backend": "OpenGL, using drivers: 3.3.0 NVIDIA 621.47",
+    "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+    "log": "7c8f2e2d0dade8b9113c7388d4b3200ab8700bde23b82109dfa7aceab78660aa",
+    "inputs": "221f8548dfbad88b1f0ed620a7f81be8e986585860319f5797c231c51f87680d",
+    "samples": "1744094743c5a6f11276e3ce9a6ad81ca03bde9be4d5dfa63e3c2804a91570cd",
+    "peak": {
+      "seconds": 57.545,
+      "process_cpu_percent": 1873.1,
+      "rss_bytes": 3681763328.0,
+      "system_used_bytes": 54810148864.0,
+      "gpu_percent": 90.0,
+      "device_used_mib": 17161.0
+    },
+    "views": {
+      "ridge": {
+        "sha256": "b511c0ecc74ed2128cf26bd8e2b5e453dd30870533b96202617e3cef67bc8132",
+        "pixels_gt32": 0,
+        "pixels_gt1": 957,
+        "mean_abs_rgb": 0.00548,
+        "frames": 6775,
+        "fps": 451.63,
+        "low1": 59.21,
+        "ms_p50_p95_p99_max": [
+          1.9293,
+          3.7133,
+          6.3641,
+          161.8998
+        ],
+        "over50ms": 4
+      },
+      "short": {
+        "sha256": "b2e91f9dbf88eef7881cfeff7f1b640104413f5d67e70553cd2b4cb0b31f360e",
+        "pixels_gt32": 1,
+        "pixels_gt1": 2178,
+        "mean_abs_rgb": 0.01628,
+        "frames": 4282,
+        "fps": 611.62,
+        "low1": 88.92,
+        "ms_p50_p95_p99_max": [
+          1.4636,
+          2.5131,
+          3.2883,
+          251.5858
+        ],
+        "over50ms": 1
+      },
+      "restored": {
+        "sha256": "18b28f81a0f503dd69105976ce33cb4255c6f7adb1aba00c7e5446f87d6a47d2",
+        "pixels_gt32": 0,
+        "pixels_gt1": 894,
+        "mean_abs_rgb": 0.00625,
+        "frames": 3316,
+        "fps": 473.59,
+        "low1": 65.58,
+        "ms_p50_p95_p99_max": [
+          1.9269,
+          3.0619,
+          4.3684,
+          261.7251
+        ],
+        "over50ms": 2
+      }
+    }
+  },
+  "guard-vulkan": {
+    "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+    "commit": "4c553891d4efeeac4c40cf08c532af470e0ca3e5",
+    "mods": {
+      "fabric-api-0.169.3+26.4.jar": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926",
+      "route.jar": "956a4fb19309b17e22970163d15092f77d3937987a872b86293501e8aab0d01a",
+      "sodium-mc26.4-0.9.4-fabric.jar": "bc0ba7ee823b83b141064d7cc6a6c4ad1c364675ca9004d0bfa39dcb3e1004ce",
+      "voxy-0.2.21-beta-4c55389.jar": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911"
+    },
+    "device": "NVIDIA GeForce RTX 5090 (NVIDIA)",
+    "backend": "Vulkan, using drivers: 1.4.357 NVIDIA 621.47",
+    "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+    "log": "d3a9316fce145a4f2859cf2defd1e4f13580e41af3f08c2bd7659bd488f187bf",
+    "inputs": "f42dcbe7f815423f700dd40e1772be54cdb60657528202bb74a2655f30dfaf51",
+    "samples": "d4d04c7d042dcc58df35cf3796cd56175185afd0bb3a0b5ef821d294f909301e",
+    "peak": {
+      "seconds": 53.028,
+      "process_cpu_percent": 1487.9,
+      "rss_bytes": 3303104512.0,
+      "system_used_bytes": 53646090240.0,
+      "gpu_percent": 90.0,
+      "device_used_mib": 19378.0
+    },
+    "views": {
+      "ridge": {
+        "sha256": "4c6b7694d1e872595a4d4b8ee648bb3209875e9c2f9b60851289c9744c07cca0",
+        "pixels_gt32": 3,
+        "pixels_gt1": 1213,
+        "mean_abs_rgb": 0.00989,
+        "frames": 13625,
+        "fps": 908.29,
+        "low1": 70.82,
+        "ms_p50_p95_p99_max": [
+          0.8368,
+          2.1175,
+          4.313,
+          325.5259
+        ],
+        "over50ms": 5
+      },
+      "short": {
+        "sha256": "ebd60b79e37288a92a7a26cff48a8af473b0edc49ef077207d27cefaab1613b9",
+        "pixels_gt32": 75,
+        "pixels_gt1": 4106,
+        "mean_abs_rgb": 0.04531,
+        "frames": 7956,
+        "fps": 1136.45,
+        "low1": 76.28,
+        "ms_p50_p95_p99_max": [
+          0.6496,
+          1.8072,
+          3.144,
+          380.0397
+        ],
+        "over50ms": 2
+      },
+      "restored": {
+        "sha256": "563a1316cb7736a96fe7825363bbb7d69c332e9c092e4370c46265ad5368cd96",
+        "pixels_gt32": 3,
+        "pixels_gt1": 1294,
+        "mean_abs_rgb": 0.01043,
+        "frames": 9401,
+        "fps": 1342.81,
+        "low1": 148.07,
+        "ms_p50_p95_p99_max": [
+          0.626,
+          1.3625,
+          2.1978,
+          335.3371
+        ],
+        "over50ms": 1
+      }
+    }
+  }
+}

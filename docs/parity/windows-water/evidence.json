@@ -138,6 +138,16 @@
       "META-INF/jars/xz-1.10.jar": "12b4b007e6ea54692fa986f242be7f7085a34a4b7c68d3b29071ca3ed2e84469"
     }
   },
+  "redis": {
+    "False": {
+      "client": "583788377701f99e19c3e3c8db49694455c82e500d1a42e16d4ff0c977b18f8e",
+      "server": "707e1801ce3761623dd5c78ea6507d237edc5e8c8fcda73a2076856eb9098264"
+    },
+    "True": {
+      "client": "dbced5bcf90b2969bcc8f07720b682965c05773d328bfce9972bed555d74c934",
+      "server": "88c8380fb4423ea567285641ce79156a6365b5cf38afbc12bef2cb4f9125fe09"
+    }
+  },
   "regressions": {
     "compile": "3319d985d705f5ac250de5fd4a51a0b57c3e8d7e74a9558a7b3c58bf172bc2a8",
     "java": "openjdk version \"25\" 2025-09-16 LTS\nOpenJDK Runtime Environment Temurin-25+36 (build 25+36-LTS)\nOpenJDK 64-Bit Server VM Temurin-25+36 (build 25+36-LTS, mixed mode, sharing)",
@@ -180,6 +190,71 @@
   },
   "revision": "4c553891d4efeeac4c40cf08c532af470e0ca3e5",
   "routes": {
+    "guard-opengl": {
+      "draw_readbacks": 0,
+      "files": {
+        "console.log": "7c8f2e2d0dade8b9113c7388d4b3200ab8700bde23b82109dfa7aceab78660aa",
+        "exit.json": "0adccb2e5e0e5539f67b63141b5068ff74e1eb7cd113fa4b55b22c7bce6b01ab",
+        "inputs.json": "221f8548dfbad88b1f0ed620a7f81be8e986585860319f5797c231c51f87680d",
+        "screenshots/check-restored.png": "18b28f81a0f503dd69105976ce33cb4255c6f7adb1aba00c7e5446f87d6a47d2",
+        "screenshots/check-ridge.png": "b511c0ecc74ed2128cf26bd8e2b5e453dd30870533b96202617e3cef67bc8132",
+        "screenshots/check-short.png": "b2e91f9dbf88eef7881cfeff7f1b640104413f5d67e70553cd2b4cb0b31f360e"
+      },
+      "guards": [
+        "verifyBuiltSectionOffsets",
+        "verifyMeshing",
+        "verifyNodeManager",
+        "verifyWorldSectionExecution",
+        "trackBuffers",
+        "ensureTrackedObjectsAreFreed",
+        "trackObjectAllocationStacks",
+        "checkSSBOMaxSize",
+        "glDebug"
+      ],
+      "iris": "absent",
+      "pack": {},
+      "peak_readbacks": [],
+      "preset": true,
+      "renderer": "desktop-gl",
+      "unfreed_markers": 0
+    },
+    "guard-vulkan": {
+      "draw_markers": {
+        "opaque": 274,
+        "temporal": 274,
+        "translucent": 271
+      },
+      "draw_readbacks": 274,
+      "files": {
+        "console.log": "d3a9316fce145a4f2859cf2defd1e4f13580e41af3f08c2bd7659bd488f187bf",
+        "exit.json": "ee35ba332d24c43f3b7daca0a475b273712d3ee803d194cd462039097aaf5c29",
+        "inputs.json": "f42dcbe7f815423f700dd40e1772be54cdb60657528202bb74a2655f30dfaf51",
+        "screenshots/check-restored.png": "563a1316cb7736a96fe7825363bbb7d69c332e9c092e4370c46265ad5368cd96",
+        "screenshots/check-ridge.png": "4c6b7694d1e872595a4d4b8ee648bb3209875e9c2f9b60851289c9744c07cca0",
+        "screenshots/check-short.png": "ebd60b79e37288a92a7a26cff48a8af473b0edc49ef077207d27cefaab1613b9"
+      },
+      "guards": [
+        "verifyBuiltSectionOffsets",
+        "verifyMeshing",
+        "verifyNodeManager",
+        "verifyWorldSectionExecution",
+        "trackBuffers",
+        "ensureTrackedObjectsAreFreed",
+        "trackObjectAllocationStacks",
+        "debugDrawCounts"
+      ],
+      "iris": "absent",
+      "pack": {},
+      "peak_readbacks": [
+        234,
+        7,
+        8,
+        223
+      ],
+      "preset": true,
+      "renderer": "native-vulkan",
+      "unfreed_markers": 0
+    },
     "timed-gl": {
       "files": {
         "console.log": "afcae6f7b56e1a8909b3c7ee731b62efa45c713bdc29798708df81393d3b260b",
@@ -235,6 +310,75 @@
       "iris": "absent",
       "pack": {},
       "preset": true,
+      "renderer": "windows-gl41"
+    },
+    "water-cpu-off": {
+      "files": {
+        "console.log": "70b1d093d37f9578f0ace25e3bd9d1b1b244b919f901285acbb370bd5f15f2dd",
+        "exit.json": "2b2469c215c7aa1d35d137158203576747024d300728876a83e1c5a2837285c1",
+        "inputs.json": "4cb70d57ef127cd88aa0be65d2d6425de2242d4071f7756fd4581e6d60f8dec2",
+        "screenshots/check-restored.png": "22d6c48e69ae9d7417f9ea57b677b06671c942b8d8b403f95d9076107e36c92c",
+        "screenshots/check-ridge.png": "c69e50119a11a756a5e38d4871d359f92ec6257c40582a56d12cf17861b38a93",
+        "screenshots/check-short.png": "b43722e1392f75f088885ce386ed57071444415ef24b6f597e05b57c1d2e7c78"
+      },
+      "iris": "off",
+      "pack": {},
+      "preset": false,
+      "renderer": "windows-gl41"
+    },
+    "water-cpu-switch": {
+      "events": {
+        "again": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "bsl": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "disabled": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "off": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "reimagined": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "restored": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "short": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "unbound": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0"
+      },
+      "files": {
+        "console.log": "e25741e39480e0b75fa47432385bb3c215f0e764a4f41a32c9f438dabbda611a",
+        "exit.json": "55c54d31a811133ff7d71b8a4f58090722efdf3bcab9234e08cbcaa9c9073d1c",
+        "inputs.json": "4262b7f7c5bf379134b1ce7986c26f23dfb7fd2bd67bc5025e7687dc4584678c",
+        "screenshots/tour-again.png": "642f79391dbbfc4879e84be23569c2078857152b1ceb979867543efd615d07d3",
+        "screenshots/tour-bsl.png": "f4aa0a5868e4c802078bc27f08e4dbcbdbb929b171822c6de5f6d85fd9b2e459",
+        "screenshots/tour-disabled.png": "fecdb715c9543c8c0a28240ff21c0998cafcc92e6c8954a20e40b2cd68f417b6",
+        "screenshots/tour-off.png": "8460286d82bfa6ef1e41b6989c8c3b5dad6261ce015e1568aa8076a39ff6cfb3",
+        "screenshots/tour-reimagined.png": "ef18e222d5244a181c477bd73b203789bf5dcea1f377864e4d73c5660ed239ae",
+        "screenshots/tour-restored.png": "e1d0ad6a1589d4e0485fee235eae84efa0ca9b1ae0e4925dc81b0f32cdd672b9",
+        "screenshots/tour-short.png": "09245c1f664e6006ae7800c6d3ed488be2c728f58aa91a2c6077df0e1b2cd7a6",
+        "screenshots/tour-unbound.png": "5519ca5053fc03b054b231936925892bba16875cc7b6a4d3bdd64aef7f0787ee"
+      },
+      "iris": "active",
+      "pack": {
+        "shaderpacks/BSL_v10.1.10.zip": "4a4d282e0adbabc5d4eb6dfabc53c035ddbbf237e1f27fa784d840cb4a8923a9",
+        "shaderpacks/ComplementaryReimagined_r5.10.1.zip": "f40440916515ce17ce51f86a974b3fcbf40b29a776138ab2d31d3a2a6cc5a928",
+        "shaderpacks/ComplementaryUnbound_r5.10.1.zip": "1e0f191d15966f70f5369217a61230b2d6b13975921503ff6dd1cd9f7d2759c4"
+      },
+      "packs": [
+        [
+          "ComplementaryUnbound_r5.10.1.zip",
+          "true"
+        ],
+        [
+          "ComplementaryReimagined_r5.10.1.zip",
+          "true"
+        ],
+        [
+          "BSL_v10.1.10.zip",
+          "true"
+        ],
+        [
+          "BSL_v10.1.10.zip",
+          "true"
+        ],
+        [
+          "off",
+          "false"
+        ]
+      ],
+      "preset": false,
       "renderer": "windows-gl41"
     },
     "water-gl": {
@@ -318,6 +462,22 @@
       "iris": "absent",
       "pack": {},
       "preset": true,
+      "renderer": "desktop-gl"
+    },
+    "water-nvidium": {
+      "files": {
+        "console.log": "64dfcc1bcbee3e00e7f9e1b6ff5770ba8c6e526001a5453fb11823b97775dbc4",
+        "exit.json": "79bf085317e5e51b7d873f42680232f901fae6e0a2ec9c25e09055068e72d4fa",
+        "inputs.json": "f16361d339af137878b54767c3b5d585555330ad3bfc717ff6cde9a2358a2720",
+        "screenshots/check-restored.png": "5b5270b1b61473a9e2eaaf50b18c03346bb6d123f818083b7bbc77e278694cb0",
+        "screenshots/check-ridge.png": "1e090a741048ca7f97ccd834e11e580f4a4740c807f02504a992c4fcece769c2",
+        "screenshots/check-short.png": "715140812729dfc1286d9137dbdfe9b6ab56cc54ed8b988cf5e0c7f328756fcd"
+      },
+      "iris": "absent",
+      "nvidium": true,
+      "nvidium_sha256": "d009d7696a6e10a7c5e308920f7fa56bd1e38e1072318e04b1ca00a17c3685b2",
+      "pack": {},
+      "preset": false,
       "renderer": "desktop-gl"
     },
     "water-nvm-control": {
@@ -508,6 +668,70 @@
       "preset": true,
       "renderer": "native-vulkan"
     },
+    "water-opengl-flight": {
+      "events": {
+        "back": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=420 rain=0.0",
+        "flight": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 300.3791045554725) yaw=0.0 pitch=0.0 chunks=329 rain=0.0",
+        "halted": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 322.2394863234524) yaw=0.0 pitch=0.0 chunks=329 rain=0.0",
+        "landmark": "ResourceKey[minecraft:dimension / minecraft:overworld] (-299.24608630583117, 170.0, 322.2460863058311) yaw=90.0 pitch=0.0 chunks=329 rain=0.0",
+        "origin": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=0.0 chunks=329 rain=0.0",
+        "turn": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 322.2460863058311) yaw=90.0 pitch=0.0 chunks=329 rain=0.0",
+        "west": "ResourceKey[minecraft:dimension / minecraft:overworld] (-277.37910455547257, 170.0, 322.2460863058311) yaw=90.0 pitch=0.0 chunks=329 rain=0.0"
+      },
+      "files": {
+        "console.log": "0fdacf98ae7437da1f38a4220f1a903f779bcca394ca59d50ca161ca8372186e",
+        "exit.json": "126bb1be4b18cb310beada38d0d28128b0cba89b7db36b6ad898efbbe64c2ebb",
+        "inputs.json": "18f050778e4f05b7f748ec600b8ea51ffecf7672420ba1bae38b3723aec70ebd",
+        "screenshots/tour-back.png": "156e4f6b7bf610e30a2d33de3d6812565d75198e8ab11327b9810d6d2b444b13",
+        "screenshots/tour-flight.png": "051b7f0da103b37cc3a5fec67c5cd467d1e335f50c5145bc9bb808e8b62ed919",
+        "screenshots/tour-halted.png": "7866f136db2cb4e671baaa76cdae7b950a4d1557568926c810c5abf2e1743b71",
+        "screenshots/tour-landmark.png": "ea19d1f750357f3d2f31f901ef5c2e986e99f45534c9ea632a1da73570fbca7c",
+        "screenshots/tour-origin.png": "86679570aa73e2d2b9d7fd96553bff9175a5ce21fa74b0f9a9e6bd82b3eaea47",
+        "screenshots/tour-turn.png": "7c29f4e1cba5e60d10fb36d4fd6c589cdf7f25e70da659fdf414a65ebf35f9f5",
+        "screenshots/tour-west.png": "0c04a588317490e1329490a334008049da691704443aed2c5cccadf90c585969"
+      },
+      "iris": "absent",
+      "pack": {},
+      "positions": {
+        "back": [
+          16.5,
+          170.0,
+          6.5
+        ],
+        "flight": [
+          16.5,
+          170.0,
+          300.3791045554725
+        ],
+        "halted": [
+          16.5,
+          170.0,
+          322.2394863234524
+        ],
+        "landmark": [
+          -299.24608630583117,
+          170.0,
+          322.2460863058311
+        ],
+        "origin": [
+          16.5,
+          170.0,
+          6.5
+        ],
+        "turn": [
+          16.5,
+          170.0,
+          322.2460863058311
+        ],
+        "west": [
+          -277.37910455547257,
+          170.0,
+          322.2460863058311
+        ]
+      },
+      "preset": true,
+      "renderer": "desktop-gl"
+    },
     "water-opengl-off": {
       "files": {
         "console.log": "2c090ae4a308b1d3fd44739e701d279852e5191ebfb1880b59db3ecf5f8dca04",
@@ -521,6 +745,139 @@
       "pack": {},
       "preset": false,
       "renderer": "desktop-gl"
+    },
+    "water-opengl-tour": {
+      "dimensions": {
+        "full": [
+          3840,
+          2160
+        ],
+        "ridge": [
+          854,
+          480
+        ],
+        "wide": [
+          1280,
+          720
+        ],
+        "window": [
+          854,
+          480
+        ]
+      },
+      "events": {
+        "cave": "ResourceKey[minecraft:dimension / minecraft:overworld] (12.5, -24.0, 12.5) yaw=45.0 pitch=0.0 chunks=389 rain=0.0",
+        "coast": "ResourceKey[minecraft:dimension / minecraft:overworld] (-63.5, 98.0, 192.5) yaw=90.0 pitch=25.0 chunks=427 rain=0.0",
+        "end": "ResourceKey[minecraft:dimension / minecraft:the_end] (32.5, 120.0, 32.5) yaw=135.0 pitch=30.0 chunks=329 rain=0.0",
+        "far": "ResourceKey[minecraft:dimension / minecraft:overworld] (1050.5, 200.0, 1050.5) yaw=0.0 pitch=30.0 chunks=1290 rain=0.0",
+        "full": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "glass": "ResourceKey[minecraft:dimension / minecraft:overworld] (-31.5, 96.0, 111.5) yaw=0.0 pitch=10.0 chunks=413 rain=0.0",
+        "nether": "ResourceKey[minecraft:dimension / minecraft:the_nether] (0.5, 75.0, 0.5) yaw=0.0 pitch=12.0 chunks=329 rain=0.0",
+        "night": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "overworld": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "pool": "ResourceKey[minecraft:dimension / minecraft:overworld] (-31.5, 96.0, 110.5) yaw=0.0 pitch=28.0 chunks=413 rain=0.0",
+        "rain": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=1.0",
+        "reload": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "return": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "ridge": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "river": "ResourceKey[minecraft:dimension / minecraft:overworld] (-31.5, 68.0, 120.5) yaw=0.0 pitch=16.0 chunks=429 rain=0.0",
+        "underwater": "ResourceKey[minecraft:dimension / minecraft:overworld] (-31.5, 90.0, 113.5) yaw=0.0 pitch=5.0 chunks=413 rain=0.0",
+        "wide": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "window": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0"
+      },
+      "files": {
+        "console.log": "caea6c181a22e1df88fd692ced4893557507485213e620edcce378b8bf4856ad",
+        "exit.json": "7e661152397dd9b6d62062f39ad97ff150eaf925fcf1b8571123da10186cae16",
+        "inputs.json": "461559fd624c648e714960b4b44deaede1ac68d4e787d8e4d9a8c6972cd9ce48",
+        "screenshots/tour-cave.png": "2f9c8244d3fbc16c8b09a6a0aa67e019140e2ee6485afbf7a1bbfe5c94d6163c",
+        "screenshots/tour-coast.png": "0977e7423961bf1339181d937e0b0cdeeda3c9a9428fc5e5defcf94baba23268",
+        "screenshots/tour-end.png": "495fc6cdb48e9619e81033bcf7d801ad42edd4ecbb04191a476bb9cd17893d47",
+        "screenshots/tour-far.png": "28d47bbba69c92de4624359e3f94528037d21273b8b11577624c880d17b72732",
+        "screenshots/tour-full.png": "79185b8a03f64535e1f20cf7ffdfda7c3edd9ada792e7e8ce62624ea3380f098",
+        "screenshots/tour-glass.png": "d3e8811913cd2a87967830afe60440f3ad02050251187caf4fb227bcf679577c",
+        "screenshots/tour-nether.png": "b97f8efaea6cdf8a9fc1a983c70099e3e97132d903f3c395390f83d46a774889",
+        "screenshots/tour-night.png": "cc6f6897d445f27d77c80ccab4f5e7baccc8c2aaf0751d954ec085a447322fde",
+        "screenshots/tour-overworld.png": "4130aae40066ef6d16c758fa1eb76d42a5b98f1892edcee615257b367f511d7e",
+        "screenshots/tour-pool.png": "c5e7990123302bd27c20781cd09c19f23499714ca447efd310d2f3d7bb8108af",
+        "screenshots/tour-rain.png": "e83452d5412994939f56b97319edb387939a0e21042ba397c62af5f3f61e2f2a",
+        "screenshots/tour-reload.png": "744fecd9edc828f0075f52d195024593ac8b039a81f43233305066035f410ed6",
+        "screenshots/tour-return.png": "e2e57a46922b2ecae37ce01ca08a8ca8f7b83c3656ac49091964fc760488b94e",
+        "screenshots/tour-ridge.png": "16e152660b4588e3e432531a3d6de24176be373a12461573ab3a044e94fcd866",
+        "screenshots/tour-river.png": "ebae9f53c9124aa15555d12feadc141db558ffb8be43bf1ea2a855e823c2d10f",
+        "screenshots/tour-underwater.png": "01265b94e7bbf241286481fb701dbfa322ca9cfe3ecaaffbb03294fcec62bd4b",
+        "screenshots/tour-wide.png": "eb75b3c412401e6ff397fb698057c281e054c155ea9297bbeaa653f293c1a991",
+        "screenshots/tour-window.png": "1e55d73614f742135332486b2ecf418bbc9e4c2bcff618e38351db82afc9a09f"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": true,
+      "renderer": "desktop-gl",
+      "restored": true
+    },
+    "water-stream": {
+      "chunks": {
+        "east": 4057,
+        "east2": 4069,
+        "east3": 4069,
+        "expanded": 3725,
+        "initial": 329,
+        "north": 4308,
+        "regrown": 3725,
+        "returned": 4230,
+        "settled": 329,
+        "shrunk": 49,
+        "south": 4209,
+        "turn": 4287,
+        "west": 4303,
+        "west2": 4225,
+        "west3": 4210
+      },
+      "draw_markers": {
+        "opaque": 327,
+        "temporal": 324,
+        "translucent": 322
+      },
+      "events": {
+        "east": "ResourceKey[minecraft:dimension / minecraft:overworld] (400.5, 160.0, 6.5) yaw=-90.0 pitch=18.0 chunks=4057 rain=0.0",
+        "east2": "ResourceKey[minecraft:dimension / minecraft:overworld] (800.5, 160.0, 6.5) yaw=-90.0 pitch=18.0 chunks=4069 rain=0.0",
+        "east3": "ResourceKey[minecraft:dimension / minecraft:overworld] (1200.5, 160.0, 6.5) yaw=-90.0 pitch=18.0 chunks=4069 rain=0.0",
+        "expanded": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=3725 rain=0.0",
+        "initial": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "north": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 160.0, 406.5) yaw=-180.0 pitch=18.0 chunks=4308 rain=0.0",
+        "regrown": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=3725 rain=0.0",
+        "returned": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=4230 rain=0.0",
+        "settled": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "shrunk": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "south": "ResourceKey[minecraft:dimension / minecraft:overworld] (1200.5, 160.0, 806.5) yaw=0.0 pitch=18.0 chunks=4209 rain=0.0",
+        "turn": "ResourceKey[minecraft:dimension / minecraft:overworld] (1200.5, 160.0, 406.5) yaw=0.0 pitch=18.0 chunks=4287 rain=0.0",
+        "west": "ResourceKey[minecraft:dimension / minecraft:overworld] (800.5, 160.0, 806.5) yaw=90.0 pitch=18.0 chunks=4303 rain=0.0",
+        "west2": "ResourceKey[minecraft:dimension / minecraft:overworld] (400.5, 160.0, 806.5) yaw=90.0 pitch=18.0 chunks=4225 rain=0.0",
+        "west3": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 160.0, 806.5) yaw=90.0 pitch=18.0 chunks=4210 rain=0.0"
+      },
+      "files": {
+        "console.log": "c1276008d4102df449d29881d6759f4ddacb04d6846a82ba69a8575f18a794c8",
+        "exit.json": "d692a6a8ca9bf496d7fdda99720daa1987feb2416f2a3c1ef706b3e1609b3f15",
+        "inputs.json": "caaadf8d07b2dabc1740edc017c599559aeb7a875f135a9f04ba258a297dcff7",
+        "screenshots/tour-east.png": "91394b884c0280904bffa6c1d533b4344fcfda98b8fdccf59a54795bb4f13dbd",
+        "screenshots/tour-east2.png": "980751ba897db86cff2702ad2cc76cb89b0d9c776098eaecb116e5383087cfeb",
+        "screenshots/tour-east3.png": "19566f203d73dfb64248cdf7d4a9b26f532fd9b8b344d022bdf0cd34e34cb7c9",
+        "screenshots/tour-expanded.png": "1b69b01654eed8546132276b85af5db7724def67721af85bc20a98be27036017",
+        "screenshots/tour-initial.png": "e757d46018c4ef264f06953fb07877115980b93651a247eb00815ab30023de5e",
+        "screenshots/tour-north.png": "438f8b33c63027a2b448fc9b36572b27fe67013c4a94211ab20bda28f870f05e",
+        "screenshots/tour-regrown.png": "805b65115fa841025297bbc7975c022b29914cd1b77f72d2af6e36289f3ffcf6",
+        "screenshots/tour-returned.png": "2eb7bdac8d1089e0cd046a96553e6e58ad5fc5f6d44fbb47f8188b6fd01e6e53",
+        "screenshots/tour-settled.png": "52b28f8d387aaf152525766e1c71b17b85b018db07b3c73a7140b787abad3e60",
+        "screenshots/tour-shrunk.png": "4a09ce2224d15173d3cf1516c6fb51f05ec7c53b65cc4dac913e97c3d6712400",
+        "screenshots/tour-south.png": "570f6d1d6d95b4ae4c20b02e6cb8d567d7b4b195dd477855afdb68a7995428c3",
+        "screenshots/tour-turn.png": "e8d2b8c05bebb4e1b7bc18e4fa881a45e4aa1569ec666c80cc70b21901f2f736",
+        "screenshots/tour-west.png": "93cb9c857883b95f78e2e4e5c47a2365aa693c03accbe0da787c03625e4d6095",
+        "screenshots/tour-west2.png": "efa719f1fbbd67f30f672bae94252f3dd3360483649124d16713f7b7b7b93105",
+        "screenshots/tour-west3.png": "c75559aff1b118daa0529fdf8db709e2674adc71eb27c4b30fb3dc73ea1c49a5"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": false,
+      "renderer": "native-vulkan"
     },
     "water-validation": {
       "draw_markers": {
@@ -640,6 +997,75 @@
       "preset": true,
       "renderer": "native-vulkan"
     },
+    "water-vulkan-flight": {
+      "draw_markers": {
+        "opaque": 255,
+        "temporal": 254,
+        "translucent": 254
+      },
+      "events": {
+        "back": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=420 rain=0.0",
+        "flight": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 300.3791045554725) yaw=0.0 pitch=0.0 chunks=329 rain=0.0",
+        "halted": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 322.2394863234524) yaw=0.0 pitch=0.0 chunks=329 rain=0.0",
+        "landmark": "ResourceKey[minecraft:dimension / minecraft:overworld] (-299.24608630583117, 170.0, 322.2460863058311) yaw=90.0 pitch=0.0 chunks=329 rain=0.0",
+        "origin": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=0.0 chunks=329 rain=0.0",
+        "turn": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 322.2460863058311) yaw=90.0 pitch=0.0 chunks=329 rain=0.0",
+        "west": "ResourceKey[minecraft:dimension / minecraft:overworld] (-277.37910455547257, 170.0, 322.2460863058311) yaw=90.0 pitch=0.0 chunks=319 rain=0.0"
+      },
+      "files": {
+        "console.log": "d9225aa6f1e89d4902a612137590395e0c963826cf1fd2f1629719b9ac5d50be",
+        "exit.json": "6e75375b0beb2c79dfb5e2236045337b8d674c0346f4db1e0da7c5908af6561a",
+        "inputs.json": "5432e9f4d1101c63dd378803c38682ccad9e226c4257e83cd462892bc1739866",
+        "screenshots/tour-back.png": "44fb1aeebb0462885673de32977f7bb5da40ee15ec303c32a22c880d3bb85416",
+        "screenshots/tour-flight.png": "97f9c67ba23efcc7f376302772f131fa3e491cefab4c53e0aead744e1e9a636a",
+        "screenshots/tour-halted.png": "70d40df5c7d7c575eb55ff71a2c0f8cb0e49cd05f7b4266b7a7e4c7f3425ab92",
+        "screenshots/tour-landmark.png": "ea19d1f750357f3d2f31f901ef5c2e986e99f45534c9ea632a1da73570fbca7c",
+        "screenshots/tour-origin.png": "78b93d888aabe580915e3f50252ffbec7c2819b55a954ac9ba3caff7f9d1321f",
+        "screenshots/tour-turn.png": "eb9abb0253a5395edc2e48e0987a127bb4bc6730ac4603d4f62e85660d648f89",
+        "screenshots/tour-west.png": "cf86a1bb7a28e598444ca32a650138fad899f61b94d53669a5f2488b4b24deec"
+      },
+      "iris": "absent",
+      "pack": {},
+      "positions": {
+        "back": [
+          16.5,
+          170.0,
+          6.5
+        ],
+        "flight": [
+          16.5,
+          170.0,
+          300.3791045554725
+        ],
+        "halted": [
+          16.5,
+          170.0,
+          322.2394863234524
+        ],
+        "landmark": [
+          -299.24608630583117,
+          170.0,
+          322.2460863058311
+        ],
+        "origin": [
+          16.5,
+          170.0,
+          6.5
+        ],
+        "turn": [
+          16.5,
+          170.0,
+          322.2460863058311
+        ],
+        "west": [
+          -277.37910455547257,
+          170.0,
+          322.2460863058311
+        ]
+      },
+      "preset": true,
+      "renderer": "native-vulkan"
+    },
     "water-vulkan-off": {
       "draw_markers": {
         "opaque": 267,
@@ -658,6 +1084,79 @@
       "pack": {},
       "preset": false,
       "renderer": "native-vulkan"
+    },
+    "water-vulkan-tour": {
+      "dimensions": {
+        "full": [
+          3840,
+          2160
+        ],
+        "ridge": [
+          854,
+          480
+        ],
+        "wide": [
+          1280,
+          720
+        ],
+        "window": [
+          854,
+          480
+        ]
+      },
+      "draw_markers": {
+        "opaque": 458,
+        "temporal": 457,
+        "translucent": 455
+      },
+      "events": {
+        "cave": "ResourceKey[minecraft:dimension / minecraft:overworld] (12.5, -24.0, 12.5) yaw=45.0 pitch=0.0 chunks=389 rain=0.0",
+        "coast": "ResourceKey[minecraft:dimension / minecraft:overworld] (-63.5, 98.0, 192.5) yaw=90.0 pitch=25.0 chunks=427 rain=0.0",
+        "end": "ResourceKey[minecraft:dimension / minecraft:the_end] (32.5, 120.0, 32.5) yaw=135.0 pitch=30.0 chunks=329 rain=0.0",
+        "far": "ResourceKey[minecraft:dimension / minecraft:overworld] (1050.5, 200.0, 1050.5) yaw=0.0 pitch=30.0 chunks=1415 rain=0.0",
+        "full": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "glass": "ResourceKey[minecraft:dimension / minecraft:overworld] (-31.5, 96.0, 111.5) yaw=0.0 pitch=10.0 chunks=413 rain=0.0",
+        "nether": "ResourceKey[minecraft:dimension / minecraft:the_nether] (0.5, 75.0, 0.5) yaw=0.0 pitch=12.0 chunks=329 rain=0.0",
+        "night": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "overworld": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "pool": "ResourceKey[minecraft:dimension / minecraft:overworld] (-31.5, 96.0, 110.5) yaw=0.0 pitch=28.0 chunks=413 rain=0.0",
+        "rain": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=1.0",
+        "reload": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "return": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "ridge": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "river": "ResourceKey[minecraft:dimension / minecraft:overworld] (-31.5, 68.0, 120.5) yaw=0.0 pitch=16.0 chunks=429 rain=0.0",
+        "underwater": "ResourceKey[minecraft:dimension / minecraft:overworld] (-31.5, 90.0, 113.5) yaw=0.0 pitch=5.0 chunks=413 rain=0.0",
+        "wide": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "window": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0"
+      },
+      "files": {
+        "console.log": "c25aea90ba2852aa2ca81c2173dce2567e3b836b95a459ea0c0535bcc6632b38",
+        "exit.json": "f410147625e9a0bb28d000a4ee275dbf54fa3d2038f11541d3a1eb53960a3747",
+        "inputs.json": "da6da3a7af5fef7a2cb97636354a45ab61a11fb13af8d6f9eff517d7238115e4",
+        "screenshots/tour-cave.png": "0bcd7bb8300ea692ecedb475b1d99402a67c238daa07954c1a60ead95809f0f3",
+        "screenshots/tour-coast.png": "205da572eaa71e5b1f04d9325659404bd74916c92a4e1e54721f3ba3fcabb519",
+        "screenshots/tour-end.png": "e079e3030e871f9e3e98ad69212f0eca8fde8f19cd98587f1628830f831717c7",
+        "screenshots/tour-far.png": "ebc29507ba7b131907d830c21ed86310ac2106b969032bce4e7af7702f803235",
+        "screenshots/tour-full.png": "31d746aa0eba180d4e61de25787933b16228d0f0c948062a8d9776787be45b84",
+        "screenshots/tour-glass.png": "a6f5833b6a7f2946c5b6996b83aeafa90c17a2f4a1cc828bd0c0669118c92c89",
+        "screenshots/tour-nether.png": "65c2840f0de35c0349b18600e11c9634a7e4268236c3a5c8ab664b95426c6ac8",
+        "screenshots/tour-night.png": "6c801f2f4aa646a817368368eff7a8cb7dc8ebeb75eaeeeeded0cf948d8359e7",
+        "screenshots/tour-overworld.png": "602699650d5b10a51f3f8dcfd11396962f9957d02e25bc85d206c1ebad03e1d8",
+        "screenshots/tour-pool.png": "ceefd53f9dee102ba36f4ff46775625942928ea8ae0743735b69977cb1521268",
+        "screenshots/tour-rain.png": "93a71ba0f363ba66f79c5f99f2e2fe8005415a44df766888111df6e977efd22f",
+        "screenshots/tour-reload.png": "7952f8d55a5b9feed7098b7ad061c40b45a21302ab8309586325f3631e7da005",
+        "screenshots/tour-return.png": "c8d3a881ec7bc37174de2dcbfb213c46f1dd8c28bdcb2fba2da946993965e56b",
+        "screenshots/tour-ridge.png": "66c98fedf89511b5b42a845155e2927ff67ef71233352cbb4b5cc89438895091",
+        "screenshots/tour-river.png": "0e15c302440fd42626c4f80ee96778a28783e85e8a20f5f276cebfe8010331e5",
+        "screenshots/tour-underwater.png": "58a5590e1d8949024a7e88b58c3c7d51296719bdba58d53c6f938efbd8efc615",
+        "screenshots/tour-wide.png": "b166ffae872ab070b32fcafeb1acd67777b36fbf04957a4f43fb85fd288c5757",
+        "screenshots/tour-window.png": "03107701fbe177c86149bc056325c55cfdb76b5f25e5276787df3706f1006690"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": true,
+      "renderer": "native-vulkan",
+      "restored": true
     }
   },
   "sessions": "ed551726978ebbdee27d9b585a66689054ac4e7dddb6bd132752e0c3fa0a6b12",

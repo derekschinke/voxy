@@ -1,0 +1,87 @@
+{
+  "samples_sha256": "bbe11f8969479da4bb5f6434bb4a70325e3716a3bf79ca502083cbb056359a86",
+  "log_sha256": "c1276008d4102df449d29881d6759f4ddacb04d6846a82ba69a8575f18a794c8",
+  "exit": {
+    "exitCode": 0,
+    "seconds": 316.14325499999995
+  },
+  "peak_rss_bytes": 6908035072,
+  "nmt_exit_bytes": 5910592451,
+  "stages": {
+    "initial": {
+      "elapsed_s": 26,
+      "chunks": 329,
+      "rss_bytes": 3094478848
+    },
+    "expanded": {
+      "elapsed_s": 72,
+      "chunks": 3725,
+      "rss_bytes": 5246918656
+    },
+    "east": {
+      "elapsed_s": 87,
+      "chunks": 4057,
+      "rss_bytes": 5576310784
+    },
+    "east2": {
+      "elapsed_s": 103,
+      "chunks": 4069,
+      "rss_bytes": 5709705216
+    },
+    "east3": {
+      "elapsed_s": 118,
+      "chunks": 4069,
+      "rss_bytes": 5768003584
+    },
+    "turn": {
+      "elapsed_s": 134,
+      "chunks": 4287,
+      "rss_bytes": 5913927680
+    },
+    "south": {
+      "elapsed_s": 149,
+      "chunks": 4209,
+      "rss_bytes": 5895720960
+    },
+    "west": {
+      "elapsed_s": 165,
+      "chunks": 4303,
+      "rss_bytes": 6070525952
+    },
+    "west2": {
+      "elapsed_s": 180,
+      "chunks": 4225,
+      "rss_bytes": 6119505920
+    },
+    "west3": {
+      "elapsed_s": 196,
+      "chunks": 4210,
+      "rss_bytes": 6326431744
+    },
+    "north": {
+      "elapsed_s": 212,
+      "chunks": 4308,
+      "rss_bytes": 6436478976
+    },
+    "returned": {
+      "elapsed_s": 237,
+      "chunks": 4230,
+      "rss_bytes": 6656831488
+    },
+    "shrunk": {
+      "elapsed_s": 253,
+      "chunks": 49,
+      "rss_bytes": 6614151168
+    },
+    "regrown": {
+      "elapsed_s": 283,
+      "chunks": 3725,
+      "rss_bytes": 6861127680
+    },
+    "settled": {
+      "elapsed_s": 314,
+      "chunks": 329,
+      "rss_bytes": 6792265728
+    }
+  }
+}

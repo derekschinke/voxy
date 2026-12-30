@@ -9,8 +9,8 @@ repo = Path(__file__).resolve().parents[2]
 runs = repo.parent / 'runs'
 profiles = {}
 for stem in ('views', 'final-ocean-gl', 'final-ocean-vk', 'ref-b-ocean', 'switch-final',
-             'switch-cpu', 'gl-sdl', 'vulkan-scenes', 'integrated-views',
-             'integrated-ocean', 'integrated-switch'):
+             'switch-cpu', 'integrated-views', 'integrated-gl-tour','integrated-vk-tour',
+             'integrated-ocean', 'integrated-switch', 'integrated-cpu-switch'):
     profiles.update(json.loads((repo/'docs/parity'/f'windows-{stem}.json').read_text()))
 
 images = {}
@@ -37,13 +37,14 @@ for target in ['water-vkpolicy','water-glpolicy','water-gl','water-vk','water-cp
     pair('4c553891 · 8 → 2 → 8', 'ref2', target, 'check')
 pair('4c553891 · shoreline', 'ref-ocean', 'water-ocean')
 pair('4c553891 · Iris', 'water-gl-switch', 'water-vk-switch')
+pair('4c553891 · Iris', 'water-gl-switch', 'water-cpu-switch')
+for target in ['water-opengl-tour','water-vulkan-tour']:
+    pair('4c553891 · extended tour', 'ref-tour', target)
 for target in ['final-policy', 'final-vkpolicy', 'final-gl', 'final-vk', 'final-cpu',
                'final-cpu-default', 'ref3', 'final-nvidium']:
     pair('8 → 2 → 8', 'ref2', target, 'check')
 for target in ['ref-b-ocean', 'final-ocean-gl', 'final-ocean-vk']:
     pair('Shoreline', 'ref-ocean', target)
-for target in ['final-tourgl-sdl', 'final-tourvk']:
-    pair('Extended tour', 'ref-tour', target)
 for target in ['final-vk-switch', 'final-cpu-switch']:
     pair('Iris', 'final-gl-switch', target)
 

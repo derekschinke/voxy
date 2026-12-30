@@ -27,8 +27,8 @@ The [ABI comparison](abi.tsv) checks public and protected descriptors against th
 | --- | ---: |
 | Verified equivalent | 66 |
 | Verified improvement | 12 |
-| Implemented but unverified | 1494 |
-| Partially equivalent | 1491 |
+| Implemented but unverified | 1464 |
+| Partially equivalent | 1521 |
 | Failed verification | 0 |
 | Blocked by specific external dependency | 789 |
 | Not applicable | 144 |
@@ -44,11 +44,11 @@ The Apple rows track physical Apple renderers only. The GL 4.1 path on Windows i
 
 | Renderer | Iris absent | Iris off | Pack active |
 | --- | --- | --- | --- |
-| desktop-gl | `water-gl` (default), `water-glpolicy` (preset), `timed-gl` (default) | `water-opengl-off` (default) | `water-gl-switch` (default, live pack switches) |
+| desktop-gl | `water-gl` (default), `water-glpolicy` (preset), `water-nvidium` (default, Nvidium official enabled), `timed-gl` (default), `guard-opengl` (preset), `water-opengl-tour` (preset, tour), `water-opengl-flight` (preset, flight) | `water-opengl-off` (default) | `water-gl-switch` (default, live pack switches) |
 | apple-gl41 | - | - | - |
-| native-vulkan | `water-vk` (default), `water-vkpolicy` (preset), `water-validation` (preset, 0 validation error markers), `water-nvm-on` (default, 0 validation error markers, local Nvidium Vulkan solid mesh enabled), `water-nvm-control` (default, 0 validation error markers, local Nvidium Vulkan solid mesh control), `timed-vk` (default), `water-ocean` (preset, ocean) | `water-vulkan-off` (default) | `water-vk-switch` (default, live pack switches) |
+| native-vulkan | `water-vk` (default), `water-vkpolicy` (preset), `water-validation` (preset, 0 validation error markers), `water-nvm-on` (default, 0 validation error markers, local Nvidium Vulkan solid mesh enabled), `water-nvm-control` (default, 0 validation error markers, local Nvidium Vulkan solid mesh control), `timed-vk` (default), `guard-vulkan` (preset), `water-vulkan-tour` (preset, tour), `water-stream` (default, distance 32 travel), `water-vulkan-flight` (preset, flight), `water-ocean` (preset, ocean) | `water-vulkan-off` (default) | `water-vk-switch` (default, live pack switches) |
 | moltenvk | - | - | - |
-| windows-gl41 | `water-cpu` (preset) | - | - |
+| windows-gl41 | `water-cpu` (preset) | `water-cpu-off` (default) | `water-cpu-switch` (default, live pack switches) |
 
 Verified results apply only to the operation in the observed column. Shared CPU results repeat across
 renderer and Iris combinations for filtering. For example, the twelve section encoding rows represent one
@@ -66,7 +66,7 @@ results, including log hashes. Rerunning tests changes timestamps in those logs.
 ```powershell
 ./gradlew.bat -I tools/windows/audit.gradle writeAuditClasspath
 python -B tools/windows/regressions.py $candidate ../new-regression-run
-python tools/windows/matrix.py --reference $reference --jar $candidate --regressions "../audit-4c55389" --render "../render-4c55389" --storage "../storage-check/integrated-paired" --menu "../storage-check/integrated-menu" --sessions "../storage-check/integrated-sessions" --route "../runs/water-gl" --route "../runs/water-glpolicy" --route "../runs/water-vk" --route "../runs/water-vkpolicy" --route "../runs/water-cpu" --route "../runs/water-validation" --route "../runs/water-ocean" --route "../runs/water-gl-switch" --route "../runs/water-vk-switch" --route "../runs/water-opengl-off" --route "../runs/water-vulkan-off" --route "../runs/water-nvm-on" --route "../runs/water-nvm-control" --route "../runs/timed-gl" --route "../runs/timed-vk" --commands "../storage-check/integrated-gl/commands" --commands "../storage-check/integrated-vk/commands"
+python tools/windows/matrix.py --reference $reference --jar $candidate --regressions "../audit-4c55389" --render "../render-4c55389" --storage "../storage-check/integrated-paired" --menu "../storage-check/integrated-menu" --sessions "../storage-check/integrated-sessions" --redis "../storage-check/integrated-redis" --route "../runs/water-gl" --route "../runs/water-glpolicy" --route "../runs/water-vk" --route "../runs/water-vkpolicy" --route "../runs/water-cpu" --route "../runs/water-validation" --route "../runs/water-ocean" --route "../runs/water-gl-switch" --route "../runs/water-vk-switch" --route "../runs/water-opengl-off" --route "../runs/water-vulkan-off" --route "../runs/water-nvm-on" --route "../runs/water-nvm-control" --route "../runs/water-stream" --route "../runs/water-opengl-tour" --route "../runs/water-vulkan-tour" --route "../runs/water-opengl-flight" --route "../runs/water-vulkan-flight" --route "../runs/water-cpu-switch" --route "../runs/water-nvidium" --route "../runs/water-cpu-off" --route "../runs/timed-gl" --route "../runs/timed-vk" --route "../runs/guard-opengl" --route "../runs/guard-vulkan" --commands "../storage-check/integrated-gl/commands" --commands "../storage-check/integrated-vk/commands"
 ```
 
 ### Water preset follow-up
