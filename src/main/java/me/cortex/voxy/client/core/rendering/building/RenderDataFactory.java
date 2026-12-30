@@ -2873,11 +2873,12 @@ public class RenderDataFactory {
 
     //How far the face plane the shader draws lies inside its cell, from the face's own side, in 64ths of a cell.
     // Normally fluid sides sit on the cell boundary and the top drops to vanilla surface height.
-    // For the 26.3 full-resolution desktop path, sort on the baked face used by setupQuad.
+        // For the upstream preset, sort on the full-resolution baked face used by setupQuad.
     private int drawnFaceDepth(int modelId, int face) {
         long metadata = this.modelMan.getModelMetadataFromClientId(modelId);
         if (!ModelQueries.isFluid(metadata) || (this.currentLvl == 0 && RenderingPolicy.upstreamFluidFaces()
-                && ModelQueries.isTranslucent(metadata) && VoxyGraphicsBackend.usesNativeOpenGlRenderer())) {
+                && ModelQueries.isTranslucent(metadata) && (VoxyGraphicsBackend.usesNativeOpenGlRenderer()
+                || VoxyGraphicsBackend.usesNativeVulkanRenderer()))) {
             return this.modelMan.getFaceDepth(modelId, face);
         }
         boolean isTopFace = face == 1;

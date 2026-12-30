@@ -758,7 +758,9 @@ public class VkTerrainRenderer {
                                            boolean smoothLighting) {
         var defines = VkShaderSource.defs().props(this.properties)
                 //Drops the translucent faces seen from behind (isDroppedFromBehind in quads3.vert).
-                .def("TRANSLUCENT");
+                .def("TRANSLUCENT")
+                // Use the same geometry for the depth, stencil and colour draws.
+                .defIf("VOXY_UPSTREAM_FLUID_FACES", RenderingPolicy.upstreamFluidFaces());
         if (quadKindDefine != null) {
             defines.def(quadKindDefine);
         }

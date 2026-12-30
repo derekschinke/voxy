@@ -217,7 +217,7 @@ void setupQuad(out QuadData quad, const in Quad rawQuad, uvec2 sPos, bool genera
         #endif
     }
 
-    #if defined(VOXY_UPSTREAM_FLUID_FACES) && defined(TRANSLUCENT) && !defined(VOXY_VULKAN)
+    #if defined(VOXY_UPSTREAM_FLUID_FACES) && defined(TRANSLUCENT)
     // Use the baked face at full resolution. Keep fluid shading and coarser LOD seams unchanged.
     isFluid = isFluid && lodLevel != 0u;
     #endif
