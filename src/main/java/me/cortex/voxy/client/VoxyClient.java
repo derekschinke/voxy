@@ -3,6 +3,7 @@ package me.cortex.voxy.client;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import me.cortex.voxy.client.core.backend.VoxyGraphicsBackend;
 import me.cortex.voxy.client.core.gl.Capabilities;
+import me.cortex.voxy.client.core.gl.DesktopGlSupport;
 import me.cortex.voxy.client.core.vk.VulkanBackend;
 import me.cortex.voxy.client.core.rendering.util.SharedIndexBuffer;
 import me.cortex.voxy.common.Logger;
@@ -102,14 +103,15 @@ public class VoxyClient implements ClientModInitializer {
         }
         // The compute probe itself uses OpenGL 4.3 entry points. Select the CPU renderer first.
         var gl = org.lwjgl.opengl.GL.getCapabilities();
-        if (!gl.OpenGL41) {
+        boolean desktop = DesktopGlSupport.canCompileDesktopShaders(gl)
+                && (gl.OpenGL46 || (gl.GL_ARB_shader_draw_parameters && gl.glMultiDrawElementsIndirectCountARB != 0));
+        if (!gl.OpenGL41 && !desktop) {
             Logger.warn("Voxy requires OpenGL 4.1 or newer");
             return;
         }
         // The compute path uses 4.5 direct state access and the counted indirect draw entry point.
         // On GLSL 4.50 it also requires the ARB form of gl_BaseInstance.
-        if (!gl.OpenGL45 || (!gl.OpenGL46 && !gl.GL_ARB_shader_draw_parameters)
-                || (!gl.OpenGL46 && gl.glMultiDrawElementsIndirectCountARB == 0) || Boolean.getBoolean("voxy.gl41")) {
+        if (!desktop || Boolean.getBoolean("voxy.gl41")) {
             if (Boolean.getBoolean("voxy.exclusiveLock") && !acquireExclusiveLock()) return;
             useGl41 = true;
             VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, true);

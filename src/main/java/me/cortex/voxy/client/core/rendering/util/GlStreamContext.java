@@ -14,7 +14,8 @@ final class GlStreamContext {
             throw new IllegalStateException("A non-GL transfer backend is active");
         }
         var current = GL.getCapabilities();
-        if (!current.OpenGL45 || (owner != null && current != owner)) {
+        if (!me.cortex.voxy.client.core.gl.DesktopGlSupport.hasDesktopBuffers(current)
+                || (owner != null && current != owner)) {
             throw new IllegalStateException("This resource requires its owning desktop GL context");
         }
         return current;
