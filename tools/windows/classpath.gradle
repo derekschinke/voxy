@@ -1,0 +1,10 @@
+allprojects {
+ afterEvaluate {
+  tasks.register('writeCp') {
+   doLast {
+    file("../${rootDir.name}-cp.txt").text = sourceSets.main.runtimeClasspath.asPath
+    file("../${rootDir.name}-compile.txt").text = sourceSets.main.compileClasspath.asPath
+   }
+  }
+ }
+}
