@@ -846,7 +846,9 @@ public final class VulkanComputeRegression {
         var metadata = MemoryUtil.memIntBuffer(upload.uploadTo(data), sections * 8);
         for (int i = 0; i < sections; i++) {
             ids.put(i);
-            metadata.put(0).put(1).put(1 << 30).put(0).put((2 << 16) | 3).put(0).put(0).put(0);
+            // The position low word belongs entirely to the section key, including odd X.
+            // SectionMetadata stores translucent overflow in the geometry pointer.
+            metadata.put(0).put(i & 15).put(1 << 30).put((1 << 29) | 37).put((2 << 16) | 3).put(0).put(0).put(0);
         }
         upload.tick();
         dispatch(ctx, prep, scene, counts, lookup);
@@ -868,6 +870,9 @@ public final class VulkanComputeRegression {
                     int expected = slot >= sections ? 0 : 6 * (region == 1 ? 65539 : 65538);
                     if (MemoryUtil.memGetInt(p) != expected) throw new AssertionError("Draw region " + region
                             + " slot " + slot + " got " + MemoryUtil.memGetInt(p) + " expected " + expected);
+                    int baseVertex = slot >= sections ? 0 : 4 * (37 + (region == 1 ? 0 : 65539));
+                    if (MemoryUtil.memGetInt(p + 12) != baseVertex)
+                        throw new AssertionError("Packed geometry offset leaked into draw region " + region);
                 }
             }
             completed[0]++;
