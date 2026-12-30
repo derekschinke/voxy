@@ -13,7 +13,36 @@ import java.util.Comparator;
 import java.util.HashSet;
 
 public class ConfigRegressionTest {
+    private static void checkReplacement() throws Exception {
+        int[] calls = {0};
+        VoxyConfig.retryReplacement(() -> {
+            if (++calls[0] < 3) throw new java.nio.file.AccessDeniedException("temporary");
+        });
+        if (calls[0] != 3) throw new AssertionError("Transient replacement failure");
+        calls[0] = 0;
+        try {
+            VoxyConfig.retryReplacement(() -> {
+                calls[0]++;
+                throw new java.nio.file.AccessDeniedException("persistent");
+            });
+            throw new AssertionError("Persistent failure swallowed");
+        } catch (java.nio.file.AccessDeniedException expected) {
+            if (calls[0] != 5) throw new AssertionError("Incorrect retry limit");
+        }
+        calls[0] = 0;
+        try {
+            VoxyConfig.retryReplacement(() -> {
+                calls[0]++;
+                throw new java.io.IOException("unrelated");
+            });
+            throw new AssertionError("Unrelated failure swallowed");
+        } catch (java.io.IOException expected) {
+            if (calls[0] != 1) throw new AssertionError("Unexpected retry");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        checkReplacement();
         checkSettingsFile();
         if (!VoxyConfigMenu.compositorOptionsEnabled(false, false, false)
                 || VoxyConfigMenu.compositorOptionsEnabled(true, false, false)

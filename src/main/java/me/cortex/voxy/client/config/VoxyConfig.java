@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
@@ -183,7 +184,8 @@ public class VoxyConfig {
             try {
                 Files.writeString(staged, data);
                 try {
-                    Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    retryReplacement(() -> Files.move(staged, target,
+                            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING));
                 } catch (AtomicMoveNotSupportedException e) {
                     Files.move(staged, target, StandardCopyOption.REPLACE_EXISTING);
                 }
@@ -192,6 +194,31 @@ public class VoxyConfig {
             }
         } catch (IOException e) {
             Logger.error("Failed to write config file " + path, e);
+        }
+    }
+
+    @FunctionalInterface
+    interface Replacement {
+        void move() throws IOException;
+    }
+
+    // A short-lived reader can deny atomic replacement on Windows. Keep the
+    // staged file and the original intact between attempts. Never retry other errors.
+    static void retryReplacement(Replacement operation) throws IOException {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                operation.move();
+                return;
+            } catch (AccessDeniedException denied) {
+                if (attempt == 4) throw denied;
+                try {
+                    Thread.sleep(5L << attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    denied.addSuppressed(interrupted);
+                    throw denied;
+                }
+            }
         }
     }
 
