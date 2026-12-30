@@ -1,0 +1,183 @@
+{
+  "packages": {
+    "voxy": {
+      "file": "voxy-0.2.21-beta-07bafcd.jar",
+      "sha256": "86f1c8f313a5af3e08fbc654d930d7546e8dfe51e16752ad0fe8a21d7f918de2"
+    },
+    "reference": {
+      "file": "voxy-0.2.21-beta-1db539c.jar",
+      "sha256": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0"
+    }
+  },
+  "logs": {
+    "compile-voxy.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "results": []
+    },
+    "policy.log": {
+      "sha256": "09dc2eb2256807e5891c9c1339f5cd82c71d7805486cca2ddec15cded2a2661a",
+      "results": [
+        "PASS all 243 rendering policy combinations"
+      ]
+    },
+    "cutout.log": {
+      "sha256": "75845eccb61dd7e7978a8dc271096bf57e6e821785d5abc7b0030ade92f17300",
+      "results": [
+        "PASS materialless quad defaults, fluid offsets, UV and metadata",
+        "PASS 128 atlas placements, unchanged untinted, flat, blended and UV-only samples"
+      ]
+    },
+    "vulkan-default.log": {
+      "sha256": "0b24d9ce23a69e0bb72fd887f1083efc4e90e6cbf8772de7f1739d705918e6d2",
+      "results": [
+        "PASS 2048 Vulkan frustum and HiZ edges with signed jitter, reload, late, zero and reset",
+        "PASS 16 injected Vulkan target allocation failures and retries across four resize stages",
+        "PASS renderer shutdown during open submission, delayed release and discarded callbacks",
+        "PASS overlapping writes, 4096 uploads in one batch, exhaustion and recovery",
+        "PASS Vulkan opaque terrain policy, 64 alpha readbacks and 960 AO and corner metadata checks",
+        "PASS Vulkan face masks: 72 depth and stencil readbacks, both directions, external and owned faces, resize and counter reuse",
+        "PASS Vulkan compositor format rollback, partial cleanup and retry, 9 real pipelines released",
+        "PASS two Vulkan viewports, 32 same-offset geometry replacements and eviction",
+        "PASS Vulkan atlas tile rewrites, 16 bounded batches, four mip levels and 261120 bytes",
+        "PASS open host submission, callback ordering and deferred capture retirement",
+        "PASS traversal diagnostics, two identical draws, diagnostic bindings=0",
+        "PASS dynamic rendering clear, depth-only, terrain and pack attachment loads",
+        "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
+        "PASS Vulkan independent color and alpha blending, 128 pixels on two attachment sizes",
+        "PASS 128 traversal queue dispatches with 32 threads",
+        "PASS COMPACT 20 x 1024 exclusive offsets and guard words",
+        "PASS SIMPLE 20 x 1024 exclusive offsets and guard words",
+        "PASS SUBGROUP 20 x 1024 exclusive offsets and guard words",
+        "PASS 128 Vulkan depth pairs through Iris sampler suppliers, swapped views and both masked-depth modes",
+        "PASS 8 resized Vulkan depth pyramids, all mip texels, forward and reversed depth, 0 subgroup builds",
+        "PASS Vulkan draw generation, prefix sort and counters, sections=1",
+        "PASS open host submission, callback ordering and deferred capture retirement",
+        "PASS dynamic rendering clear, depth-only, terrain and pack attachment loads",
+        "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
+        "PASS 128 traversal queue dispatches with 64 threads",
+        "PASS Vulkan draw generation, prefix sort and counters, sections=4",
+        "PASS open host submission, callback ordering and deferred capture retirement",
+        "PASS dynamic rendering clear, depth-only, terrain and pack attachment loads",
+        "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
+        "PASS 128 traversal queue dispatches with 32 threads",
+        "PASS Vulkan draw generation, prefix sort and counters, sections=8",
+        "PASS open host submission, callback ordering and deferred capture retirement",
+        "PASS dynamic rendering clear, depth-only, terrain and pack attachment loads",
+        "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
+        "PASS 128 traversal queue dispatches with 64 threads",
+        "PASS Vulkan draw generation, prefix sort and counters, sections=128",
+        "PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, 0 live buffers, 11374.4 ms",
+        "PASS Vulkan synchronization validation, zero errors"
+      ]
+    },
+    "vulkan-subgroup.log": {
+      "sha256": "2339e113d89e620c6225d99b391119e5d2a4960ccd9e6ab09aaba5f6b5a293ce",
+      "results": [
+        "PASS 2048 Vulkan frustum and HiZ edges with signed jitter, reload, late, zero and reset",
+        "PASS 16 injected Vulkan target allocation failures and retries across four resize stages",
+        "PASS renderer shutdown during open submission, delayed release and discarded callbacks",
+        "PASS overlapping writes, 4096 uploads in one batch, exhaustion and recovery",
+        "PASS Vulkan opaque terrain policy, 64 alpha readbacks and 960 AO and corner metadata checks",
+        "PASS Vulkan face masks: 72 depth and stencil readbacks, both directions, external and owned faces, resize and counter reuse",
+        "PASS Vulkan compositor format rollback, partial cleanup and retry, 9 real pipelines released",
+        "PASS two Vulkan viewports, 32 same-offset geometry replacements and eviction",
+        "PASS Vulkan atlas tile rewrites, 16 bounded batches, four mip levels and 261120 bytes",
+        "PASS open host submission, callback ordering and deferred capture retirement",
+        "PASS traversal diagnostics, two identical draws, diagnostic bindings=0",
+        "PASS dynamic rendering clear, depth-only, terrain and pack attachment loads",
+        "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
+        "PASS Vulkan independent color and alpha blending, 128 pixels on two attachment sizes",
+        "PASS 128 traversal queue dispatches with 32 threads",
+        "PASS COMPACT 20 x 1024 exclusive offsets and guard words",
+        "PASS SIMPLE 20 x 1024 exclusive offsets and guard words",
+        "PASS SUBGROUP 20 x 1024 exclusive offsets and guard words",
+        "PASS 128 Vulkan depth pairs through Iris sampler suppliers, swapped views and both masked-depth modes",
+        "PASS 8 resized Vulkan depth pyramids, all mip texels, forward and reversed depth, 6 subgroup builds",
+        "PASS Vulkan draw generation, prefix sort and counters, sections=1",
+        "PASS open host submission, callback ordering and deferred capture retirement",
+        "PASS dynamic rendering clear, depth-only, terrain and pack attachment loads",
+        "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
+        "PASS 128 traversal queue dispatches with 64 threads",
+        "PASS Vulkan draw generation, prefix sort and counters, sections=4",
+        "PASS open host submission, callback ordering and deferred capture retirement",
+        "PASS dynamic rendering clear, depth-only, terrain and pack attachment loads",
+        "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
+        "PASS 128 traversal queue dispatches with 32 threads",
+        "PASS Vulkan draw generation, prefix sort and counters, sections=8",
+        "PASS open host submission, callback ordering and deferred capture retirement",
+        "PASS dynamic rendering clear, depth-only, terrain and pack attachment loads",
+        "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
+        "PASS 128 traversal queue dispatches with 64 threads",
+        "PASS Vulkan draw generation, prefix sort and counters, sections=128",
+        "PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, 0 live buffers, 13527.5 ms",
+        "PASS Vulkan synchronization validation, zero errors"
+      ]
+    },
+    "compile-reference.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "results": []
+    },
+    "reference-winner.log": {
+      "sha256": "751c7faef14b0fad53f925a7ab7a1bdabed4635e219e4af35e5ecb0a8b0015dc",
+      "results": [
+        "PASS reference-winner 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 0 block/biome, 0 light.",
+        "PASS model flags, 1024 mesh planes, 1536 faces, 256 atlases, 768 raster passes"
+      ]
+    },
+    "candidate.log": {
+      "sha256": "30da9cdaaedd6c06890994c172be9a3a4f6f85b3e5bc3a6de329ae067cb29523",
+      "results": [
+        "PASS candidate 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 0 block/biome, 129510 light.",
+        "PASS 35721 matched vanilla state opacities and 1298 identical-source PNGs, 4 upstream-only or changed keys, 2143 candidate-only or changed keys",
+        "PASS migration and reopen of 35723 vanilla states, including both old jukebox states",
+        "PASS model flags, 1024 mesh planes, 1536 faces, 256 atlases, 768 raster passes"
+      ]
+    },
+    "candidate-winner.log": {
+      "sha256": "4ba0576aaf85afb607dffdd83afe9ed501323e11caae227e9777cd4d873f8524",
+      "results": [
+        "PASS candidate-winner 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 0 block/biome, 0 light."
+      ]
+    },
+    "preset-winner.log": {
+      "sha256": "5f8e24f435bf8090b61c891a48c93461c83539dd83e387b4574d45be38cad03c",
+      "results": [
+        "PASS preset-winner 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 0 block/biome, 0 light."
+      ]
+    },
+    "preset-override.log": {
+      "sha256": "2e78440ba3962f0b02ac816bec0f1adbdd61609bc6ad9d92e69dc8bf0252b3b0",
+      "results": [
+        "PASS preset-override 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 0 block/biome, 129510 light."
+      ]
+    },
+    "fluid.log": {
+      "sha256": "a858182483c0c8e7fe16e02a95e4eda65b06b30d1f0017d625a19b282d369f1c",
+      "results": [
+        "PASS fluid 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 143595 block/biome, 129510 light."
+      ]
+    },
+    "fluid-winner.log": {
+      "sha256": "5762411d3c96214bbfe0fcf71ad6e04b36ff157a235c900604ec622438552b09",
+      "results": [
+        "PASS fluid-winner 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 143595 block/biome, 98751 light."
+      ]
+    }
+  },
+  "matched": {
+    "reference-winner.common = candidate.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+    "reference-winner.common = candidate-winner.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+    "reference-winner.common = preset-winner.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+    "reference-winner.common = preset-override.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+    "reference-winner.common = fluid.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+    "reference-winner.common = fluid-winner.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+    "reference-winner.model = candidate.model": "5cec733b1599b77b546cdc30b4e5c9344c3b4b3d816955dc474dfcf7d1a9aabf",
+    "reference-winner.selection = candidate.selection": "60b6e2f5fb597dbf51ef11f88f8270ed8749b2d2e9962829bfda620cfa7d187d",
+    "reference-winner.raw = candidate-winner.raw": "737a3eaa57ebdc63e313c1a00c1c723ebe56588b91eb35f686336afb01214998",
+    "reference-winner.raw = preset-winner.raw": "737a3eaa57ebdc63e313c1a00c1c723ebe56588b91eb35f686336afb01214998",
+    "reference-winner.selection = preset-winner.selection": "60b6e2f5fb597dbf51ef11f88f8270ed8749b2d2e9962829bfda620cfa7d187d",
+    "candidate.raw = preset-override.raw": "aff4e81874343e019fda81c7864d943cfb18207362c4e74f56622a3ce276fefe",
+    "fluid.selection = fluid-winner.selection": "62325b1c587ee5686845108dea9cccb0368c04236dc01389943d00deb21c25f4"
+  },
+  "default_light_sha256": "aff4e81874343e019fda81c7864d943cfb18207362c4e74f56622a3ce276fefe"
+}
