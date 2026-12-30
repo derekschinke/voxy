@@ -48,8 +48,12 @@ def git(*cmd):
 def tree(rev):
     with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", rev, "src/main", "gradle.properties",
                                         "build.gradle"))) as archive:
-        return {name: archive.read(name).replace(b"\r\n", b"\n") for name in archive.namelist()
-                if not name.endswith("/")}
+        files = {}
+        for name in archive.namelist():
+            if not name.endswith("/"):
+                raw = archive.read(name)
+                files[name] = raw if b"\0" in raw else raw.replace(b"\r\n", b"\n")
+        return files
 
 
 def artifact(path):
@@ -211,6 +215,8 @@ def run_audit(args):
     vk = {}
     routes = collections.defaultdict(list)
     tours = collections.defaultdict(list)
+    streams = collections.defaultdict(list)
+    flights = collections.defaultdict(list)
     switches = collections.defaultdict(list)
     commands = collections.defaultdict(list)
     nvidium = collections.defaultdict(list)
@@ -287,23 +293,39 @@ def run_audit(args):
                 "- fabric-api 0.169.3+26.4" in log and not (path / "crash-reports").exists(), f"Wrong client {path}")
         tour = "tour.steps" in blobs
         switching = False
+        streaming = False
+        flying = False
         if tour:
             require(sha((path / "tour.steps").read_bytes()) == blobs["tour.steps"], "Tour inputs changed")
             events = dict(re.findall(r"TOUR (\w+) (ResourceKey.*)", log))
             expected = [line.split()[0] for line in (path / "tour.steps").read_text().splitlines() if not line.startswith("- ")]
             require(list(events) == expected and "TOUR finished" in log, f"Incomplete tour {path}")
             switching = "disabled" in events
+            streaming = "regrown" in events
+            flying = "flight" in events
             if switching:
                 requested = re.findall(r"^\w+ \d+ pack (.+)$", (path / "tour.steps").read_text(), re.M)
                 observed = re.findall(r"PACK (.+?) active=(true|false)", log)
                 require(len(observed) >= 5 and observed == [(name, str(name != "off").lower()) for name in requested],
                         f"Pack switching failed {path}")
+            elif flying:
+                positions = {name: tuple(map(float, re.search(r"\(([^)]+)\)", line)[1].split(",")))
+                             for name, line in events.items()}
+                require(positions["flight"][2] > positions["origin"][2] + 32 and
+                        positions["west"][0] < positions["turn"][0] - 32 and
+                        positions["back"] == positions["origin"], f"Unconfirmed movement {path}")
+            elif streaming:
+                counts = {name: int(re.search(r"chunks=(\d+)", value)[1]) for name, value in events.items()}
+                require(counts["expanded"] > counts["initial"] > counts["shrunk"] and
+                        counts["regrown"] > counts["settled"] > counts["shrunk"] and
+                        "1200.5" in events["east3"] and "806.5" in events["south"] and
+                        "16.5, 170.0, 6.5" in events["returned"], f"Incomplete stream {path}")
             else:
                 require("minecraft:the_nether]" in events["nether"] and "minecraft:the_end]" in events["end"]
                         and "minecraft:overworld]" in events["overworld"] and float(events["rain"].split("rain=")[1]) > 0,
                         f"Incomplete world change {path}")
             shots = [f"screenshots/tour-{name}.png" for name in events]
-            if not switching:
+            if not switching and not streaming and not flying:
                 dims = {name: struct.unpack(">II", (path / f"screenshots/tour-{name}.png").read_bytes()[16:24])
                         for name in ("ridge", "wide", "full", "window")}
                 require(len(set(dims.values())) >= 3 and dims["ridge"] == dims["window"], f"No resize {dims}")
@@ -345,14 +367,23 @@ def run_audit(args):
             require(iris == "active", "Missing pack inputs")
             evidence["routes"][path.name].update(packs=observed, events=events)
             switches[renderer, iris].append(path.name)
+        elif flying:
+            evidence["routes"][path.name].update(positions=positions, events=events)
+            flights[renderer, iris].append(path.name)
+        elif streaming:
+            evidence["routes"][path.name].update(chunks=counts, events=events)
+            streams[renderer, iris].append(path.name)
         elif tour:
             evidence["routes"][path.name].update(dimensions=dims, events=events)
             tours[renderer, iris].append(path.name)
         else:
             routes[renderer, iris].append(path.name)
-        if "Enabling Nvidium" in log and "Disabling Nvidium" not in log:
-            evidence["routes"][path.name]["nvidium"] = True
-            nvidium[renderer, iris].append(path.name)
+        for mod, mod_hash in blobs.items():
+            if mod.startswith("mods/nvidium-"):
+                active = "Enabling Nvidium" in log and "Disabling Nvidium" not in log
+                evidence["routes"][path.name].update(nvidium=active, nvidium_sha256=mod_hash)
+                if active:
+                    nvidium[renderer, iris].append(path.name)
 
     for path in args.commands:
         data = json.loads((path / "results.json").read_bytes())
@@ -480,6 +511,9 @@ def run_audit(args):
         a = features[name]
         state, test, result = pending, "", "No targeted result for this artifact and case."
         runs = routes[renderer, iris]
+        if name in ("bu01", "bu02", "bu03", "bu04", "bu06", "bu07", "bu09", "bu12", "in01", "in03",
+                    "in10", "re01", "re03", "ir01"):
+            runs = runs + switches[renderer, iris] + streams[renderer, iris] + tours[renderer, iris] + flights[renderer, iris]
         tour_runs = tours[renderer, iris]
         follow = policies.get(name, old_case["Remaining check"])
         if name in exceptions:
@@ -497,6 +531,14 @@ def run_audit(args):
         elif name in ("co18", "co19", "co20", "co21", "co23", "co24", "co25", "co26", "co27", "co28") and commands[renderer, iris]:
             state, test = partial, " ".join(commands[renderer, iris])
             result = "Live dispatch and shutdown passed. Seven imports completed, two cancelled and persisted occupancy reopened."
+        elif name in ("re06", "re12") and flights[renderer, iris]:
+            state, test = partial, " ".join(flights[renderer, iris] + streams[renderer, iris])
+            result = "Two forward flight legs with a turn and return to origin. No per-frame coverage comparison."
+            if streams[renderer, iris]:
+                result += "Additional long travel at distances 8/32/2/32/8."
+        elif name in ("re06", "re12", "re16", "re28") and streams[renderer, iris]:
+            state, test = partial, " ".join(streams[renderer, iris])
+            result = "Captured long travel and load changes at distances 8/32/2/32/8. No per-frame coverage comparison."
         elif name in ("ir06", "x15") and switches[renderer, iris]:
             state, test = partial, " ".join(switches[renderer, iris])
             result = "Live activation, switching, reload and deactivation passed. No reference image verdict."
@@ -538,8 +580,8 @@ def run_audit(args):
             state, follow = blocked, "Requires native Apple graphics hardware. " + follow
         elif name.startswith("ir") and iris == "active":
             state, follow = blocked, "No shared compatible upstream pack runtime. " + follow
-            if routes[renderer, iris]:
-                test = " ".join(routes[renderer, iris])
+            if routes[renderer, iris] or switches[renderer, iris]:
+                test = " ".join(routes[renderer, iris] + switches[renderer, iris])
                 result = "Active Iris route observed. No upstream pack verdict."
         elif name in vk and renderer == "native-vulkan" and iris == "absent":
             state, test, result = partial, "render", vk[name]
@@ -548,15 +590,18 @@ def run_audit(args):
     for name, a in features.items():
         paths = sorted(set(a.get("upstreamSource", []) + a["currentSource"] + a["forkSource"] + changes[name]))
         related = [delta[Path(path).name] for path in changes[name]]
+        observations = list(dict.fromkeys(r[6] for r in rows if r[0] == name and r[5]))
+        observations = observations or [exceptions.get(name, "No targeted behavioral evidence in this run.")]
         feature_rows.append([name, a["feature"], a["upstream"], " ".join(d[1] for d in related) or "See 26.3 scope",
                              a["current"], " ".join([d[2] for d in related] + [policies.get(name, "")]).strip(),
+                             " ".join(observations),
                              sum(p in port and port[p] == new.get(p) for p in paths),
                              sum(p in port and port[p] != new.get(p) for p in paths),
                              " | ".join(f"{k} ({v})" for k, v in sorted(status_counts[name].items())),
                              " ".join(p for p in paths if p in port),
                              " ".join(p for p in paths if p not in port)])
     files["features.csv"] = table(["ID", "Feature", "26.3 audit", "26.4 dev changes", "Historical port review",
-                                   "Windows review", "Same dev files", "Changed or new files",
+                                   "Changes and policy", "Current observations by case", "Same dev files", "Changed or new files",
                                    "Case classification", "Port paths", "Missing or renamed"], feature_rows)
     files["cases.csv"] = table(["ID", "Feature", "Renderer", "Iris", "Status", "Evidence key", "Observed", "Next or reason"], rows)
     totals = collections.Counter(row[4] for row in rows)
@@ -565,6 +610,8 @@ def run_audit(args):
 The [333 features](features.csv) map to [3,996 renderer and Iris cases](cases.csv).
 The [27 changed upstream files](upstream.csv) cover six commits since the 26.3 reference.
 The earlier audit stays in [register.json](../register.json). Historical notes have no verification weight here.
+Each row uses the artifact below. Join the tables by ID for the narrower renderer and Iris applicability,
+evidence identifier, result and remaining work. An empty evidence key indicates no targeted test.
 
 | Input | Revision | SHA-256 |
 | --- | --- | --- |
@@ -588,6 +635,10 @@ The [ABI comparison](abi.tsv) checks public and protected descriptors against th
 """
     for status in (equivalent, improved, pending, partial, failed, blocked, na):
         summary += f"| {status} | {totals[status]} |\n"
+    for status in (equivalent, improved, failed):
+        ids = sorted({row[0] for row in rows if row[4] == status})
+        if ids:
+            summary += f"\n**{status}** applies to {len(ids)} distinct feature IDs ({', '.join(ids)}) within their tested scopes.\n"
     summary += """
 ### Native route coverage
 
@@ -601,13 +652,21 @@ The Apple rows track physical Apple renderers only. The GL 4.1 path on Windows i
         cells = []
         for state in states:
             names = []
-            for name in routes[renderer, state] + tours[renderer, state] + switches[renderer, state]:
+            for name in (routes[renderer, state] + tours[renderer, state] + switches[renderer, state]
+                         + streams[renderer, state] + flights[renderer, state]):
                 item = evidence["routes"][name]
                 detail = "preset" if item["preset"] else "default"
                 if item.get("dimensions"):
                     detail += ", tour"
-                if item.get("nvidium"):
-                    detail += ", Nvidium"
+                if item.get("chunks"):
+                    detail += ", distance 32 travel"
+                if item.get("positions"):
+                    detail += ", flight"
+                if "nvidium" in item:
+                    build = {"155066ac586ddbb89251226cc33c7e0f6eeab074a3ebf7463a0382ab3f488784": "local",
+                             "d009d7696a6e10a7c5e308920f7fa56bd1e38e1072318e04b1ca00a17c3685b2": "official"
+                             }.get(item["nvidium_sha256"], item["nvidium_sha256"][:8])
+                    detail += f", Nvidium {build}" + (" enabled" if item["nvidium"] else " installed without confirmed activation")
                 if item.get("packs"):
                     detail += ", live pack switches"
                 elif item["pack"]:
@@ -645,7 +704,18 @@ python tools/windows/matrix.py --reference $reference --jar $candidate"""
         summary += f' --failed-route "../runs/{path.name}"'
     for path in args.commands:
         summary += f' --commands "../runs/{path.parent.name}/commands"'
-    files["summary.md"] = summary + "\n```\n"
+    summary += "\n```\n"
+    if digest.startswith("4075a6d25dff17e8"):
+        summary += """
+The [07bafcd report](https://github.com/derekschinke/voxy/blob/31b54ee16a307d7aab71d95cce13be855ec918e3/docs/parity/windows/summary.md)
+records earlier pack, resize, travel and dimension runs and the Windows CPU renderer crash.
+No earlier run counts toward this table.
+
+Run `python -B tools/windows/refresh.py --write` to include newly completed `n-*`, `warm-*`
+and `bench-*` candidate routes from the same workspace. Omit `--write` to check the report.
+The script lists runs missing a completion or shutdown marker and skips benchmark reference copies.
+"""
+    files["summary.md"] = summary
     if args.write:
         out.mkdir(exist_ok=True)
     for filename, content in files.items():

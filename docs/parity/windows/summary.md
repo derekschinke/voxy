@@ -3,12 +3,14 @@
 The [333 features](features.csv) map to [3,996 renderer and Iris cases](cases.csv).
 The [27 changed upstream files](upstream.csv) cover six commits since the 26.3 reference.
 The earlier audit stays in [register.json](../register.json). Historical notes have no verification weight here.
+Each row uses the artifact below. Join the tables by ID for the narrower renderer and Iris applicability,
+evidence identifier, result and remaining work. An empty evidence key indicates no targeted test.
 
 | Input | Revision | SHA-256 |
 | --- | --- | --- |
 | Original 26.3 | `1db539c05e86e9d655f4ba4af1a349ef239c938f` | `786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0` |
 | Upstream 26.4 dev | `62d5ef5d1c7b9120595c85d3d42fbd846db37a1b` | Source only |
-| Candidate | `07bafcd032d02ff82c1be0142472276a940dd9ec` | `86f1c8f313a5af3e08fbc654d930d7546e8dfe51e16752ad0fe8a21d7f918de2` |
+| Candidate | `a2ae41305b4d13758f085905b7323b201fac8b66` | `4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb` |
 
 The upstream 26.4 build fails at `VoxyRenderSystem.java` lines 361 and 367.
 RenderPearl lacks `_glUseProgram` and `_glBindVertexArray` on GlStateManager.
@@ -25,11 +27,15 @@ The [ABI comparison](abi.tsv) checks public and protected descriptors against th
 | --- | ---: |
 | Verified equivalent | 66 |
 | Verified improvement | 12 |
-| Implemented but unverified | 1500 |
-| Partially equivalent | 1483 |
+| Implemented but unverified | 1489 |
+| Partially equivalent | 1496 |
 | Failed verification | 0 |
-| Blocked by specific external dependency | 791 |
+| Blocked by specific external dependency | 789 |
 | Not applicable | 144 |
+
+**Verified equivalent** applies to 6 distinct feature IDs (bu01, da04, da06, da10, da12, da20) within their tested scopes.
+
+**Verified improvement** applies to 1 distinct feature IDs (co02) within their tested scopes.
 
 ### Native route coverage
 
@@ -38,13 +44,11 @@ The Apple rows track physical Apple renderers only. The GL 4.1 path on Windows i
 
 | Renderer | Iris absent | Iris off | Pack active |
 | --- | --- | --- | --- |
-| desktop-gl | `w-gl` (default), `w-policy` (preset), `w-nv` (default, Nvidium), `w-tourgl` (preset, tour) | `w-opengl-0` (default) | `w-opengl-1` (default, ComplementaryUnbound_r5.10.1.zip), `w-opengl-2` (default, ComplementaryReimagined_r5.10.1.zip), `w-opengl-3` (default, BSL_v10.1.10.zip) |
+| desktop-gl | `n-gl` (default), `n-nv` (default, Nvidium local enabled), `n-policy-repeat` (preset), `n-fly-gl` (default, flight) | `n-opengl-0` (default) | `n-switch-opengl` (default, live pack switches) |
 | apple-gl41 | - | - | - |
-| native-vulkan | `vk2` (default), `w-val` (default), `w-vk` (default), `w-vkpolicy` (preset), `w-tourvk` (preset, tour) | `w-vulkan-0` (default) | `w-vulkan-1` (default, ComplementaryUnbound_r5.10.1.zip), `w-vulkan-2` (default, ComplementaryReimagined_r5.10.1.zip), `w-vulkan-3` (default, BSL_v10.1.10.zip) |
+| native-vulkan | `n-nv-vk` (default, Nvidium local installed without confirmed activation), `n-validate` (default), `n-vk` (default), `n-stream` (default, distance 32 travel), `n-fly-vk` (default, flight) | `n-vulkan-0` (default) | `n-switch-vulkan` (default, live pack switches) |
 | moltenvk | - | - | - |
-| windows-gl41 | - | - | - |
-
-**Failed verification** in `w-cpu`. Fatal glBlendFuncSeparatei call in the forced CPU renderer on Windows. This supplements the grid and does not describe Apple hardware.
+| windows-gl41 | `n-cpu` (preset), `n-gl41-default` (default) | `n-gl41-0` (default) | `n-gl41-1` (default, ComplementaryUnbound_r5.10.1.zip), `n-gl41-2` (default, ComplementaryReimagined_r5.10.1.zip), `n-gl41-3` (default, BSL_v10.1.10.zip) |
 
 Verified results apply only to the operation in the observed column. Shared CPU results repeat across
 renderer and Iris combinations for filtering. For example, the twelve section encoding rows represent one
@@ -62,5 +66,13 @@ results, including log hashes. Rerunning tests changes timestamps in those logs.
 ```powershell
 ./gradlew.bat -I tools/windows/audit.gradle writeAuditClasspath
 python -B tools/windows/regressions.py $candidate ../new-regression-run
-python tools/windows/matrix.py --reference $reference --jar $candidate --regressions "../audit-86f1c8f" --render "../render-86f1c8f" --storage "../storage-check/run2" --menu "../storage-check/menu2" --sessions "../storage-check/multi2" --redis "../storage-check/rd1" --route "../runs/w-gl" --route "../runs/vk2" --route "../runs/w-policy" --route "../runs/w-val" --route "../runs/w-vk" --route "../runs/w-vkpolicy" --route "../runs/w-opengl-0" --route "../runs/w-opengl-1" --route "../runs/w-opengl-2" --route "../runs/w-opengl-3" --route "../runs/w-nv" --route "../runs/w-tourvk" --route "../runs/w-tourgl" --route "../runs/w-vulkan-0" --route "../runs/w-vulkan-1" --route "../runs/w-vulkan-2" --route "../runs/w-vulkan-3" --failed-route "../runs/w-cpu"
+python tools/windows/matrix.py --reference $reference --jar $candidate --regressions "../audit-4075a6d" --render "../render-4075a6d" --storage "../storage-check/run4" --menu "../storage-check/menu3" --sessions "../storage-check/multi3" --redis "../storage-check/rd2" --route "../runs/n-cpu" --route "../runs/n-fly-gl" --route "../runs/n-fly-vk" --route "../runs/n-gl" --route "../runs/n-gl41-0" --route "../runs/n-gl41-1" --route "../runs/n-gl41-2" --route "../runs/n-gl41-3" --route "../runs/n-gl41-default" --route "../runs/n-nv" --route "../runs/n-nv-vk" --route "../runs/n-opengl-0" --route "../runs/n-policy-repeat" --route "../runs/n-stream" --route "../runs/n-switch-opengl" --route "../runs/n-switch-vulkan" --route "../runs/n-validate" --route "../runs/n-vk" --route "../runs/n-vulkan-0" --commands "../runs/storage-3/commands" --commands "../runs/storage-4/commands"
 ```
+
+The [07bafcd report](https://github.com/derekschinke/voxy/blob/31b54ee16a307d7aab71d95cce13be855ec918e3/docs/parity/windows/summary.md)
+records earlier pack, resize, travel and dimension runs and the Windows CPU renderer crash.
+No earlier run counts toward this table.
+
+Run `python -B tools/windows/refresh.py --write` to include newly completed `n-*`, `warm-*`
+and `bench-*` candidate routes from the same workspace. Omit `--write` to check the report.
+The script lists runs missing a completion or shutdown marker and skips benchmark reference copies.
