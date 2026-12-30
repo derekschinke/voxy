@@ -8,7 +8,7 @@ import subprocess
 from zipfile import ZipFile
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("runtime", type=Path, help="parity-implementation/runtime containing libraries.txt")
+parser.add_argument("runtime", type=Path, help="runtime containing libraries.txt or Windows route cp.args")
 parser.add_argument("jar", type=Path)
 parser.add_argument("dependencies", type=Path, help="folder containing the 26.4 Fabric API and Sodium JARs")
 parser.add_argument("output", type=Path, help="new disposable folder")
@@ -17,7 +17,13 @@ args = parser.parse_args()
 runtime, candidate, dependencies, output = (p.resolve() for p in (args.runtime, args.jar, args.dependencies, args.output))
 output.mkdir()
 cache = Path(os.getenv("GRADLE_USER_HOME", Path.home()/".gradle"))/"caches"
-libs = [cache/line for line in (runtime/"libraries.txt").read_text().splitlines() if line]
+if (runtime/"cp.args").is_file():
+    value = (runtime/"cp.args").read_text().strip()
+    if not value.startswith('-cp "') or not value.endswith('"'):
+        raise ValueError("Expected a route classpath argument file")
+    libs = [Path(p) for p in value[5:-1].split(os.pathsep)]
+else:
+    libs = [cache/line for line in (runtime/"libraries.txt").read_text().splitlines() if line]
 for lib in libs:
     if not lib.is_file():
         raise SystemExit(f"Missing client library {lib}")

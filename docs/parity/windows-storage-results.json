@@ -1,0 +1,185 @@
+{
+  "revision": "a2ae41305b4d13758f085905b7323b201fac8b66",
+  "sha256": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb",
+  "paired": {
+    "jars": {
+      "voxy-0.2.21-beta-1db539c.jar": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0",
+      "voxy-0.2.21-beta-a2ae413.jar": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb"
+    },
+    "images": {
+      "original": {
+        "sha256": "c0d1324306d5fd4a95fdb342b322d447dd2202916171ad51bb0ec5f73ee5343c",
+        "bytes": 90810216
+      },
+      "migration": {
+        "sha256": "c0d1324306d5fd4a95fdb342b322d447dd2202916171ad51bb0ec5f73ee5343c",
+        "bytes": 90810216
+      },
+      "reopen": {
+        "sha256": "c0d1324306d5fd4a95fdb342b322d447dd2202916171ad51bb0ec5f73ee5343c",
+        "bytes": 90810216
+      }
+    },
+    "regions": {
+      "r.-1.-1.mca": "65c84752923bfb1d159516c403fe9e5daea1ebaf355b9b4d32338059b659c77e",
+      "r.-1.0.mca": "556a438ddbcc58d390dd694d91235103928bf6487dd19a024c4310453343b87d",
+      "r.0.-1.mca": "4bf1019bd4eb437da485148e0b85f84746674dfcb9e42a53763710b6c58e8fb5",
+      "r.0.0.mca": "29e01ee6465a5cf03c14780db516d5e0159756b29ac4cd61d4f9a603db58f175"
+    },
+    "log_sha256": "e8728c11a9671d3c5aa808377816459e7a268cef83bad6e1847124cb71d8549c"
+  },
+  "commands": {
+    "storage-3": {
+      "backend": "vulkan",
+      "jar_sha256": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb",
+      "log_sha256": "ed8d071f9bee32b81d326fbd3039134cac0b64121482c0320da15a506754c781",
+      "region_sha256": "29e01ee6465a5cf03c14780db516d5e0159756b29ac4cd61d4f9a603db58f175",
+      "sqlite_sha256": "cb794838e52a1e9fca32488adec8c846104734767ad6b9a91579c64ec9e92a92",
+      "completed_chunks": [
+        380,
+        380,
+        380,
+        380,
+        380,
+        1097,
+        1
+      ],
+      "cancelled_chunks": [
+        0,
+        63
+      ],
+      "reopened_occupied": 607,
+      "cache": "voxy/overworld/overworld/storage/CURRENT",
+      "dispatch": [
+        "import cancel status=1",
+        "import distant_horizons missing.sqlite status=1",
+        "import world \"Test World\" status=0",
+        "import current status=1",
+        "import cancel status=0",
+        "import cancel status=1",
+        "import world \"Test World\" status=0",
+        "reload status=0",
+        "debug verifyTLNChildMask false status=0",
+        "import raw \"saves/Test World/region\" status=0",
+        "import bobby fixture status=0",
+        "import zip fixture.zip status=0",
+        "import zip fixture.zip \"sample/region\" status=0",
+        "import current status=0",
+        "import distant_horizons fixture.sqlite status=0",
+        "import current status=0",
+        "reload status=0",
+        "import cancel status=1"
+      ],
+      "shutdowns": 3
+    },
+    "storage-4": {
+      "backend": "opengl",
+      "jar_sha256": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb",
+      "log_sha256": "afed57a679ed00965582e8d7dcf1b89e01258c09610a02a306266924a553a56e",
+      "region_sha256": "29e01ee6465a5cf03c14780db516d5e0159756b29ac4cd61d4f9a603db58f175",
+      "sqlite_sha256": "cb794838e52a1e9fca32488adec8c846104734767ad6b9a91579c64ec9e92a92",
+      "completed_chunks": [
+        380,
+        380,
+        380,
+        380,
+        380,
+        1367,
+        1
+      ],
+      "cancelled_chunks": [
+        0,
+        35
+      ],
+      "reopened_occupied": 607,
+      "cache": "voxy/6bd294aa5ce95cf44652c4ae8fcb922f/storage/CURRENT",
+      "dispatch": [
+        "import cancel status=1",
+        "import distant_horizons missing.sqlite status=1",
+        "import world \"Test World\" status=0",
+        "import current status=1",
+        "import cancel status=0",
+        "import cancel status=1",
+        "import world \"Test World\" status=0",
+        "reload status=0",
+        "debug verifyTLNChildMask false status=0",
+        "import raw \"saves/Test World/region\" status=0",
+        "import bobby fixture status=0",
+        "import zip fixture.zip status=0",
+        "import zip fixture.zip \"sample/region\" status=0",
+        "import current status=0",
+        "import distant_horizons fixture.sqlite status=0",
+        "import current status=0",
+        "reload status=0",
+        "import cancel status=1"
+      ],
+      "shutdowns": 3
+    }
+  },
+  "menu": {
+    "opening": {
+      "log_sha256": "53b2d2df9b4ab23d7ec0906080fec89209398ca80d7febf37e5526634c0ba398",
+      "results": [
+        "MENU enabled opening=true reset=true",
+        "MENU thread_count opening=1 reset=1",
+        "MENU use_sodium_threads opening=false reset=false",
+        "MENU ingest_enabled opening=false reset=false",
+        "MENU rendering opening=true reset=true",
+        "MENU subdivsize opening=69 reset=69",
+        "MENU render_distance opening=176 reset=176",
+        "MENU nether_fog_distance opening=14 reset=14",
+        "MENU end_fog_distance opening=3 reset=3",
+        "MENU eviromental_fog opening=FADE reset=FADE",
+        "MENU ssao_mode opening=BASIC reset=BASIC"
+      ]
+    },
+    "factory": {
+      "log_sha256": "ca7b25523d95dd02170e8df288bedc9a7101a47b560b678d885426de669a185f",
+      "results": [
+        "MENU enabled opening=true reset=true",
+        "MENU thread_count opening=1 reset=16",
+        "MENU use_sodium_threads opening=false reset=true",
+        "MENU ingest_enabled opening=false reset=true",
+        "MENU rendering opening=true reset=true",
+        "MENU subdivsize opening=69 reset=37",
+        "MENU render_distance opening=176 reset=256",
+        "MENU nether_fog_distance opening=14 reset=0",
+        "MENU end_fog_distance opening=3 reset=0",
+        "MENU eviromental_fog opening=FADE reset=FOG_AND_FADE",
+        "MENU ssao_mode opening=BASIC reset=AUTO"
+      ]
+    }
+  },
+  "multi3/sessions.log": {
+    "log_sha256": "32079ed8a023f24a03e9221cb7cbd685ee19a9b5d7df1a65eef2dcaf93a725bf",
+    "results": [
+      "PASS reconnect, renamed entry, socket fallback, two ports, three dimensions and repeated respawn",
+      "PASS legacy biomeSeed override reopens only the old seed folder",
+      "PASS same-address proxy aliases, explicit world rotation, stale and missing entry rejection and recovery",
+      "PASS local Realm metadata, two slots and one minigame across endpoint changes",
+      "PASS multiplayer fixture with 23 logins, 5 respawns, 11 writes and 61440 reopened voxels",
+      "PASS manual worldId rotation and opt-in report resets, missing or invalid reports, cross-server isolation and restoration",
+      "PASS including world resets with 40 logins, 7 respawns, 17 writes and 94208 reopened voxels"
+    ]
+  },
+  "rd2/test-True.log": {
+    "log_sha256": "7227d7b710b19c891736308d7984aef338b300423340a48400cf93b31e8b04bd",
+    "results": [
+      "PASS Redis auth=true, 768 sections, 1536 reads, all levels, prefix isolation, reconnect, delete, invalid keys, size checks"
+    ]
+  },
+  "rd2/test-False.log": {
+    "log_sha256": "17e5b28321207ddeceea08f942b89cdd1707f9ba04b5451799d3491ddd1ce1dc",
+    "results": [
+      "PASS Redis auth=false, 768 sections, 1536 reads, all levels, prefix isolation, reconnect, delete, invalid keys, size checks"
+    ]
+  },
+  "rd2/redis-True.log": {
+    "log_sha256": "ed3a1eea09186685cebe40d15ea2603944524e35cb1a30e757394173721fea05",
+    "results": []
+  },
+  "rd2/redis-False.log": {
+    "log_sha256": "c94e5ac4dece3b3455669999d1445dfa9ec20ecb7a5612b4b26966593e607947",
+    "results": []
+  }
+}

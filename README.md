@@ -24,6 +24,14 @@ The [26.4 parity report](docs/parity/README.md) lists tested builds, known rende
 - **Nether and End fog** have separate distance controls. Each accepts 1 to 128
   chunks or **Vanilla** to follow Minecraft’s settings.
 
+## Settings recovery
+
+Sodium resets Voxy controls to the values captured when it built the menu.
+On startup, Voxy moves a malformed ordinary `voxy-config.json` to a unique
+`voxy-invalid-*.bak` before writing fresh defaults. To keep a malformed file
+in place and use factory reset targets, launch with `-Dvoxy.upstreamConfig=false`.
+Per-world storage configuration errors always leave the file untouched.
+
 ## Multiplayer terrain caches
 
 Voxy keeps each dimension in its own folder. Ordinary servers keep their existing
@@ -54,6 +62,22 @@ To reuse a cache from before 26.4, leave `worldId` unset and set `biomeSeed`
 to the old **obfuscated** biome seed if you know it. The server no longer sends
 this number at login. Keep a backup and leave both fields unset if you cannot
 confirm which world owns an older cache.
+
+A server that supplies a stable identity in its configuration report can
+rotate the cache automatically. Set `"worldIdReportKey": "server:world"`
+using the operator’s actual key. Missing or invalid values leave storage
+closed. [World reset checks](docs/parity/multiplayer-checks.md) describe
+the required signal and the limits of vanilla 26.4.
+
+For a new cache using the upstream 26.4 dimension and level folders, add
+`"upstreamWorldPaths": true` to the per-world `config.json` while disconnected.
+This also changes the section key format. The default keeps earlier hashed
+folders and their format. No existing database is converted by this switch.
+An explicit alias, legacy seed or server report continues to select its own
+cache. Custom storage paths and Redis prefixes must include
+`{world_identifier}` in the new mode. The separate `{world_dimension}` and
+`{world_key}` tokens are available in either mode. Back up existing data
+before changing storage paths.
 
 ## Pregenerate terrain with Chunky
 
