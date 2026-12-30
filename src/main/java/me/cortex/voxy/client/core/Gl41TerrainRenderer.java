@@ -239,8 +239,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
                     glDepthFunc(reversed ? GL_GREATER : GL_LESS);
                     if (!Boolean.getBoolean("voxy.opaqueWater")) {
                         glEnablei(GL_BLEND, 0);
-                        glBlendEquationSeparatei(0, GL_FUNC_ADD, GL_FUNC_ADD);
-                        glBlendFuncSeparatei(0, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+                        Gl41Blend.equation(0, GL_FUNC_ADD, GL_FUNC_ADD);
+                        Gl41Blend.factors(0, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
                     }
                     if (pack.active()) pack.beginWater();
                     renderPass(true, matrix, reversed, fog, iris);
@@ -270,8 +270,8 @@ public final class Gl41TerrainRenderer implements AutoCloseable {
             glDepthMask(mask);
             if (!depth) glDisable(GL_DEPTH_TEST);
             if (cull) glEnable(GL_CULL_FACE);
-            glBlendFuncSeparatei(0, srcRGB, dstRGB, srcAlpha, dstAlpha);
-            glBlendEquationSeparatei(0, eqRGB, eqAlpha);
+            Gl41Blend.factors(0, srcRGB, dstRGB, srcAlpha, dstAlpha);
+            Gl41Blend.equation(0, eqRGB, eqAlpha);
             if (blend) glEnablei(GL_BLEND, 0);
             else glDisablei(GL_BLEND, 0);
         }

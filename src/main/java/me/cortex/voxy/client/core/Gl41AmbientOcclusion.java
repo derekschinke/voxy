@@ -51,8 +51,8 @@ final class Gl41AmbientOcclusion implements AutoCloseable {
             glDepthMask(false);
             glDepthFunc(GL_EQUAL);
             glEnablei(GL_BLEND, 0);
-            glBlendEquationSeparatei(0, GL_FUNC_ADD, GL_FUNC_ADD);
-            glBlendFuncSeparatei(0, GL_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE);
+            Gl41Blend.equation(0, GL_FUNC_ADD, GL_FUNC_ADD);
+            Gl41Blend.factors(0, GL_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE);
             drawTerrain.run();
         } finally {
             glDisablei(GL_BLEND, 0);

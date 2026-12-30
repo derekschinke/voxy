@@ -112,6 +112,11 @@ public class VoxyClient implements ClientModInitializer {
         // The compute path uses 4.5 direct state access and the counted indirect draw entry point.
         // On GLSL 4.50 it also requires the ARB form of gl_BaseInstance.
         if (!desktop || Boolean.getBoolean("voxy.gl41")) {
+            if (!gl.OpenGL41 && (!gl.GL_ARB_draw_buffers_blend
+                    || gl.glProgramUniform1i == 0 || gl.glScissorIndexed == 0)) {
+                Logger.warn("CPU terrain requires indexed blending, program uniforms and viewport arrays");
+                return;
+            }
             if (Boolean.getBoolean("voxy.exclusiveLock") && !acquireExclusiveLock()) return;
             useGl41 = true;
             VoxyGraphicsBackend.resolveRenderer(VoxyGraphicsBackend.RendererMode.NATIVE, true);

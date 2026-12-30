@@ -150,12 +150,12 @@ final class Gl41PackTargets implements AutoCloseable {
             return;
         }
         glEnablei(GL_BLEND, i);
-        glBlendEquationSeparatei(i, GL_FUNC_ADD, GL_FUNC_ADD);
+        Gl41Blend.equation(i, GL_FUNC_ADD, GL_FUNC_ADD);
         if (rule == null) {
             // Desktop GL and Vulkan enable standard alpha on every unspecified output.
-            glBlendFuncSeparatei(i, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            Gl41Blend.factors(i, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         } else {
-            glBlendFuncSeparatei(i, rule.sRGB(), rule.dRGB(), rule.sA(), rule.dA());
+            Gl41Blend.factors(i, rule.sRGB(), rule.dRGB(), rule.sA(), rule.dA());
         }
     }
 
@@ -169,8 +169,8 @@ final class Gl41PackTargets implements AutoCloseable {
         void restore(int i) {
             if (enabled) glEnablei(GL_BLEND, i);
             else glDisablei(GL_BLEND, i);
-            glBlendEquationSeparatei(i, rgb, alpha);
-            glBlendFuncSeparatei(i, src, dst, srcAlpha, dstAlpha);
+            Gl41Blend.equation(i, rgb, alpha);
+            Gl41Blend.factors(i, src, dst, srcAlpha, dstAlpha);
         }
     }
 
