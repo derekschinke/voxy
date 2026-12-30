@@ -10,7 +10,7 @@ evidence identifier, result and remaining work. An empty evidence key indicates 
 | --- | --- | --- |
 | Original 26.3 | `1db539c05e86e9d655f4ba4af1a349ef239c938f` | `786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0` |
 | Upstream 26.4 dev | `62d5ef5d1c7b9120595c85d3d42fbd846db37a1b` | Source only |
-| Candidate | `a2ae41305b4d13758f085905b7323b201fac8b66` | `4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb` |
+| Candidate | `e759e726913061a79d54d376090e69a5dc3da196` | `3ad2709d46cb89a30fe59bd82d2af7d29a04945e3a4c434d1da7a0cb8f2ae974` |
 
 The upstream 26.4 build fails at `VoxyRenderSystem.java` lines 361 and 367.
 RenderPearl lacks `_glUseProgram` and `_glBindVertexArray` on GlStateManager.
@@ -27,15 +27,15 @@ The [ABI comparison](abi.tsv) checks public and protected descriptors against th
 | --- | ---: |
 | Verified equivalent | 66 |
 | Verified improvement | 12 |
-| Implemented but unverified | 1489 |
-| Partially equivalent | 1496 |
+| Implemented but unverified | 1487 |
+| Partially equivalent | 1498 |
 | Failed verification | 0 |
 | Blocked by specific external dependency | 789 |
 | Not applicable | 144 |
 
-**Verified equivalent** applies to 6 distinct feature IDs (bu01, da04, da06, da10, da12, da20) within their tested scopes.
+**Verified equivalent** applies to 6 distinct feature IDs (bu01, da04, da06, da10, da12, da20) within the tested scope.
 
-**Verified improvement** applies to 1 distinct feature IDs (co02) within their tested scopes.
+**Verified improvement** applies to 1 feature ID (co02) within the tested scope.
 
 ### Native route coverage
 
@@ -44,11 +44,11 @@ The Apple rows track physical Apple renderers only. The GL 4.1 path on Windows i
 
 | Renderer | Iris absent | Iris off | Pack active |
 | --- | --- | --- | --- |
-| desktop-gl | `n-gl` (default), `n-nv` (default, Nvidium local enabled), `n-policy-repeat` (preset), `n-fly-gl` (default, flight) | `n-opengl-0` (default) | `n-switch-opengl` (default, live pack switches) |
+| desktop-gl | `final-gl` (default), `final-nvidium` (default, Nvidium official enabled), `final-policy` (preset), `final-tourgl` (preset, tour, window size not restored), `final-ocean-gl` (preset, ocean) | `final-gl-off` (default) | `final-gl-switch` (default, live pack switches) |
 | apple-gl41 | - | - | - |
-| native-vulkan | `n-nv-vk` (default, Nvidium local installed without confirmed activation), `n-validate` (default), `n-vk` (default), `n-stream` (default, distance 32 travel), `n-fly-vk` (default, flight) | `n-vulkan-0` (default) | `n-switch-vulkan` (default, live pack switches) |
+| native-vulkan | `final-validation` (default, 0 validation error markers), `final-validation-policy` (preset, 0 validation error markers), `final-vk` (default), `final-vkpolicy` (preset), `nvm-paired-control` (default, 0 validation error markers, local Nvidium Vulkan solid mesh control), `nvm-paired-on` (default, 0 validation error markers, local Nvidium Vulkan solid mesh enabled), `final-tourvk` (preset, tour), `final-ocean-vk` (preset, ocean) | `final-vk-off` (default) | `final-vk-switch` (default, live pack switches) |
 | moltenvk | - | - | - |
-| windows-gl41 | `n-cpu` (preset), `n-gl41-default` (default) | `n-gl41-0` (default) | `n-gl41-1` (default, ComplementaryUnbound_r5.10.1.zip), `n-gl41-2` (default, ComplementaryReimagined_r5.10.1.zip), `n-gl41-3` (default, BSL_v10.1.10.zip) |
+| windows-gl41 | `final-cpu` (preset), `final-cpu-default` (default) | `final-cpu-off` (default) | `final-cpu-switch` (default, live pack switches) |
 
 Verified results apply only to the operation in the observed column. Shared CPU results repeat across
 renderer and Iris combinations for filtering. For example, the twelve section encoding rows represent one
@@ -66,13 +66,37 @@ results, including log hashes. Rerunning tests changes timestamps in those logs.
 ```powershell
 ./gradlew.bat -I tools/windows/audit.gradle writeAuditClasspath
 python -B tools/windows/regressions.py $candidate ../new-regression-run
-python tools/windows/matrix.py --reference $reference --jar $candidate --regressions "../audit-4075a6d" --render "../render-4075a6d" --storage "../storage-check/run4" --menu "../storage-check/menu3" --sessions "../storage-check/multi3" --redis "../storage-check/rd2" --route "../runs/n-cpu" --route "../runs/n-fly-gl" --route "../runs/n-fly-vk" --route "../runs/n-gl" --route "../runs/n-gl41-0" --route "../runs/n-gl41-1" --route "../runs/n-gl41-2" --route "../runs/n-gl41-3" --route "../runs/n-gl41-default" --route "../runs/n-nv" --route "../runs/n-nv-vk" --route "../runs/n-opengl-0" --route "../runs/n-policy-repeat" --route "../runs/n-stream" --route "../runs/n-switch-opengl" --route "../runs/n-switch-vulkan" --route "../runs/n-validate" --route "../runs/n-vk" --route "../runs/n-vulkan-0" --commands "../runs/storage-3/commands" --commands "../runs/storage-4/commands"
+python tools/windows/matrix.py --reference $reference --jar $candidate --regressions "../audit-e759e72" --render "../render-3ad2709" --storage "../storage-check/run5" --sessions "../storage-check/multi4" --redis "../storage-check/audit-redis" --route "../runs/final-cpu" --route "../runs/final-cpu-default" --route "../runs/final-cpu-off" --route "../runs/final-cpu-switch" --route "../runs/final-gl" --route "../runs/final-gl-off" --route "../runs/final-gl-switch" --route "../runs/final-nvidium" --route "../runs/final-ocean-gl" --route "../runs/final-ocean-vk" --route "../runs/final-policy" --route "../runs/final-tourgl" --route "../runs/final-tourvk" --route "../runs/final-validation" --route "../runs/final-validation-policy" --route "../runs/final-vk" --route "../runs/final-vk-off" --route "../runs/final-vk-switch" --route "../runs/final-vkpolicy" --route "../runs/nvm-paired-control" --route "../runs/nvm-paired-on"
 ```
 
-The [07bafcd report](https://github.com/derekschinke/voxy/blob/31b54ee16a307d7aab71d95cce13be855ec918e3/docs/parity/windows/summary.md)
-records earlier pack, resize, travel and dimension runs and the Windows CPU renderer crash.
-No earlier run counts toward this table.
+The Nvidium Vulkan runs use the separate local vk1 build. The opt-in route logged solid mesh
+draws and the control logged none. This establishes coexistence on this route. The upstream
+GL viewport hook in case in39 remains specific to desktop GL.
 
-Run `python -B tools/windows/refresh.py --write` to include newly completed `n-*`, `warm-*`
-and `bench-*` candidate routes from the same workspace. Omit `--write` to check the report.
-The script lists runs missing a completion or shutdown marker and skips benchmark reference copies.
+### Vulkan ambient occlusion
+
+The upstream preset's 8/2/8 route produced **83/161/83** pixels with a maximum channel difference
+above 32 against the 26.3 OpenGL captures. The earlier 07bafcd build produced 91/2,161/91.
+Each frame is 854 by 480. The check verifies the save and camera driver, then compares the entire
+frame. This measures a preset improvement on one route. A separate diagnostic that tints
+water magenta affected 77/80/77 of the remaining pixels. The overlap warrants investigation.
+The matrix reruns this comparison using NumPy and Pillow.
+
+```powershell
+python -B tools/windows/check_upstream_ao.py ../runs/ref2 ../runs/w-vkpolicy ../runs/final-vkpolicy --water ../runs/probe-waterpixels
+```
+
+### Earlier tests
+
+The final three columns of cases.csv preserve the [a2ae4130 results](https://github.com/derekschinke/voxy/blob/df8553b50760d0c166d8731fa8f7999c4b807516/docs/parity/windows/summary.md)
+and [evidence identifiers](https://github.com/derekschinke/voxy/blob/df8553b50760d0c166d8731fa8f7999c4b807516/docs/parity/windows/evidence.json) for comparison. This includes the distance 32
+streaming test, two flight routes and live imports. The production change since that build is
+in RenderDataFactory. The Vulkan upstream ambient occlusion preset skips baked corner shading.
+Only current observations contribute to the counts above.
+
+The [07bafcd report](https://github.com/derekschinke/voxy/blob/31b54ee16a307d7aab71d95cce13be855ec918e3/docs/parity/windows/summary.md)
+preserves earlier pack, resize and dimension runs and the Windows CPU renderer crash.
+
+Run `python -B tools/windows/refresh.py --write` to incorporate completed `final-*`, `warm-*`,
+`nvm-paired-*` and `bench-*` routes from this workspace. Omit `--write` to verify. Reference copies are
+excluded and missing shutdown or completion markers are reported.

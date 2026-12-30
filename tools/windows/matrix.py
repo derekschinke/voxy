@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import struct
+import sys
 import tempfile
 import zipfile
 
@@ -19,6 +20,8 @@ docs = repo / "docs/parity"
 out = docs / "windows"
 base = "1db539c05e86e9d655f4ba4af1a349ef239c938f"
 dev = "62d5ef5d1c7b9120595c85d3d42fbd846db37a1b"
+previous = "df8553b50760d0c166d8731fa8f7999c4b807516"
+ao_build = "3ad2709d46cb89a30fe59bd82d2af7d29a04945e3a4c434d1da7a0cb8f2ae974"
 java = "src/main/java/me/cortex/voxy/"
 resources = "src/main/resources/"
 devices = ("desktop-gl", "apple-gl41", "native-vulkan", "moltenvk")
@@ -217,6 +220,9 @@ def run_audit(args):
     tours = collections.defaultdict(list)
     streams = collections.defaultdict(list)
     flights = collections.defaultdict(list)
+    oceans = collections.defaultdict(list)
+    validated = collections.defaultdict(list)
+    draws = collections.defaultdict(list)
     switches = collections.defaultdict(list)
     commands = collections.defaultdict(list)
     nvidium = collections.defaultdict(list)
@@ -268,6 +274,8 @@ def run_audit(args):
             ("in46", "client.core.LegacyGlAccessTest", "Six legacy GL descriptors and backend separation tested."),
             ("co02 co04 co05 co06 co07 co08 co09 co10 co11 co12 co13 co14 co15", "client.config.ConfigRegressionTest",
              "Settings round trips, six malformed file backups, slider, modes and default bounds passed."),
+            ("co03", "client.config.ConfigRegressionTest",
+             "Menu reset policy tested directly, including factory reset distance 16. Live bindings require a separate run."),
             ("co22", "client.CommandSuggestionsTest", "Dotted, quoted and nested path completion tests passed."),
             ("in13 in17 in19 in21 da30", "client.WorldIdentityTest", "Seeded and seedless templates and alias isolation passed."),
             ("da43 da44", "common.util.cpu.CpuLayoutTest", "Native Windows topology and synthetic Linux fixtures passed."),
@@ -295,6 +303,7 @@ def run_audit(args):
         switching = False
         streaming = False
         flying = False
+        ocean = False
         if tour:
             require(sha((path / "tour.steps").read_bytes()) == blobs["tour.steps"], "Tour inputs changed")
             events = dict(re.findall(r"TOUR (\w+) (ResourceKey.*)", log))
@@ -303,11 +312,18 @@ def run_audit(args):
             switching = "disabled" in events
             streaming = "regrown" in events
             flying = "flight" in events
+            ocean = "submerged" in events
             if switching:
                 requested = re.findall(r"^\w+ \d+ pack (.+)$", (path / "tour.steps").read_text(), re.M)
                 observed = re.findall(r"PACK (.+?) active=(true|false)", log)
                 require(len(observed) >= 5 and observed == [(name, str(name != "off").lower()) for name in requested],
                         f"Pack switching failed {path}")
+            elif ocean:
+                heights = {name: float(re.search(r"\([^,]+, ([^,]+),", line)[1]) for name, line in events.items()}
+                counts = {name: int(re.search(r"chunks=(\d+)", value)[1]) for name, value in events.items()}
+                require([heights[key] for key in ("ocean", "surface", "submerged", "raised")] == [68, 62, 55, 98]
+                        and counts["distant"] < min(counts["raised"], counts["restored"]),
+                        f"Incomplete ocean route {path}")
             elif flying:
                 positions = {name: tuple(map(float, re.search(r"\(([^)]+)\)", line)[1].split(",")))
                              for name, line in events.items()}
@@ -325,10 +341,10 @@ def run_audit(args):
                         and "minecraft:overworld]" in events["overworld"] and float(events["rain"].split("rain=")[1]) > 0,
                         f"Incomplete world change {path}")
             shots = [f"screenshots/tour-{name}.png" for name in events]
-            if not switching and not streaming and not flying:
+            if not any((switching, streaming, flying, ocean)):
                 dims = {name: struct.unpack(">II", (path / f"screenshots/tour-{name}.png").read_bytes()[16:24])
                         for name in ("ridge", "wide", "full", "window")}
-                require(len(set(dims.values())) >= 3 and dims["ridge"] == dims["window"], f"No resize {dims}")
+                require(len(set(dims.values())) >= 3, f"No resize {dims}")
         else:
             require("ROUTE finished" in log and
                     re.findall(r"ROUTE (\w+) .*?distance=(\d+) chunks=(\d+)", log) ==
@@ -363,10 +379,28 @@ def run_audit(args):
             "preset": "-Dvoxy.upstreamRendering=true" in inputs["args"],
             "pack": {pack: blobs[pack] for pack in sorted(packs)},
             "files": {f: sha((path / f).read_bytes()) for f in ("console.log", "inputs.json", *shots)}}
+        if digest == ao_build:
+            result = (path / "exit.json").read_bytes()
+            require(json.loads(result)["exitCode"] == 0, f"Nonzero exit in {path}")
+            evidence["routes"][path.name]["files"]["exit.json"] = sha(result)
+        if renderer == "native-vulkan":
+            passes = collections.Counter(re.findall(r"Voxy path: (opaque|temporal|translucent)\b", log))
+            if len(passes) == 3:
+                evidence["routes"][path.name]["draw_markers"] = dict(passes)
+                draws[renderer, iris].append(path.name)
+        if 'Inserted device layer "VK_LAYER_KHRONOS_validation"' in log:
+            errors = len(re.findall("Validation Error|VUID-|SYNC-HAZARD", log))
+            evidence["routes"][path.name]["validation_messages"] = errors
+            validated[renderer, iris].append(path.name)
+        elif path.name.startswith("final-validation"):
+            raise SystemExit(f"Missing device validation layer in {path}")
         if switching:
             require(iris == "active", "Missing pack inputs")
             evidence["routes"][path.name].update(packs=observed, events=events)
             switches[renderer, iris].append(path.name)
+        elif ocean:
+            evidence["routes"][path.name].update(heights=heights, events=events)
+            oceans[renderer, iris].append(path.name)
         elif flying:
             evidence["routes"][path.name].update(positions=positions, events=events)
             flights[renderer, iris].append(path.name)
@@ -374,7 +408,7 @@ def run_audit(args):
             evidence["routes"][path.name].update(chunks=counts, events=events)
             streams[renderer, iris].append(path.name)
         elif tour:
-            evidence["routes"][path.name].update(dimensions=dims, events=events)
+            evidence["routes"][path.name].update(dimensions=dims, events=events, restored=dims["ridge"] == dims["window"])
             tours[renderer, iris].append(path.name)
         else:
             routes[renderer, iris].append(path.name)
@@ -382,6 +416,14 @@ def run_audit(args):
             if mod.startswith("mods/nvidium-"):
                 active = "Enabling Nvidium" in log and "Disabling Nvidium" not in log
                 evidence["routes"][path.name].update(nvidium=active, nvidium_sha256=mod_hash)
+                if mod_hash == "fe05a484c9a2b4195969f3756f62f4728d8999985930bc261a287e59001cb863":
+                    samples = re.findall(r"Vulkan solid mesh frame (\d+): (\d+) sections, (\d+) quads", log)
+                    enabled = "-Dnvidium.vulkanMesh=true" in log
+                    require(renderer == "native-vulkan" and
+                            (enabled or "-Dnvidium.vulkanMesh=false" in log) and
+                            enabled == bool(samples) and (not enabled or any(int(s[2]) > 0 for s in samples)),
+                            f"Nvidium Vulkan state mismatch in {path}")
+                    evidence["routes"][path.name].update(mesh_samples=samples, mesh_enabled=enabled)
                 if active:
                     nvidium[renderer, iris].append(path.name)
 
@@ -488,6 +530,27 @@ def run_audit(args):
                 b"FATAL ERROR in native method" in log and b"GL40C.glBlendFuncSeparatei" in log, "Unknown GL failure")
         evidence.setdefault("failed", {})[path.name] = {"log_sha256": sha(log), "renderer": "windows-gl41",
             "error": "Fatal glBlendFuncSeparatei call in the forced CPU renderer on Windows"}
+    if digest == ao_build and "final-vkpolicy" in routes["native-vulkan", "absent"]:
+        after = next(path for path in args.route if path.name == "final-vkpolicy")
+        before = after.parent / "w-vkpolicy"
+        reference = after.parent / "ref2"
+        water = after.parent / "probe-waterpixels"
+        ao = {}
+        for path, expected in ((after, digest), (water, digest), (reference, ref_hash),
+                               (before, "86f1c8f313a5af3e08fbc654d930d7546e8dfe51e16752ad0fe8a21d7f918de2")):
+            jars = list((path / "mods").glob("voxy-*.jar"))
+            require(len(jars) == 1 and sha(jars[0].read_bytes()) == expected, f"Wrong AO package {path}")
+            ao[path.name] = {"sha256": expected, "inputs": sha((path / "inputs.json").read_bytes()),
+                             "images": {phase: sha((path / f"screenshots/check-{phase}.png").read_bytes())
+                                        for phase in ("ridge", "short", "restored")}}
+        output = subprocess.check_output([sys.executable, "-B", repo / "tools/windows/check_upstream_ao.py",
+                                          reference, before, after, "--water", water], text=True)
+        require(re.findall(r"remaining pixels also changed by tint (\d+)", output) == ["77", "80", "77"],
+                "Archived water diagnostic changed")
+        require(re.findall(r"(\w+) pixels over 32 (\d+) -> (\d+)", output) ==
+                [("ridge", "91", "83"), ("short", "2161", "161"), ("restored", "91", "83")],
+                "Archived AO pixels changed")
+        evidence["ao"] = {**ao, "metrics": output.splitlines()}
     files["evidence.json"] = json.dumps(evidence, sort_keys=True, indent=2) + "\n"
     linked = files["abi.tsv"].count("\n") > 1
     exceptions = {"co31": "No registered upstream shortcuts. Debug modes are separate.",
@@ -503,6 +566,9 @@ def run_audit(args):
         "da11": "Compare default and upstreamRendering=true with independent fresh caches.",
         "in39": "Inspect the 26.4 Nvidium callback and compare depth outputs. A Vulkan implementation is separate.",
     }
+    if digest == ao_build:
+        policies["re40"] = ("The Vulkan upstream ambient occlusion preset now leaves corner shading to SSAO. "
+                            "Compare against matching vanilla, cutout and water captures.")
     rows = []
     feature_rows = []
     status_counts = collections.defaultdict(collections.Counter)
@@ -513,7 +579,7 @@ def run_audit(args):
         runs = routes[renderer, iris]
         if name in ("bu01", "bu02", "bu03", "bu04", "bu06", "bu07", "bu09", "bu12", "in01", "in03",
                     "in10", "re01", "re03", "ir01"):
-            runs = runs + switches[renderer, iris] + streams[renderer, iris] + tours[renderer, iris] + flights[renderer, iris]
+            runs = runs + switches[renderer, iris] + streams[renderer, iris] + tours[renderer, iris] + flights[renderer, iris] + oceans[renderer, iris]
         tour_runs = tours[renderer, iris]
         follow = policies.get(name, old_case["Remaining check"])
         if name in exceptions:
@@ -531,6 +597,29 @@ def run_audit(args):
         elif name in ("co18", "co19", "co20", "co21", "co23", "co24", "co25", "co26", "co27", "co28") and commands[renderer, iris]:
             state, test = partial, " ".join(commands[renderer, iris])
             result = "Live dispatch and shutdown passed. Seven imports completed, two cancelled and persisted occupancy reopened."
+        elif name == "re30" and draws[renderer, iris]:
+            state, test = partial, " ".join(draws[renderer, iris])
+            result = ("Live Vulkan opaque, temporal and translucent draw markers observed. "
+                      "Per-pass pixel ownership and order remain unverified.")
+        elif name == "x14" and validated[renderer, iris]:
+            errors = sum(evidence["routes"][run]["validation_messages"] for run in validated[renderer, iris])
+            state, test = failed if errors else partial, " ".join(validated[renderer, iris])
+            result = (f"KHRONOS validation device layer inserted. {errors} validation error, VUID or synchronization "
+                      "hazard markers in logs. Attachment contents still need targeted comparison.")
+        elif name in ("mo24", "mo29", "mo34", "mo35", "re25") and oceans[renderer, iris]:
+            state, test = partial, " ".join(oceans[renderer, iris])
+            result = "Ocean test captured camera heights 68, 62, 55 and 98, then shortened and restored distance."
+            if renderer == "native-vulkan" and iris == "absent" and "ao" in evidence:
+                test += " ao"
+                result += " Separate diagnostic touched 77/80/77 residual pixels. No attribution to one fluid feature."
+        elif name in ("mo29", "mo34") and renderer == "native-vulkan" and iris == "absent" and "ao" in evidence:
+            state, test = partial, "ao"
+            result = ("Debug water tint changed 77/80/77 of the 83/161/83 remaining pixels over threshold. "
+                      "Shared coverage does not establish the cause or isolate a specific fluid feature.")
+        elif name == "re40" and renderer == "native-vulkan" and iris == "absent" and "ao" in evidence:
+            state, test = partial, "ao"
+            result = ("Vulkan preset against 26.3 at 8/2/8 chunks. Pixels with any channel error over 32 "
+                      "fell from 91/2161/91 on 07bafcd to 83/161/83 on e759e72. Residual differences remain.")
         elif name in ("re06", "re12") and flights[renderer, iris]:
             state, test = partial, " ".join(flights[renderer, iris] + streams[renderer, iris])
             result = "Two forward flight legs with a turn and return to origin. No per-frame coverage comparison."
@@ -555,6 +644,10 @@ def run_audit(args):
         elif name in ("in07", "re06", "re09", "re44", "re46", "mo10", "mo15", "mo28", "mo34") and tour_runs:
             state, test = partial, " ".join(tour_runs)
             result = "RTX tour captured window changes, rain, water, glass, leaves, travel, three dimensions and reload. No visual parity verdict."
+            for route in tour_runs:
+                item = evidence["routes"][route]
+                if not item["restored"]:
+                    result += f" {route} did not restore the initial window dimensions."
         elif name == "in39" and nvidium[renderer, iris]:
             state, test = partial, " ".join(nvidium[renderer, iris])
             result = "Nvidium enabled on NVIDIA GL for 8/2/8. Individual hook output requires comparison."
@@ -603,7 +696,18 @@ def run_audit(args):
     files["features.csv"] = table(["ID", "Feature", "26.3 audit", "26.4 dev changes", "Historical port review",
                                    "Changes and policy", "Current observations by case", "Same dev files", "Changed or new files",
                                    "Case classification", "Port paths", "Missing or renamed"], feature_rows)
-    files["cases.csv"] = table(["ID", "Feature", "Renderer", "Iris", "Status", "Evidence key", "Observed", "Next or reason"], rows)
+    headers = ["ID", "Feature", "Renderer", "Iris", "Status", "Evidence key", "Observed", "Next or reason"]
+    if digest == ao_build:
+        archived = git("show", previous + ":docs/parity/windows/cases.csv")
+        prior = {(r["ID"], r["Renderer"], r["Iris"]): r
+                 for r in csv.DictReader(io.StringIO(archived.decode()))}
+        require(prior.keys() == set(keys), "Historical grid no longer matches")
+        headers += ["a2ae4130 status", "a2ae4130 evidence key", "a2ae4130 observed"]
+        for row in rows:
+            old_case = prior[row[0], row[2], row[3]]
+            row.extend([old_case["Status"], old_case["Evidence key"],
+                        old_case["Observed"] if old_case["Evidence key"] else ""])
+    files["cases.csv"] = table(headers, rows)
     totals = collections.Counter(row[4] for row in rows)
     summary = f"""# Windows parity audit
 
@@ -638,7 +742,8 @@ The [ABI comparison](abi.tsv) checks public and protected descriptors against th
     for status in (equivalent, improved, failed):
         ids = sorted({row[0] for row in rows if row[4] == status})
         if ids:
-            summary += f"\n**{status}** applies to {len(ids)} distinct feature IDs ({', '.join(ids)}) within their tested scopes.\n"
+            noun = "feature ID" if len(ids) == 1 else "distinct feature IDs"
+            summary += f"\n**{status}** applies to {len(ids)} {noun} ({', '.join(ids)}) within the tested scope.\n"
     summary += """
 ### Native route coverage
 
@@ -653,16 +758,24 @@ The Apple rows track physical Apple renderers only. The GL 4.1 path on Windows i
         for state in states:
             names = []
             for name in (routes[renderer, state] + tours[renderer, state] + switches[renderer, state]
-                         + streams[renderer, state] + flights[renderer, state]):
+                         + streams[renderer, state] + flights[renderer, state] + oceans[renderer, state]):
                 item = evidence["routes"][name]
                 detail = "preset" if item["preset"] else "default"
                 if item.get("dimensions"):
                     detail += ", tour"
+                    if not item["restored"]:
+                        detail += ", window size not restored"
                 if item.get("chunks"):
                     detail += ", distance 32 travel"
                 if item.get("positions"):
                     detail += ", flight"
-                if "nvidium" in item:
+                if item.get("heights"):
+                    detail += ", ocean"
+                if "validation_messages" in item:
+                    detail += f", {item['validation_messages']} validation error markers"
+                if "mesh_enabled" in item:
+                    detail += ", local Nvidium Vulkan solid mesh " + ("enabled" if item["mesh_enabled"] else "control")
+                elif "nvidium" in item:
                     build = {"155066ac586ddbb89251226cc33c7e0f6eeab074a3ebf7463a0382ab3f488784": "local",
                              "d009d7696a6e10a7c5e308920f7fa56bd1e38e1072318e04b1ca00a17c3685b2": "official"
                              }.get(item["nvidium_sha256"], item["nvidium_sha256"][:8])
@@ -705,7 +818,46 @@ python tools/windows/matrix.py --reference $reference --jar $candidate"""
     for path in args.commands:
         summary += f' --commands "../runs/{path.parent.name}/commands"'
     summary += "\n```\n"
-    if digest.startswith("4075a6d25dff17e8"):
+    if digest == ao_build:
+        link = f"https://github.com/derekschinke/voxy/blob/{previous}/docs/parity/windows"
+        if {"nvm-paired-on", "nvm-paired-control"} <= set(evidence["routes"]):
+            summary += """
+The Nvidium Vulkan runs use the separate local vk1 build. The opt-in route logged solid mesh
+draws and the control logged none. This establishes coexistence on this route. The upstream
+GL viewport hook in case in39 remains specific to desktop GL.
+"""
+        if "ao" in evidence:
+            summary += """
+### Vulkan ambient occlusion
+
+The upstream preset's 8/2/8 route produced **83/161/83** pixels with a maximum channel difference
+above 32 against the 26.3 OpenGL captures. The earlier 07bafcd build produced 91/2,161/91.
+Each frame is 854 by 480. The check verifies the save and camera driver, then compares the entire
+frame. This measures a preset improvement on one route. A separate diagnostic that tints
+water magenta affected 77/80/77 of the remaining pixels. The overlap warrants investigation.
+The matrix reruns this comparison using NumPy and Pillow.
+
+```powershell
+python -B tools/windows/check_upstream_ao.py ../runs/ref2 ../runs/w-vkpolicy ../runs/final-vkpolicy --water ../runs/probe-waterpixels
+```
+"""
+        summary += f"""
+### Earlier tests
+
+The final three columns of cases.csv preserve the [a2ae4130 results]({link}/summary.md)
+and [evidence identifiers]({link}/evidence.json) for comparison. This includes the distance 32
+streaming test, two flight routes and live imports. The production change since that build is
+in RenderDataFactory. The Vulkan upstream ambient occlusion preset skips baked corner shading.
+Only current observations contribute to the counts above.
+
+The [07bafcd report](https://github.com/derekschinke/voxy/blob/31b54ee16a307d7aab71d95cce13be855ec918e3/docs/parity/windows/summary.md)
+preserves earlier pack, resize and dimension runs and the Windows CPU renderer crash.
+
+Run `python -B tools/windows/refresh.py --write` to incorporate completed `final-*`, `warm-*`,
+`nvm-paired-*` and `bench-*` routes from this workspace. Omit `--write` to verify. Reference copies are
+excluded and missing shutdown or completion markers are reported.
+"""
+    elif digest.startswith("4075a6d25dff17e8"):
         summary += """
 The [07bafcd report](https://github.com/derekschinke/voxy/blob/31b54ee16a307d7aab71d95cce13be855ec918e3/docs/parity/windows/summary.md)
 records earlier pack, resize, travel and dimension runs and the Windows CPU renderer crash.
