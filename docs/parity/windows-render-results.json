@@ -1,8 +1,8 @@
 {
   "packages": {
     "voxy": {
-      "file": "voxy-0.2.21-beta-07bafcd.jar",
-      "sha256": "86f1c8f313a5af3e08fbc654d930d7546e8dfe51e16752ad0fe8a21d7f918de2"
+      "file": "voxy-0.2.21-beta-a2ae413.jar",
+      "sha256": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb"
     },
     "reference": {
       "file": "voxy-0.2.21-beta-1db539c.jar",
@@ -21,14 +21,14 @@
       ]
     },
     "cutout.log": {
-      "sha256": "75845eccb61dd7e7978a8dc271096bf57e6e821785d5abc7b0030ade92f17300",
+      "sha256": "3d139d280caee5d1e65a42d7a7cca2925c2fc56b107ae594f8c9fa72fb446c2d",
       "results": [
         "PASS materialless quad defaults, fluid offsets, UV and metadata",
         "PASS 128 atlas placements, unchanged untinted, flat, blended and UV-only samples"
       ]
     },
     "vulkan-default.log": {
-      "sha256": "0b24d9ce23a69e0bb72fd887f1083efc4e90e6cbf8772de7f1739d705918e6d2",
+      "sha256": "94b94c3d00cb64ff51c6bc16bd8fb29b4a7f5dfd618fbb0232d970844064d792",
       "results": [
         "PASS 2048 Vulkan frustum and HiZ edges with signed jitter, reload, late, zero and reset",
         "PASS 16 injected Vulkan target allocation failures and retries across four resize stages",
@@ -66,12 +66,12 @@
         "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
         "PASS 128 traversal queue dispatches with 64 threads",
         "PASS Vulkan draw generation, prefix sort and counters, sections=128",
-        "PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, 0 live buffers, 11374.4 ms",
+        "PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, 0 live buffers, 18835.2 ms",
         "PASS Vulkan synchronization validation, zero errors"
       ]
     },
     "vulkan-subgroup.log": {
-      "sha256": "2339e113d89e620c6225d99b391119e5d2a4960ccd9e6ab09aaba5f6b5a293ce",
+      "sha256": "8ba47e54fac8fc4a648397bbe68cafbfacd1c80feee201314583dc26705b5327",
       "results": [
         "PASS 2048 Vulkan frustum and HiZ edges with signed jitter, reload, late, zero and reset",
         "PASS 16 injected Vulkan target allocation failures and retries across four resize stages",
@@ -109,7 +109,7 @@
         "PASS Vulkan split indexed indirect, four empty slots then the first visible triangle",
         "PASS 128 traversal queue dispatches with 64 threads",
         "PASS Vulkan draw generation, prefix sort and counters, sections=128",
-        "PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, 0 live buffers, 13527.5 ms",
+        "PASS 4 contexts, 512 queue dispatches and image lifecycles, 4 draw batches, 0 live buffers, 20031.5 ms",
         "PASS Vulkan synchronization validation, zero errors"
       ]
     },
@@ -118,14 +118,14 @@
       "results": []
     },
     "reference-winner.log": {
-      "sha256": "751c7faef14b0fad53f925a7ab7a1bdabed4635e219e4af35e5ecb0a8b0015dc",
+      "sha256": "171de23f928c55dc956dfa136fdd295f1fde6c9b485f9ae398b5c6db250b28ba",
       "results": [
         "PASS reference-winner 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 0 block/biome, 0 light.",
         "PASS model flags, 1024 mesh planes, 1536 faces, 256 atlases, 768 raster passes"
       ]
     },
     "candidate.log": {
-      "sha256": "30da9cdaaedd6c06890994c172be9a3a4f6f85b3e5bc3a6de329ae067cb29523",
+      "sha256": "54a5c4f8a2f9569cc31811a55eaa7c123d198556bfee755bd6427673982736dc",
       "results": [
         "PASS candidate 1048576 voxel fields, 14641 air sums, 196608 reductions, 149760 section cells. Single-step differences vs upstream: 0 block/biome, 129510 light.",
         "PASS 35721 matched vanilla state opacities and 1298 identical-source PNGs, 4 upstream-only or changed keys, 2143 candidate-only or changed keys",

@@ -2,8 +2,8 @@
 
 The [machine-readable record](windows-render-results.json) pins the 26.3 reference
 `1db539c05e86e9d655f4ba4af1a349ef239c938f` and the 26.4 candidate
-`07bafcd032d02ff82c1be0142472276a940dd9ec` by artifact hash. Raw output is in
-`../render-86f1c8f`. JDK 25, Windows x64, RTX 5090, driver 621.47 and the
+`a2ae41305b4d13758f085905b7323b201fac8b66` by artifact hash. Raw output is in
+`../render-4075a6d`. JDK 25, Windows x64, RTX 5090, driver 621.47 and the
 isolated Khronos validation layer from LunarG 1.4.370.0 were used.
 
 ## Findings
@@ -54,7 +54,7 @@ Push-Location ../reference
 .\gradlew.bat -I $init writeCp jar
 Pop-Location
 .\gradlew.bat -I $init writeCp jar
-python tools/windows/render_tests.py ../render-repeat build/libs/voxy-0.2.21-beta-07bafcd.jar --reference ../reference/build/libs/voxy-0.2.21-beta-1db539c.jar --layers ../vk-sdk/Bin
+python tools/windows/render_tests.py ../render-repeat build/libs/voxy-0.2.21-beta-a2ae413.jar --reference ../reference/build/libs/voxy-0.2.21-beta-1db539c.jar --layers ../vk-sdk/Bin
 ```
 
 The runner skips Gradle main class directories and loads the tested classes
