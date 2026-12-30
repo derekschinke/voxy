@@ -297,9 +297,9 @@ public class VoxyCommands {
         return 1;
     }
 
-    // Minecraft also completes from the start of each underscore-separated word.
+    // Slashes were already consumed while resolving the parent directory.
     private static boolean matchesSubStr(String remaining, String suggestion) {
         String lower = suggestion.toLowerCase(Locale.ROOT);
-        return lower.startsWith(remaining) || lower.contains("_" + remaining);
+        return lower.startsWith(remaining) || lower.contains("_" + remaining) || lower.contains("." + remaining);
     }
 }

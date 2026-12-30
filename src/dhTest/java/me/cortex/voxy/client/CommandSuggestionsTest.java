@@ -14,6 +14,8 @@ public class CommandSuggestionsTest {
         try {
             Files.createDirectories(root.resolve("World One/DIM_The_Nether/region"));
             Files.createDirectory(root.resolve("New_World"));
+            Files.createDirectory(root.resolve("save.Realm"));
+            check(root, "rea", "save.Realm/");
             Files.writeString(root.resolve("world.txt"), "ignored");
             check(root, "woR", "New_World/", "World One/");
             check(root, "New_World", "New_World/");

@@ -378,8 +378,8 @@ public final class WorldImportTest {
     private static void checkRegionVariants(WorldEngine engine, PalettedContainerFactory factory,
                                             net.minecraft.core.Holder<Biome> desert, UnifiedServiceThreadPool pool, Path dir) throws Exception {
         // Each chunk has a separate level-zero section. Detect partial writes by checking the untouched ones.
-        var region = ByteBuffer.allocate(4096 * 11);
-        for (int i = 1; i <= 9; i++) {
+        var region = ByteBuffer.allocate(4096 * 15);
+        for (int i = 1; i <= 13; i++) {
             int x = i * 2;
             var input = chunk(factory, x, i == 2 ? ChunkStatus.EMPTY : i == 5 ? ChunkStatus.LIGHT : ChunkStatus.FULL);
             var sections = input.getList("sections").orElseThrow();
@@ -405,6 +405,19 @@ public final class WorldImportTest {
                 case 7 -> input.putInt("DataVersion", SharedConstants.getCurrentVersion().dataVersion().version() + 1);
                 case 8 -> sections.add(base.copy());
                 case 9 -> input.putInt("xPos", 20); // Valid region, wrong slot
+                case 10, 11 -> {
+                    input.store(SerializableChunkData.STATUS_TAG, ChunkStatus.CODEC, ChunkStatus.NOISE_BIOMES);
+                    var noise = factory.createForNoiseBiomes();
+                    noise.set(1, 0, 0, desert);
+                    base.remove("biomes");
+                    base.store("noise_biomes", factory.noiseBiomeContainerCodec(), noise);
+                    base.putInt("Y", i == 10 ? -4096 : 4095);
+                }
+                case 12, 13 -> {
+                    var overflow = base.copy();
+                    overflow.putInt("Y", i == 12 ? -4097 : 4096);
+                    sections.add(overflow);
+                }
             }
             int codec = i <= 4 ? i : 1;
             var bytes = encode(input, codec);
@@ -422,7 +435,7 @@ public final class WorldImportTest {
         Files.write(dir.resolve("r.0.0.mca"), region.array());
         var folder = new WorldImporter(engine, factory, pool.serviceManager, () -> true);
         folder.importRegionDirectoryAsync(dir.toFile());
-        run(folder, IDataImporter.Outcome.PARTIAL, 4);
+        run(folder, IDataImporter.Outcome.PARTIAL, 6);
         checkRegionData(engine);
 
         Path zip = dir.resolve("region.zip");
@@ -435,27 +448,29 @@ public final class WorldImportTest {
         }
         var zipped = new WorldImporter(engine, factory, pool.serviceManager, () -> true);
         zipped.importZippedRegionDirectoryAsync(zip.toFile(), "sample/region/");
-        run(zipped, IDataImporter.Outcome.PARTIAL, 4);
+        run(zipped, IDataImporter.Outcome.PARTIAL, 6);
         checkRegionData(engine);
         var cancelled = new WorldImporter(engine, factory, pool.serviceManager, () -> false);
         cancelled.importRegionDirectoryAsync(dir.toFile());
         run(cancelled, IDataImporter.Outcome.CANCELLED, 0);
         checkRegionData(engine);
-        System.out.println("PASS Anvil old, EMPTY, FULL, skipped LIGHT, codecs 1-4, external folder and ZIP, cancellation and malformed inputs");
+        System.out.println("PASS Anvil old, EMPTY, FULL, NOISE_BIOMES, signed height limits, skipped LIGHT, codecs 1-4, external folder and ZIP, cancellation and malformed inputs");
     }
 
     private static void checkRegionData(WorldEngine engine) {
-        for (int i = 1; i <= 10; i++) {
-            var base = engine.acquire(0, i, 0, 0);
+        for (int i = 1; i <= 13; i++) {
+            boolean noise = i == 10 || i == 11;
+            int y = i == 10 ? -4096 : i == 11 ? 4095 : 0;
+            var base = engine.acquire(0, i, y >> 1, 0);
             try {
-                check(base.getNonEmptyBlockCount() == (i <= 4 ? 256 : 0), "Unexpected Anvil write at section " + i);
-                if (i > 4) continue;
+                check(base.getNonEmptyBlockCount() == (i <= 4 || noise ? 256 : 0), "Unexpected Anvil write at section " + i);
+                if (i > 4 && !noise) continue;
                 for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
-                    long data = base._unsafeGetRawDataArray()[WorldSection.getIndex(x, 0, z)];
+                    long data = base._unsafeGetRawDataArray()[WorldSection.getIndex(x, (y & 1) * 16, z)];
                     check(engine.getMapper().getBlockStateFromBlockId(Mapper.getBlockId(data)).is(Blocks.STONE),
                             "Incorrect Anvil palette");
                     check(Mapper.getLightId(data) == 0x6A, "Incorrect Anvil lighting");
-                    boolean desert = i == 1 && z < 4 && x >= 4 && x < 8;
+                    boolean desert = (i == 1 || noise) && z < 4 && x >= 4 && x < 8;
                     var biome = engine.getMapper().getBiomeEntries()[Mapper.getBiomeId(data)].biome;
                     check(biome.equals(desert ? "minecraft:desert" : "minecraft:plains"), "Incorrect Anvil biome");
                 }

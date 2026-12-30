@@ -20,7 +20,6 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.levelgen.RetroGen;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.*;
@@ -266,22 +265,22 @@ public class WorldImporter implements IDataImporter {
                     ver.get(), curVer).getValue().asCompound().orElseThrow(() -> new IOException("Chunk upgrade failed"));
         }
         var status = chunk.read(SerializableChunkData.STATUS_TAG, ChunkStatus.CODEC).orElse(null);
-        // The 26.4 data fixer moves old 4³ biomes to noise_biomes and temporarily
-        // demotes finished chunks until Minecraft can regenerate final biome colors.
-        boolean legacyFull = ver.get() < curVer && status == ChunkStatus.NOISE_BIOMES
-                && chunk.read("retrogen", RetroGen.CODEC).map(RetroGen::targetStatus).orElse(null) == ChunkStatus.FULL;
-        if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY && !legacyFull) return false;
+        // Upstream 26.4 accepts both native noise-biome chunks and upgraded chunks
+        // waiting for Minecraft to regenerate their final biome colors.
+        if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY && status != ChunkStatus.NOISE_BIOMES) return false;
         int x = chunk.getInt("xPos").orElseThrow();
         int z = chunk.getInt("zPos").orElseThrow();
         if (x != expectedX || z != expectedZ) throw new IOException("Chunk coordinates do not match region slot");
         // Reject a bad section before replacing valid terrain from earlier sections in the same chunk.
         var decoded = new ArrayList<DecodedSection>();
-        var heights = new java.util.BitSet(256);
+        var heights = new java.util.BitSet();
         for (var tag : chunk.getList("sections").orElseThrow()) {
             if (!(tag instanceof CompoundTag section)) throw new IOException("Invalid chunk section");
             int y = section.getInt("Y").orElseThrow();
-            if ((byte) y != y || heights.get(y + 128)) throw new IOException("Invalid or duplicate section height " + y);
-            heights.set(y + 128);
+            // A level-zero storage section contains two 16-block Anvil sections.
+            int index = (y << 1) ^ (y >> 31); // Keep the common heights in the first BitSet word.
+            if (y < -4096 || y > 4095 || heights.get(index)) throw new IOException("Invalid or duplicate section height " + y);
+            heights.set(index);
             if (!section.contains("block_states")) continue; // Light-only section.
             var states = this.blockStateCodec.parse(NbtOps.INSTANCE, section.getCompound("block_states").orElseThrow())
                     .getOrThrow();
