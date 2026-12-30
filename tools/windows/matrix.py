@@ -558,6 +558,19 @@ def run_audit(args):
                 [("ridge", "91", "83"), ("short", "2161", "161"), ("restored", "91", "83")],
                 "Archived AO pixels changed")
         evidence["ao"] = {**ao, "metrics": output.splitlines()}
+    if revision == water_revision and "water-vkpolicy" in routes["native-vulkan", "absent"]:
+        after = next(path for path in args.route if path.name == "water-vkpolicy")
+        reference, before = after.parent / "ref2", after.parent / "final-vkpolicy"
+        for path, expected in ((before, ao_build), (reference, ref_hash)):
+            jar, = (path / "mods").glob("voxy-*.jar")
+            require(sha(jar.read_bytes()) == expected, f"Wrong paired artifact {path}")
+        output = subprocess.check_output([sys.executable, "-B", repo / "tools/windows/check_upstream_ao.py",
+                                          reference, before, after], text=True)
+        require(re.findall(r"(\w+) pixels over 32 (\d+) -> (\d+)", output) ==
+                [("ridge", "83", "3"), ("short", "161", "75"), ("restored", "83", "3")],
+                "Archived water preset pixels changed")
+        evidence["fluid_faces"] = dict(metrics=output.splitlines(), previous=ao_build,
+                                        reference=ref_hash, route=after.name)
     files["evidence.json"] = json.dumps(evidence, sort_keys=True, indent=2) + "\n"
     linked = files["abi.tsv"].count("\n") > 1
     exceptions = {"co31": "No registered upstream shortcuts. Debug modes are separate.",
@@ -622,6 +635,9 @@ def run_audit(args):
         elif name in ("mo24", "mo29", "mo34", "mo35", "re25") and oceans[renderer, iris]:
             state, test = partial, " ".join(oceans[renderer, iris])
             result = "Ocean test captured camera heights 68, 62, 55 and 98, then shortened and restored distance."
+            if renderer == "native-vulkan" and iris == "absent" and "fluid_faces" in evidence:
+                test += " fluid_faces"
+                result += " The paired 8/2/8 preset changed from 83/161/83 to 3/75/3 pixels over 32. Residual edge differences remain."
             if renderer == "native-vulkan" and iris == "absent" and "ao" in evidence:
                 test += " ao"
                 result += " Separate diagnostic touched 77/80/77 residual pixels. No attribution to one fluid feature."

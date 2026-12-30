@@ -152,3 +152,42 @@ The offline gallery uses the archived session names in the Windows manifests.
 It embeds the original PNG bytes after checking SHA-256 and omits pairs with
 different dimensions. Use a new manifest for new runs. The comparison slider
 changes only the browser clipping boundary.
+
+## Integrated package 4c553891
+
+Use a clean worktree of `4c553891d4efeeac4c40cf08c532af470e0ca3e5` for
+the candidate build in place of the earlier paired revision above. Keep the
+current tools checkout separate. The Windows scripts expect sibling directories
+`artifacts`, `runs`, `storage-check`, `reference` and `vk-sdk/Bin`.
+Prepare the seed2 world, reference profiles and ocean template as above.
+Use a fresh directory for each new run. These commands describe the integrated
+sessions. Defaults in water_report.py check the original archived binaries,
+session names and hashes, so separate rebuilds need their own manifest.
+
+```powershell
+$jar = (Resolve-Path ../artifacts/voxy-0.2.21-beta-4c55389.jar).Path
+$ref = (Resolve-Path ../reference/build/libs/voxy-0.2.21-beta-1db539c.jar).Path
+$world = '../runs/seed2/saves/Parity'
+python -B tools/windows/regressions.py $jar ../audit-4c55389
+python -B tools/windows/render_tests.py ../render-4c55389 $jar --reference $ref --layers ../vk-sdk/Bin
+python -B tools/windows/water_verify.py $jar --packs $packs --jobs 4
+foreach ($api in 'opengl','vulkan') {
+    python -B tools/windows/run.py "water-$api-off" --jar $jar --backend $api --world $world --iris off
+}
+python -B tools/windows/run.py timed-gl --jar $jar --world $world --geometry 1024 --nmt
+python -B tools/windows/run.py timed-vk --jar $jar --world $world --geometry 1024 --nmt --backend vulkan
+python -B tools/windows/compare.py ../runs/timed.json ../runs/bench-ref ../runs/timed-gl ../runs/timed-vk ../runs/bench-ref2
+python -B tools/windows/performance.py ../runs/timing-data.json timed
+```
+
+Use the [storage procedure](../../docs/parity/windows-storage.md) with the current
+JAR for the paired, sessions, menu, gl and vk fixtures. Prefix each output name
+with `integrated-`. The local experimental Nvidium client pair depends on a
+separate unpublished build. Its test evidence is specific to this workstation.
+The remaining checks consume the complete archived fixture set.
+
+```powershell
+python -B tools/windows/water_report.py
+python -B tools/windows/explorer.py ../artifacts/cases.html
+python -B tools/windows/gallery.py ../artifacts/comparisons.html
+```

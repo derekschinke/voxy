@@ -1,0 +1,277 @@
+Kind,Name,26.3,26.4 dev,Port
+access,accessible class com/mojang/renderpearl/backend/opengl/GlDebug$LogEntry,yes,yes,yes
+access,accessible class com/mojang/renderpearl/backend/opengl/GlDevice,,yes,
+access,accessible class com/mojang/renderpearl/backend/opengl/GlRenderPass,yes,yes,yes
+access,accessible class com/mojang/renderpearl/backend/opengl/GlTexture,,yes,
+access,accessible class net/minecraft/client/multiplayer/ClientChunkCache$Storage,yes,yes,yes
+access,accessible field com/mojang/renderpearl/backend/opengl/GlBuffer handle I,yes,yes,yes
+access,accessible field net/minecraft/client/gui/components/BossHealthOverlay events Ljava/util/Map;,yes,yes,yes
+access,accessible field net/minecraft/client/multiplayer/MultiPlayerGameMode connection Lnet/minecraft/client/multiplayer/ClientPacketListener;,yes,yes,yes
+access,accessible field net/minecraft/client/renderer/LevelRenderer targets Lnet/minecraft/client/renderer/LevelTargetBundle;,,,yes
+access,accessible field net/minecraft/client/renderer/texture/SpriteContents alphaCutoffBias F,,,yes
+access,accessible field net/minecraft/client/renderer/texture/SpriteContents mipmapStrategy Lnet/minecraft/client/renderer/texture/MipmapStrategy;,yes,yes,yes
+access,accessible field net/minecraft/client/renderer/texture/TextureAtlas maxMipLevel I,yes,yes,yes
+access,accessible field net/minecraft/world/level/block/StairBlock baseState Lnet/minecraft/world/level/block/state/BlockState;,yes,yes,yes
+access,accessible field net/minecraft/world/level/chunk/PalettedContainer data Lnet/minecraft/world/level/chunk/PalettedContainer$Data;,yes,yes,yes
+access,accessible field net/minecraft/world/level/chunk/PalettedContainer$Data palette Lnet/minecraft/world/level/chunk/Palette;,yes,yes,yes
+access,accessible field net/minecraft/world/level/chunk/PalettedContainer$Data storage Lnet/minecraft/util/BitStorage;,yes,yes,yes
+access,accessible method net/minecraft/client/multiplayer/ClientChunkCache$Storage getChunk (I)Lnet/minecraft/world/level/chunk/LevelChunk;,yes,yes,yes
+access,accessible method net/minecraft/client/multiplayer/ClientChunkCache$Storage getIndex (II)I,yes,yes,yes
+breaks,iris,""">=1.12-""",""">=1.12-""","""<1.12.3"""
+breaks,voxyworldgenv2,"""=2.2.2""","""=2.2.2""","""=2.2.2"""
+command argument,attemptRepair,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command argument,innerPath,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command argument,path,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command argument,sqlDbPath,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command argument,world_name,src/main/java/me/cortex/voxy/client/VoxyCommands.java src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command argument,zipPath,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,bobby,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,cancel,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,current,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,debug,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,distant_horizons,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,import,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,raw,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,reload,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,verifyTLNChildMask,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,voxy,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,voxyleave,,,src/main/java/me/cortex/voxy/client/VoxyClient.java
+command literal,voxyresize,,,src/main/java/me/cortex/voxy/client/VoxyClient.java
+command literal,world,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+command literal,zip,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java,src/main/java/me/cortex/voxy/client/VoxyCommands.java
+depends,fabric-api,""">=0.91.1""",""">=0.91.1""",""">=0.91.1"""
+depends,fabricloader,""">=0.14.22""",""">=0.14.22""",""">=0.14.22"""
+depends,minecraft,"""${allowed_mc_version}""","""${allowed_mc_version}""","""${allowed_mc_version}"""
+depends,sodium,"""${allowed_sodium_versions}""","""${allowed_sodium_versions}""","""${allowed_sodium_versions}"""
+entrypoints,client,"[""me.cortex.voxy.client.VoxyClient""]","[""me.cortex.voxy.client.VoxyClient""]","[""me.cortex.voxy.client.VoxyClient""]"
+entrypoints,main,"[""me.cortex.voxy.commonImpl.VoxyCommon""]","[""me.cortex.voxy.commonImpl.VoxyCommon""]","[""me.cortex.voxy.commonImpl.VoxyCommon""]"
+entrypoints,modmenu,"[""me.cortex.voxy.client.config.ModMenuIntegration""]","[""me.cortex.voxy.client.config.ModMenuIntegration""]","[""me.cortex.voxy.client.config.ModMenuIntegration""]"
+entrypoints,sodium:config_api_user,"[""me.cortex.voxy.client.config.VoxyConfigMenu""]","[""me.cortex.voxy.client.config.VoxyConfigMenu""]","[""me.cortex.voxy.client.config.VoxyConfigMenu""]"
+gradle,archives_base_name,voxy,voxy,voxy
+gradle,chunky_version,DCgX52a5,DCgX52a5,
+gradle,compileOnly.iris_version,1.11.7+26.3-fabric,1.11.7+26.3-fabric,
+gradle,fabric_api_version,0.169.0+26.3,0.169.2+26.4,0.169.3+26.4
+gradle,flashback_version,VaqZB1DF,VaqZB1DF,0.50.0
+gradle,leq.sodium_version_modrinth,mc26.3-0.9.4-fabric,mc26.4-0.9.4-fabric,
+gradle,lithium_version,mc26.3-0.26.4-fabric,mc26.4-0.27.0-fabric,mc26.4-0.27.0-fabric
+gradle,loader_version,0.19.5,0.20.1,0.20.1
+gradle,loom_version,1.19-SNAPSHOT,1.19-SNAPSHOT,1.20.1
+gradle,lwjgl_use_unsafe,false,false,false
+gradle,maven_group,me.cortex,me.cortex,me.cortex
+gradle,minecraft_version,26.3,26.4,26.4
+gradle,mod_version,0.2.21-beta,0.2.21-beta,0.2.21-beta
+gradle,modmenu_version,21.0.2,22.0.0-rc.1,22.0.0-rc.1
+gradle,nvidium_version,0.4.3-beta13-26.1,0.4.3-beta13-26.1,0.4.5-beta1-26.4
+gradle,org.gradle.caching,true,true,true
+gradle,org.gradle.daemon,false,false,false
+gradle,org.gradle.jvmargs,-Xmx2G,-Xmx2G,-Xmx2G
+gradle,org.gradle.parallel,true,true,true
+gradle,runtime.iris_version,,,1.12.4+26.4-fabric
+gradle,sodium_extra_allows,0.9.3,0.9.3,(blank)
+gradle,sodium_version_modrinth,,,mc26.4-0.9.4-fabric
+gradle,vivecraft_version,26.2-1.3.12-fabric,26.2-1.3.12-fabric,26.2-1.3.12-fabric
+mixin,me.cortex.voxy.client.mixin.flashback.MixinFlashbackMeta,client,client,client
+mixin,me.cortex.voxy.client.mixin.flashback.MixinFlashbackRecorder,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.CustomUniformsAccessor,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.DepthTransformerAccessor,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.IrisRenderingPipelineAccessor,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinCustomUniforms,,,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinIris,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinIrisRenderingPipeline,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinIrisSamplers,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinLevelRenderer,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinMatrixUniforms,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinProgramSet,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinShaderPackSourceNames,client,client,client
+mixin,me.cortex.voxy.client.mixin.iris.MixinStandardMacros,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.AccessorBlockBehaviour,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.AccessorGlDevice,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.GpuDeviceAccessor,,client,
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinAtmosphericFogEnvironment,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinClientChunkCache,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinClientLevel,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinDebugScreenEntries,,client,
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinDebugScreenEntryList,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinFogRenderer,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinFrontendGpuDevice,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinFrontendRenderPass,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinLevelExtractor,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinLevelRenderer,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinRenderSystem,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinTerrainRenderPasses,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinVulkanBackend,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinVulkanDevice,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.MixinVulkanRenderPass,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.session.MixinClientPacketListener,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.session.MixinMinecraft,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.session.MixinRealmsServer,,,client
+mixin,me.cortex.voxy.client.mixin.minecraft.util.MixinBlockableEventLoop,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.util.MixinClientCommonPacketListenerImpl,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.util.MixinGPUSelect,client,client,client
+mixin,me.cortex.voxy.client.mixin.minecraft.util.MixinGlDebug,client,client,client
+mixin,me.cortex.voxy.client.mixin.nvidium.MixinRenderPipeline,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.AccessorChunkTracker,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.AccessorSodiumWorldRenderer,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.MixinChunkJobQueue,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.MixinDefaultChunkRenderer,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.MixinFallbackVisibleChunkCollector,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.MixinRenderRegionManager,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.MixinRenderSectionManager,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.MixinSodiumWorldRenderer,client,client,client
+mixin,me.cortex.voxy.client.mixin.sodium.MixinVisibleChunkCollector,client,client,client
+mixin,me.cortex.voxy.commonImpl.mixin.chunky.MixinFabricWorld,mixins,mixins,mixins
+mixin,me.cortex.voxy.commonImpl.mixin.minecraft.MixinServerLevel,,,mixins
+mixin,me.cortex.voxy.commonImpl.mixin.minecraft.MixinWorld,mixins,mixins,mixins
+setting,dontUseSodiumBuilderThreads,boolean = false,boolean = false,boolean = false
+setting,enableRendering,boolean = true,boolean = true,boolean = true
+setting,enabled,boolean = true,boolean = true,boolean = true
+setting,endFogDistance,,,int = 0
+setting,fogMode,String,String,String
+setting,ingestEnabled,boolean = true,boolean = true,boolean = true
+setting,netherFogDistance,,,int = 0
+setting,sectionRenderDistance,float = 16,float = 16,float = 16
+setting,serviceThreads,"int = (int) Math.max(CpuLayout.getCoreCount()/1.5, 1)","int = (int) Math.max(CpuLayout.getCoreCount()/1.5, 1)","int = (int) Math.max(CpuLayout.getCoreCount()/1.5, 1)"
+setting,ssaoMode,String,String,String
+setting,subDivisionSize,float = 64,float = 64,float = DEFAULT_SUBDIVISION_SIZE
+system property,voxy.checkSSBOMaxSize,src/main/java/me/cortex/voxy/client/core/rendering/util/BufferArena.java#L13,src/main/java/me/cortex/voxy/client/core/rendering/util/BufferArena.java#L13,src/main/java/me/cortex/voxy/client/core/rendering/util/BufferArena.java#L13
+system property,voxy.debug,,,src/main/java/me/cortex/voxy/client/VoxyClient.java#L171 src/main/java/me/cortex/voxy/client/core/Gl41HiZ.java#L112 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L83 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L895 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L173 src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java#L47 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L40 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L49 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L58 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L69 src/main/java/me/cortex/voxy/client/mixin/iris/MixinProgramSet.java#L74
+system property,voxy.debugBiomeTint,,,src/main/java/me/cortex/voxy/client/core/model/ModelFactory.java#L149
+system property,voxy.debugBlockQuads,,,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L80
+system property,voxy.debugChunky,,,src/main/java/me/cortex/voxy/commonImpl/mixin/chunky/MixinFabricWorld.java#L47
+system property,voxy.debugDrawCounts,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L132
+system property,voxy.debugFaceIndex,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java#L264
+system property,voxy.debugFaceMask,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L119 src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java#L265
+system property,voxy.debugFaceMaskOffset,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L120
+system property,voxy.debugFaceMaskStats,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L257
+system property,voxy.debugFluid,,,src/main/java/me/cortex/voxy/client/core/model/ModelFactory.java#L815 src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L2661
+system property,voxy.debugFluidMarker,,,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L36 src/main/java/me/cortex/voxy/client/core/rendering/building/VoxyDebugFluidStats.java#L20 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L129
+system property,voxy.debugFluidStats,,,src/main/java/me/cortex/voxy/client/core/rendering/building/VoxyDebugFluidStats.java#L19
+system property,voxy.debugFogUnstretched,,,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L16
+system property,voxy.debugLight,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L112
+system property,voxy.debugNoChunkBound,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L262 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L336 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L367 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L395
+system property,voxy.debugNoDepthTest,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L493
+system property,voxy.debugNoStencil,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L494
+system property,voxy.debugOpaqueTint,,,src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L83
+system property,voxy.debugPassTint,,,src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L60
+system property,voxy.debugQuadCorners,,,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L71
+system property,voxy.debugQuadCounts,,,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L74
+system property,voxy.debugRecordAfterMainPass,,,src/main/java/me/cortex/voxy/client/mixin/minecraft/MixinTerrainRenderPasses.java#L45
+system property,voxy.debugTintOnly,,,src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L89
+system property,voxy.debugTranslucentTint,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L148 src/main/java/me/cortex/voxy/client/core/vk/render/VoxyDebugPassTint.java#L84
+system property,voxy.debugWaterAlpha,,,src/main/java/me/cortex/voxy/client/core/model/ModelFactory.java#L476
+system property,voxy.debugWaterFace,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L420
+system property,voxy.debugWaterInvisible,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L391
+system property,voxy.debugWaterNoBlend,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L101
+system property,voxy.debugWaterNoCull,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L122
+system property,voxy.debugWaterOnly,,,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L37 src/main/java/me/cortex/voxy/client/core/rendering/building/VoxyDebugFluidStats.java#L21 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L130
+system property,voxy.debugWaterTint,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L332 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L412 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L613
+system property,voxy.debugWaterTintByLevel,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L333 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L416 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L418
+system property,voxy.depthSampleCombinedView,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkViewport.java#L50
+system property,voxy.directDrawOpaque,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1080
+system property,voxy.directDrawTest,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L972
+system property,voxy.disableDistantShadows,,,src/main/java/me/cortex/voxy/client/core/Gl41PackLighting.java#L426 src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L64 src/main/java/me/cortex/voxy/client/core/vk/render/VkPackLighting.java#L49
+system property,voxy.disableIrisIntegration,,,src/main/java/me/cortex/voxy/client/core/Gl41VoxyFrame.java#L99 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L66 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L83 src/main/java/me/cortex/voxy/client/iris/VulkanVoxyFrame.java#L46
+system property,voxy.disablePackLighting,,,src/main/java/me/cortex/voxy/client/core/Gl41VoxyFrame.java#L100 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L65 src/main/java/me/cortex/voxy/client/core/util/IrisUtil.java#L84 src/main/java/me/cortex/voxy/client/core/vk/render/VkPackLighting.java#L44 src/main/java/me/cortex/voxy/client/mixin/iris/MixinIrisRenderingPipeline.java#L104
+system property,voxy.disableShadowMaps,,,src/main/java/me/cortex/voxy/client/iris/PackUniforms.java#L169
+system property,voxy.disableShadowOverlap,,,src/main/java/me/cortex/voxy/client/mixin/sodium/MixinRenderSectionManager.java#L46
+system property,voxy.disableTerrainShadows,,,src/main/java/me/cortex/voxy/client/core/TerrainShadowMap.java#L63
+system property,voxy.disableTransition,,,src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L150 src/main/java/me/cortex/voxy/client/core/vk/render/VkCompositor.java#L582
+system property,voxy.enableShaderDebugPrintf,src/main/java/me/cortex/voxy/client/core/rendering/util/PrintfDebugUtil.java#L12,src/main/java/me/cortex/voxy/client/core/rendering/util/PrintfDebugUtil.java#L12,src/main/java/me/cortex/voxy/client/core/TerrainDiagnostics.java#L7 src/main/java/me/cortex/voxy/client/core/rendering/util/PrintfDebugUtil.java#L12
+system property,voxy.ensureTrackedObjectsAreFreed,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L12,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L12,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L12
+system property,voxy.exclusiveLock,src/main/java/me/cortex/voxy/client/VoxyClient.java#L35,src/main/java/me/cortex/voxy/client/VoxyClient.java#L35,src/main/java/me/cortex/voxy/client/VoxyClient.java#L120 src/main/java/me/cortex/voxy/client/VoxyClient.java#L140 src/main/java/me/cortex/voxy/client/VoxyClient.java#L91
+system property,voxy.experimentalNativeVulkan,,,src/main/java/me/cortex/voxy/client/core/backend/VoxyGraphicsBackend.java#L99
+system property,voxy.flatWater,,,src/main/java/me/cortex/voxy/client/core/rendering/building/FlatWaterQuads.java#L26
+system property,voxy.flatWaterDepth,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L618
+system property,voxy.flatWaterFullscreen,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L609
+system property,voxy.flatWaterPass,,,src/main/java/me/cortex/voxy/client/core/rendering/building/FlatWaterQuads.java#L25
+system property,voxy.flatWaterStencil,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L622
+system property,voxy.forceGpuSelectionIndex,src/main/java/me/cortex/voxy/client/mixin/minecraft/util/MixinGPUSelect.java#L17,src/main/java/me/cortex/voxy/client/mixin/minecraft/util/MixinGPUSelect.java#L17,src/main/java/me/cortex/voxy/client/mixin/minecraft/util/MixinGPUSelect.java#L17
+system property,voxy.geometryBufferSizeOverrideMB,src/main/java/me/cortex/voxy/client/core/RenderResourceReuse.java#L122,src/main/java/me/cortex/voxy/client/core/RenderResourceReuse.java#L122,src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L46 src/main/java/me/cortex/voxy/client/core/RenderResourceReuse.java#L79 src/main/java/me/cortex/voxy/client/core/vk/render/VkRenderCore.java#L132
+system property,voxy.gl41,,,src/main/java/me/cortex/voxy/client/VoxyClient.java#L114
+system property,voxy.gl41HiZ,,,src/main/java/me/cortex/voxy/client/core/Gl41HiZ.java#L15
+system property,voxy.glDebug,src/main/java/me/cortex/voxy/client/core/gl/GlDebug.java#L8,src/main/java/me/cortex/voxy/client/core/gl/GlDebug.java#L8,src/main/java/me/cortex/voxy/client/core/TerrainDiagnostics.java#L5 src/main/java/me/cortex/voxy/client/core/gl/GlDebug.java#L8
+system property,voxy.gpuTimer,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkGpuTimer.java#L28
+system property,voxy.hierarchicalShaderDebug,src/main/java/me/cortex/voxy/client/core/rendering/hierachical/HierarchicalOcclusionTraverser.java#L36,src/main/java/me/cortex/voxy/client/core/rendering/hierachical/HierarchicalOcclusionTraverser.java#L36,src/main/java/me/cortex/voxy/client/core/TerrainDiagnostics.java#L6 src/main/java/me/cortex/voxy/client/core/rendering/hierachical/HierarchicalOcclusionTraverser.java#L36
+system property,voxy.hizCompare,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkHiZ.java#L34
+system property,voxy.hizSubgroup,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkHiZ.java#L30
+system property,voxy.opaqueNoDepth,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L352
+system property,voxy.opaqueWater,,,src/main/java/me/cortex/voxy/client/core/Gl41PackTargets.java#L141 src/main/java/me/cortex/voxy/client/core/Gl41TerrainRenderer.java#L240
+system property,voxy.patchVulkanDevice,,,src/main/java/me/cortex/voxy/client/core/vk/VulkanDevicePatcher.java#L45
+system property,voxy.sodiumCoverage,,,src/main/java/me/cortex/voxy/client/core/rendering/bounding/StreamedBoundStore.java#L16
+system property,voxy.standaloneTest,,,src/main/java/me/cortex/voxy/commonImpl/VoxyCommon.java#L19
+system property,voxy.trackBuffers,src/main/java/me/cortex/voxy/common/util/MemoryBuffer.java#L11,src/main/java/me/cortex/voxy/common/util/MemoryBuffer.java#L11,src/main/java/me/cortex/voxy/common/util/MemoryBuffer.java#L11
+system property,voxy.trackObjectAllocationStacks,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L13,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L13,src/main/java/me/cortex/voxy/common/util/TrackedObject.java#L13
+system property,voxy.translucentBehindWater,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1191
+system property,voxy.translucentDepthPass,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L1189
+system property,voxy.translucentHardcode,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L247
+system property,voxy.translucentNoSort,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L250
+system property,voxy.translucentPaintAll,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L327 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L389
+system property,voxy.translucentSkipBound,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L661
+system property,voxy.upstreamAO,,,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L15
+system property,voxy.upstreamConfig,,,src/main/java/me/cortex/voxy/client/config/VoxyConfig.java#L112
+system property,voxy.upstreamCutout,,,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L14
+system property,voxy.upstreamMipLight,,,src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L13
+system property,voxy.upstreamRendering,,,src/main/java/me/cortex/voxy/client/core/Gl41TerrainMesh.java#L51 src/main/java/me/cortex/voxy/common/RenderingPolicy.java#L11
+system property,voxy.verifyBuiltSectionOffsets,src/main/java/me/cortex/voxy/client/core/rendering/building/BuiltSection.java#L10,src/main/java/me/cortex/voxy/client/core/rendering/building/BuiltSection.java#L10,src/main/java/me/cortex/voxy/client/core/rendering/building/BuiltSection.java#L11
+system property,voxy.verifyMeshing,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L25,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L25,src/main/java/me/cortex/voxy/client/core/rendering/building/RenderDataFactory.java#L31
+system property,voxy.verifyNodeManager,src/main/java/me/cortex/voxy/client/core/rendering/hierachical/AsyncNodeManager.java#L49,src/main/java/me/cortex/voxy/client/core/rendering/hierachical/AsyncNodeManager.java#L49,src/main/java/me/cortex/voxy/client/core/rendering/hierachical/AsyncNodeManager.java#L50
+system property,voxy.verifyWorldSectionExecution,src/main/java/me/cortex/voxy/common/world/WorldSection.java#L16,src/main/java/me/cortex/voxy/common/world/WorldSection.java#L16,src/main/java/me/cortex/voxy/common/world/WorldSection.java#L16
+system property,voxy.vkSubgroupScan,,,src/main/java/me/cortex/voxy/client/core/vk/VkPrefixScan.java#L31
+system property,voxy.vkTraversal64,,,src/main/java/me/cortex/voxy/client/core/vk/VulkanContext.java#L92
+system property,voxy.waterBand,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L115
+system property,voxy.waterDepthBias,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L65
+system property,voxy.waterDepthBiasSlope,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L66
+system property,voxy.waterDepthEqual,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L495
+system property,voxy.waterDirectOut,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L444
+system property,voxy.waterFirstMip,,,src/main/java/me/cortex/voxy/common/world/other/Mipper.java#L18
+system property,voxy.waterFlatLight,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L430
+system property,voxy.waterForceCenter,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L301 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L775
+system property,voxy.waterForceVisible,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L228
+system property,voxy.waterInOpaque,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L82
+system property,voxy.waterNoBorder,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L432
+system property,voxy.waterNoFragmentReject,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L387
+system property,voxy.waterNoOcclusion,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTraversal.java#L106
+system property,voxy.waterOnce,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L535
+system property,voxy.waterScale100,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L302 src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L776
+system property,voxy.waterTopOnly,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L109
+system property,voxy.waterVanilla,,,src/main/java/me/cortex/voxy/client/core/vk/render/VkTerrainRenderer.java#L438
+translation,voxy.command.disabled,,,Enable Voxy and join a world before using this command.
+translation,voxy.command.no_region,,,No region folder was found for the current dimension.
+translation,voxy.command.reload_failed,,,Voxy could not open this world’s terrain cache. Check config.json and the game log.
+translation,voxy.command.singleplayer,,,This command requires a singleplayer world.
+translation,voxy.config.general,General,General,General
+translation,voxy.config.general.enabled,Enable Voxy,Enable Voxy,Enable Voxy
+translation,voxy.config.general.enabled.tooltip,Fully enables or disables voxy,Fully enables or disables voxy,Fully enables or disables voxy
+translation,voxy.config.general.endFogDistance,,,End fog distance
+translation,voxy.config.general.endFogDistance.tooltip,,,"Sets how far you can see before fog fully obscures terrain in the End, including during the dragon fight. Vanilla uses Minecraft's fog distance. Requires Fog only or Fog and fade."
+translation,voxy.config.general.environmental_fog,Fog and fade effect,Fog and fade effect,Fog and fade effect
+translation,voxy.config.general.environmental_fog.fade,Fade only,Fade only,Fade only
+translation,voxy.config.general.environmental_fog.fog,Fog only,Fog only,Fog only
+translation,voxy.config.general.environmental_fog.fog_and_fade,Fog and fade,Fog and fade,Fog and fade
+translation,voxy.config.general.environmental_fog.off,Off,Off,Off
+translation,voxy.config.general.environmental_fog.tooltip,Configures the environmental fog and fade effects,Configures the environmental fog and fade effects,Configures the environmental fog and fade effects
+translation,voxy.config.general.fogDistance.chunk,,,1 chunk
+translation,voxy.config.general.fogDistance.chunks,,,%s chunks
+translation,voxy.config.general.fogDistance.vanilla,,,Vanilla
+translation,voxy.config.general.ingest,Chunk Ingest,Chunk Ingest,Chunk Ingest
+translation,voxy.config.general.ingest.tooltip,Enables or disables voxies ability to convert new chunks into LoDs,Enables or disables voxies ability to convert new chunks into LoDs,Enables or disables voxies ability to convert new chunks into LoDs
+translation,voxy.config.general.netherFogDistance,,,Nether fog distance
+translation,voxy.config.general.netherFogDistance.tooltip,,,Sets how far you can see before fog fully obscures terrain in the Nether. Vanilla uses Minecraft's fog distance. Requires Fog only or Fog and fade.
+translation,voxy.config.general.renderDistance,Render distance,Render distance,Render distance
+translation,voxy.config.general.renderDistance.tooltip,Render distance of voxy in chunks,Render distance of voxy in chunks,Render distance of voxy in chunks
+translation,voxy.config.general.rendering,Voxy Rendering,Voxy Rendering,Voxy Rendering
+translation,voxy.config.general.rendering.tooltip,Enables or disables voxy rendering,Enables or disables voxy rendering,Enables or disables voxy rendering
+translation,voxy.config.general.serviceThreads,Service threads,Service threads,Service threads
+translation,voxy.config.general.serviceThreads.tooltip,Number of threads the ServiceThreadPool can use,Number of threads the ServiceThreadPool can use,Number of threads the ServiceThreadPool can use
+translation,voxy.config.general.ssao_mode,SSAO Mode,SSAO Mode,SSAO Mode
+translation,voxy.config.general.ssao_mode.auto,Auto,Auto,Auto
+translation,voxy.config.general.ssao_mode.basic,Basic,Basic,Basic
+translation,voxy.config.general.ssao_mode.best,Best,Best,Best
+translation,voxy.config.general.ssao_mode.better,Better,Better,Better
+translation,voxy.config.general.ssao_mode.tooltip,The mode used for screenspace ambient occlusion (Auto attempts to pick the best option while reducing performance impact),The mode used for screenspace ambient occlusion (Auto attempts to pick the best option while reducing performance impact),The mode used for screenspace ambient occlusion (Auto attempts to pick the best option while reducing performance impact)
+translation,voxy.config.general.subDivisionSize,Pixels^2 of subdivision size,Pixels^2 of subdivision size,Pixels^2 of subdivision size
+translation,voxy.config.general.subDivisionSize.tooltip,Maximum size in pixels (squared) of screenspace AABB before subdiving to smaller LoDs (Smaller being higher quality),Maximum size in pixels (squared) of screenspace AABB before subdiving to smaller LoDs (Smaller being higher quality),Maximum size in pixels (squared) of screenspace AABB before subdiving to smaller LoDs (Smaller being higher quality)
+translation,voxy.config.general.useSodiumBuilder,Use sodium threads,Use sodium threads,Use sodium threads
+translation,voxy.config.general.useSodiumBuilder.tooltip,"Uses sodium builder threads as part of voxys thread pool, can reduce stuttering and lag when moving quickly at high render distance","Uses sodium builder threads as part of voxys thread pool, can reduce stuttering and lag when moving quickly at high render distance","Uses sodium builder threads as part of voxys thread pool, can reduce stuttering and lag when moving quickly at high render distance"
+translation,voxy.config.rendering,Rendering,Rendering,Rendering
+translation,voxy.config.title,Voxy,Voxy,Voxy

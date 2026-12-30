@@ -9,7 +9,8 @@ repo = Path(__file__).resolve().parents[2]
 runs = repo.parent / 'runs'
 profiles = {}
 for stem in ('views', 'final-ocean-gl', 'final-ocean-vk', 'ref-b-ocean', 'switch-final',
-             'switch-cpu', 'gl-sdl', 'vulkan-scenes'):
+             'switch-cpu', 'gl-sdl', 'vulkan-scenes', 'integrated-views',
+             'integrated-ocean', 'integrated-switch'):
     profiles.update(json.loads((repo/'docs/parity'/f'windows-{stem}.json').read_text()))
 
 images = {}
@@ -32,6 +33,10 @@ def pair(group, left, right, prefix='tour'):
             note += ' · pose, weather or chunk counts differ'
         rows.append([group+' / '+right+' / '+label, left, right, a['sha256'], b['sha256'], note])
 
+for target in ['water-vkpolicy','water-glpolicy','water-gl','water-vk','water-cpu','water-validation']:
+    pair('4c553891 · 8 → 2 → 8', 'ref2', target, 'check')
+pair('4c553891 · shoreline', 'ref-ocean', 'water-ocean')
+pair('4c553891 · Iris', 'water-gl-switch', 'water-vk-switch')
 for target in ['final-policy', 'final-vkpolicy', 'final-gl', 'final-vk', 'final-cpu',
                'final-cpu-default', 'ref3', 'final-nvidium']:
     pair('8 → 2 → 8', 'ref2', target, 'check')
@@ -54,7 +59,7 @@ nav,header{display:flex;justify-content:space-between;gap:.5em;margin:1em 0;flex
 figure{position:relative;margin:0}img{width:100%;display:block}#b{position:absolute;inset:0}
 input{width:100%;accent-color:#64e5cd}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#aabec9}
 </style>
-<small>RTX 5090 &nbsp; / &nbsp; MINECRAFT 26.4 &nbsp; / &nbsp; e759e726</small>
+<small>RTX 5090 &nbsp; / &nbsp; MINECRAFT 26.4 &nbsp; / &nbsp; 4c553891 + earlier e759e726 trials</small>
 <h1>Voxy capture comparison</h1>
 <nav><button id="prev" aria-label="Previous">←</button><select id="scene" aria-label="Scene"></select>
 <button id="next" aria-label="Next">→</button></nav>
@@ -62,7 +67,8 @@ input{width:100%;accent-color:#64e5cd}pre{white-space:pre-wrap;overflow-wrap:any
 <figure><img id="a" alt="Left capture"><img id="b" alt="Right capture"></figure>
 <input id="split" aria-label="Split position" type="range" value="50">
 <p>Drag to compare original PNGs. Counts use the largest absolute RGB channel difference.
-The extended tour includes newly generated terrain. Iris compares two port renderers.</p>
+Unprefixed comparisons use e759e726. The extended tour includes newly generated terrain.
+Iris compares two port renderers.</p>
 <details><summary>PNG SHA-256</summary><pre id="hash"></pre></details>
 <script>
 const rows=ROWS, images=IMAGES, el=id=>document.getElementById(id), menu=el('scene')

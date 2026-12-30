@@ -1,0 +1,530 @@
+{
+  "bench-ref": {
+    "metrics": {
+      "seconds": 44.894343200000094,
+      "loader_to_player_s": 12,
+      "server_to_player_s": 1,
+      "nmt_committed_exit": 2281525546,
+      "sha256": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0",
+      "geometry_bytes": 1073741824,
+      "frames": 36836,
+      "fps": 1270.16,
+      "low1": 221.19,
+      "frame_ms_p50_p95_p99_max": [
+        0.714,
+        1.034,
+        1.535,
+        179.698
+      ],
+      "over50ms": 3,
+      "exit_hash": "29f2868f3a3a372bcb3ee47b1698d7c922ed055535d55a92630c883466a7ced4",
+      "worst_intervals": {
+        "ridge": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 59.22
+        },
+        "short": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 179.698
+        },
+        "restored": {
+          "frame_index": 60,
+          "start_ms": 42.834,
+          "duration_ms": 129.633
+        }
+      },
+      "process_cpu_percent": {
+        "mean": 299.91,
+        "peak": 2035.5
+      },
+      "gpu_percent": {
+        "mean": 43.91,
+        "peak": 73.0
+      },
+      "rss_bytes": {
+        "mean": 2356039013.21,
+        "peak": 3107876864.0
+      },
+      "system_used_bytes": {
+        "mean": 35870869265.86,
+        "peak": 36743987200.0
+      },
+      "device_used_mib": {
+        "mean": 7484.81,
+        "peak": 7802.0
+      }
+    },
+    "route": {
+      "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+      "commit": "1db539c05e86e9d655f4ba4af1a349ef239c938f",
+      "mods": {
+        "fabric-api-0.169.0+26.3.jar": "d8d7182b2228979ba75efcbcb5610112d95a2035d0f682394b2d5ac0cfccee0b",
+        "route.jar": "58597100cd40011a1d558714fde69fd444a983c17f9f87e05fa68599022b607f",
+        "sodium-mc26.3-0.9.4-fabric.jar": "eaabe835d00c45d27fecdaeb41f4a1d8b2152882619f8732b0f4a8c79667462f",
+        "voxy-0.2.21-beta-1db539c.jar": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0"
+      },
+      "device": "NVIDIA GeForce RTX 5090/PCIe/SSE2 (NVIDIA Corporation)",
+      "backend": "OpenGL, using drivers: 3.3.0 NVIDIA 621.47",
+      "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+      "log": "26c9f1d58fcd26b71d8db04257793f020999c88a9e696ee7f3b584d88fb56e65",
+      "inputs": "305cdfa75acda907b7e3f3aac0faf5081e1c04b1b254a6bcf70f982631d801fd",
+      "samples": "0025ec00b18b362db0bbc9d15efc8dafcae53e1c934fe5582f607fc255bf266b",
+      "peak": {
+        "seconds": 43.859,
+        "process_cpu_percent": 2035.5,
+        "rss_bytes": 3107876864.0,
+        "system_used_bytes": 36743987200.0,
+        "gpu_percent": 73.0,
+        "device_used_mib": 7802.0
+      },
+      "views": {
+        "ridge": {
+          "sha256": "4eb3a5e5307e85c92ebae94fc4d5a76572a251258096d1167b2d37d34ac6a1eb",
+          "pixels_gt32": 0,
+          "pixels_gt1": 0,
+          "mean_abs_rgb": 0.0,
+          "frames": 18100,
+          "fps": 1206.63,
+          "low1": 205.34,
+          "ms_p50_p95_p99_max": [
+            0.7458,
+            1.1073,
+            1.9162,
+            59.2201
+          ],
+          "over50ms": 1
+        },
+        "short": {
+          "sha256": "4d76355a298fd99cb00795bdec44a80ec27742a882aae76032c24e577b82bfd5",
+          "pixels_gt32": 0,
+          "pixels_gt1": 0,
+          "mean_abs_rgb": 0.0,
+          "frames": 9705,
+          "fps": 1386.39,
+          "low1": 278.03,
+          "ms_p50_p95_p99_max": [
+            0.6786,
+            0.889,
+            1.1427,
+            179.6984
+          ],
+          "over50ms": 1
+        },
+        "restored": {
+          "sha256": "b7abad00e7f4afc962dc9eac0214a4a90f166590de75e92c147c99ed3fcc044a",
+          "pixels_gt32": 0,
+          "pixels_gt1": 0,
+          "mean_abs_rgb": 0.0,
+          "frames": 9031,
+          "fps": 1290.04,
+          "low1": 243.1,
+          "ms_p50_p95_p99_max": [
+            0.7077,
+            0.997,
+            1.2551,
+            129.6334
+          ],
+          "over50ms": 1
+        }
+      }
+    }
+  },
+  "timed-gl": {
+    "metrics": {
+      "seconds": 45.936447600000065,
+      "loader_to_player_s": 12,
+      "server_to_player_s": 1,
+      "nmt_committed_exit": 2872313749,
+      "sha256": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911",
+      "geometry_bytes": 1073741824,
+      "frames": 32063,
+      "fps": 1105.55,
+      "low1": 185.87,
+      "frame_ms_p50_p95_p99_max": [
+        0.821,
+        1.176,
+        1.717,
+        205.79
+      ],
+      "over50ms": 3,
+      "exit_hash": "c2a0d3402cdab9c8ba4e2af04971342f7a4aa6bc6dadb9411737e96360fe0a54",
+      "worst_intervals": {
+        "ridge": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 51.685
+        },
+        "short": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 205.79
+        },
+        "restored": {
+          "frame_index": 22,
+          "start_ms": 24.152,
+          "duration_ms": 143.389
+        }
+      },
+      "process_cpu_percent": {
+        "mean": 302.47,
+        "peak": 1795.1
+      },
+      "gpu_percent": {
+        "mean": 40.07,
+        "peak": 72.0
+      },
+      "rss_bytes": {
+        "mean": 2675891758.55,
+        "peak": 3620896768.0
+      },
+      "system_used_bytes": {
+        "mean": 35403784750.55,
+        "peak": 36337745920.0
+      },
+      "device_used_mib": {
+        "mean": 7588.91,
+        "peak": 7919.0
+      }
+    },
+    "route": {
+      "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+      "commit": "4c553891d4efeeac4c40cf08c532af470e0ca3e5",
+      "mods": {
+        "fabric-api-0.169.3+26.4.jar": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926",
+        "route.jar": "0a4bcd48ca97977a7d6018c5b9ab8a4343c57556af04d2ad9eea889028b8b050",
+        "sodium-mc26.4-0.9.4-fabric.jar": "bc0ba7ee823b83b141064d7cc6a6c4ad1c364675ca9004d0bfa39dcb3e1004ce",
+        "voxy-0.2.21-beta-4c55389.jar": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911"
+      },
+      "device": "NVIDIA GeForce RTX 5090/PCIe/SSE2 (NVIDIA Corporation)",
+      "backend": "OpenGL, using drivers: 3.3.0 NVIDIA 621.47",
+      "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+      "log": "afcae6f7b56e1a8909b3c7ee731b62efa45c713bdc29798708df81393d3b260b",
+      "inputs": "00f0fafb59c0c4883ea7aa74633c1d37869edf966868e91b6b4d933640ed633e",
+      "samples": "606c437349aa42fc75fd1e21312e8fafd70e8e8f197c0d94d570fcf658292441",
+      "peak": {
+        "seconds": 44.893,
+        "process_cpu_percent": 1795.1,
+        "rss_bytes": 3620896768.0,
+        "system_used_bytes": 36337745920.0,
+        "gpu_percent": 72.0,
+        "device_used_mib": 7919.0
+      },
+      "views": {
+        "ridge": {
+          "sha256": "d04f113acffc3106f7a4fb38e27aab33ede66bbf0a3976b4a6afde3dfb8c523b",
+          "pixels_gt32": 102,
+          "pixels_gt1": 1406,
+          "mean_abs_rgb": 0.0213,
+          "frames": 16610,
+          "fps": 1107.31,
+          "low1": 177.25,
+          "ms_p50_p95_p99_max": [
+            0.8111,
+            1.1913,
+            2.0965,
+            51.6854
+          ],
+          "over50ms": 1
+        },
+        "short": {
+          "sha256": "ae8013a4218b4c899a58f329395b65d13e9e921784ac85baa2ba1630ba6c05ca",
+          "pixels_gt32": 1185,
+          "pixels_gt1": 8295,
+          "mean_abs_rgb": 0.22764,
+          "frames": 7871,
+          "fps": 1124.37,
+          "low1": 204.92,
+          "ms_p50_p95_p99_max": [
+            0.8352,
+            1.1414,
+            1.4628,
+            205.7901
+          ],
+          "over50ms": 1
+        },
+        "restored": {
+          "sha256": "e1f8e91a50a4252cbd591eef2bb1106bb7fbd4a76c5d6734ee7e4c850da6d136",
+          "pixels_gt32": 102,
+          "pixels_gt1": 669,
+          "mean_abs_rgb": 0.01916,
+          "frames": 7582,
+          "fps": 1082.96,
+          "low1": 201.39,
+          "ms_p50_p95_p99_max": [
+            0.8484,
+            1.1873,
+            1.6013,
+            143.3891
+          ],
+          "over50ms": 1
+        }
+      }
+    }
+  },
+  "timed-vk": {
+    "metrics": {
+      "seconds": 46.07035189999988,
+      "loader_to_player_s": 12,
+      "server_to_player_s": 1,
+      "nmt_committed_exit": 2599408685,
+      "sha256": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911",
+      "geometry_bytes": 1073741824,
+      "frames": 63934,
+      "fps": 2204.51,
+      "low1": 282.58,
+      "frame_ms_p50_p95_p99_max": [
+        0.374,
+        0.882,
+        1.461,
+        291.938
+      ],
+      "over50ms": 2,
+      "exit_hash": "0de992877c6b976390cf90a47ccb71fdc52abb761e9773f6aaab36923e0f13ff",
+      "worst_intervals": {
+        "ridge": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 44.352
+        },
+        "short": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 291.938
+        },
+        "restored": {
+          "frame_index": 59,
+          "start_ms": 24.2,
+          "duration_ms": 220.654
+        }
+      },
+      "process_cpu_percent": {
+        "mean": 326.19,
+        "peak": 1902.3
+      },
+      "gpu_percent": {
+        "mean": 45.0,
+        "peak": 76.0
+      },
+      "rss_bytes": {
+        "mean": 2440261538.91,
+        "peak": 3223003136.0
+      },
+      "system_used_bytes": {
+        "mean": 35257366993.45,
+        "peak": 36127711232.0
+      },
+      "device_used_mib": {
+        "mean": 8398.57,
+        "peak": 9059.0
+      }
+    },
+    "route": {
+      "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+      "commit": "4c553891d4efeeac4c40cf08c532af470e0ca3e5",
+      "mods": {
+        "fabric-api-0.169.3+26.4.jar": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926",
+        "route.jar": "40d0eb9d34eaec926cefab45ea7d861fc6b233f7879f49fbdfc43a3c307ecfbe",
+        "sodium-mc26.4-0.9.4-fabric.jar": "bc0ba7ee823b83b141064d7cc6a6c4ad1c364675ca9004d0bfa39dcb3e1004ce",
+        "voxy-0.2.21-beta-4c55389.jar": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911"
+      },
+      "device": "NVIDIA GeForce RTX 5090 (NVIDIA)",
+      "backend": "Vulkan, using drivers: 1.4.357 NVIDIA 621.47",
+      "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+      "log": "18c192e72613b7a86658464d3482fc9181765be9d619accf6ef30e35ff3451ef",
+      "inputs": "23fb6f91f54a2fa679b9b6165dfd1b1bab0586926846861dd630c111f03b10d0",
+      "samples": "990178d2ea91fc1da32e27e5ba1a0af894c9afb99f2d5c2783443ef6a1de099f",
+      "peak": {
+        "seconds": 45.028,
+        "process_cpu_percent": 1902.3,
+        "rss_bytes": 3223003136.0,
+        "system_used_bytes": 36127711232.0,
+        "gpu_percent": 76.0,
+        "device_used_mib": 9059.0
+      },
+      "views": {
+        "ridge": {
+          "sha256": "a42b321792d99ce242b3502c8eec76864fca3f22546df9e650707540bb6a085b",
+          "pixels_gt32": 23541,
+          "pixels_gt1": 124878,
+          "mean_abs_rgb": 5.58268,
+          "frames": 31827,
+          "fps": 2121.78,
+          "low1": 288.51,
+          "ms_p50_p95_p99_max": [
+            0.3959,
+            0.864,
+            1.4267,
+            44.3522
+          ],
+          "over50ms": 0
+        },
+        "short": {
+          "sha256": "99165e2bcf8fd8ab3342e8f8475a1800c50344c9e6e7db42b49971a1d40eeda8",
+          "pixels_gt32": 27752,
+          "pixels_gt1": 124880,
+          "mean_abs_rgb": 5.73869,
+          "frames": 16374,
+          "fps": 2338.82,
+          "low1": 261.97,
+          "ms_p50_p95_p99_max": [
+            0.3294,
+            1.0747,
+            1.5911,
+            291.9384
+          ],
+          "over50ms": 1
+        },
+        "restored": {
+          "sha256": "7d6e5c5772832d639f67815fe432db10db76fc98335cb55fa679160f2f44a86d",
+          "pixels_gt32": 23541,
+          "pixels_gt1": 124878,
+          "mean_abs_rgb": 5.57797,
+          "frames": 15733,
+          "fps": 2247.44,
+          "low1": 308.82,
+          "ms_p50_p95_p99_max": [
+            0.3697,
+            0.8034,
+            1.1816,
+            220.6544
+          ],
+          "over50ms": 1
+        }
+      }
+    }
+  },
+  "bench-ref2": {
+    "metrics": {
+      "seconds": 44.89732670000012,
+      "loader_to_player_s": 11,
+      "server_to_player_s": 1,
+      "nmt_committed_exit": 2290712232,
+      "sha256": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0",
+      "geometry_bytes": 1073741824,
+      "frames": 36572,
+      "fps": 1261.06,
+      "low1": 227.54,
+      "frame_ms_p50_p95_p99_max": [
+        0.722,
+        1.042,
+        1.606,
+        167.597
+      ],
+      "over50ms": 2,
+      "exit_hash": "189d8ea084ac1a1655c4631b0691318b99ea6a66ea76992397f5b9978ffb2fda",
+      "worst_intervals": {
+        "ridge": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 47.838
+        },
+        "short": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 167.597
+        },
+        "restored": {
+          "frame_index": 29,
+          "start_ms": 24.744,
+          "duration_ms": 118.124
+        }
+      },
+      "process_cpu_percent": {
+        "mean": 304.03,
+        "peak": 1870.4
+      },
+      "gpu_percent": {
+        "mean": 43.77,
+        "peak": 73.0
+      },
+      "rss_bytes": {
+        "mean": 2337931740.28,
+        "peak": 3036680192.0
+      },
+      "system_used_bytes": {
+        "mean": 36195872768.0,
+        "peak": 36924297216.0
+      },
+      "device_used_mib": {
+        "mean": 7702.84,
+        "peak": 8075.0
+      }
+    },
+    "route": {
+      "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+      "commit": "1db539c05e86e9d655f4ba4af1a349ef239c938f",
+      "mods": {
+        "fabric-api-0.169.0+26.3.jar": "d8d7182b2228979ba75efcbcb5610112d95a2035d0f682394b2d5ac0cfccee0b",
+        "route.jar": "ec0169670327ca92489b4e8c10298794eef798764f804167765ac5f661f38431",
+        "sodium-mc26.3-0.9.4-fabric.jar": "eaabe835d00c45d27fecdaeb41f4a1d8b2152882619f8732b0f4a8c79667462f",
+        "voxy-0.2.21-beta-1db539c.jar": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0"
+      },
+      "device": "NVIDIA GeForce RTX 5090/PCIe/SSE2 (NVIDIA Corporation)",
+      "backend": "OpenGL, using drivers: 3.3.0 NVIDIA 621.47",
+      "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+      "log": "f5c2a7dfe79ce0f73b5904bb9a41183be7435bee9fc06d666a8e8ae070f10e90",
+      "inputs": "4a522a42109d496abb95c6951e087c80c938708907352ac6346fb80ee3e3b96a",
+      "samples": "893aa7da57652359c24f0231ec450b13d8f24c7fdcd10c69234cea334b921c50",
+      "peak": {
+        "seconds": 43.852,
+        "process_cpu_percent": 1870.4,
+        "rss_bytes": 3036680192.0,
+        "system_used_bytes": 36924297216.0,
+        "gpu_percent": 73.0,
+        "device_used_mib": 8075.0
+      },
+      "views": {
+        "ridge": {
+          "sha256": "bdd7ee7d9e4ccb7abe5f0186b86ac96b744a6900cb904a75ac64a604e0ad3278",
+          "pixels_gt32": 0,
+          "pixels_gt1": 0,
+          "mean_abs_rgb": 8e-05,
+          "frames": 18088,
+          "fps": 1205.85,
+          "low1": 214.86,
+          "ms_p50_p95_p99_max": [
+            0.7547,
+            1.0884,
+            1.9487,
+            47.838
+          ],
+          "over50ms": 0
+        },
+        "short": {
+          "sha256": "04989dc307e2ffc08388f1562cc147aab0077501cc2dd8ff276cc9aee28a3224",
+          "pixels_gt32": 0,
+          "pixels_gt1": 4,
+          "mean_abs_rgb": 0.00092,
+          "frames": 9622,
+          "fps": 1374.43,
+          "low1": 269.34,
+          "ms_p50_p95_p99_max": [
+            0.6777,
+            0.9486,
+            1.2088,
+            167.5967
+          ],
+          "over50ms": 1
+        },
+        "restored": {
+          "sha256": "b7abad00e7f4afc962dc9eac0214a4a90f166590de75e92c147c99ed3fcc044a",
+          "pixels_gt32": 0,
+          "pixels_gt1": 0,
+          "mean_abs_rgb": 0.0,
+          "frames": 8862,
+          "fps": 1265.97,
+          "low1": 249.24,
+          "ms_p50_p95_p99_max": [
+            0.7168,
+            1.0301,
+            1.2725,
+            118.1235
+          ],
+          "over50ms": 1
+        }
+      }
+    }
+  }
+}

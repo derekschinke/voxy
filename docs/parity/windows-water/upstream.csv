@@ -1,0 +1,28 @@
+Path,IDs,Upstream change,Port review
+gradle.properties,bu01 bu02 bu03 bu04 bu05 in34 in35,"26.4, Loader 0.20.1, API 0.169.2, Sodium 0.9.4, Mod Menu rc.1 and Lithium 0.27.0","Same game and Loader, newer Fabric API and Loom. Iris 1.12.4 replaces the incompatible 26.3 compile pin."
+src/main/java/me/cortex/voxy/client/DebugEntries.java,co32 co34 in47,"ResourceKey fields, WritableRegistry registration and priority version line",Priority line and dual GPU_DEBUG descriptors. Java source callers use GPU_DEBUG_KEY for ResourceKey.
+src/main/java/me/cortex/voxy/client/VoxyClient.java,in01 co32,Register during debug registry bootstrap,Register during Fabric client initialization while registry is open.
+src/main/java/me/cortex/voxy/client/VoxyClientInstance.java,in13 in14 in17,Supply key and dimension to storage,Supply both. upstreamWorldPaths opts into seedless subdirectories when no alias or override applies.
+src/main/java/me/cortex/voxy/client/VoxyCommands.java,co22,"Match substrings following dot, underscore or slash",Includes dotted names and shared path checks.
+src/main/java/me/cortex/voxy/client/VoxyDebugScreenEntry.java,co33,Titled instance and renderer groups,Both titles restored.
+src/main/java/me/cortex/voxy/client/core/VoxyRenderSystem.java,re10 in03,Per-device GL state with two calls absent from Minecraft 26.4,GlState unwraps the frontend. Separate Vulkan path. Reference cannot compile those GL calls.
+src/main/java/me/cortex/voxy/client/core/model/ModelStore.java,mo02 mo13,Sampler maximum set to mip count,Clamp to last valid level at count minus one.
+src/main/java/me/cortex/voxy/client/core/model/bakery/ReuseVertexConsumer.java,mo05 mo22 mo28,Use default metadata for materialless quads,Accept absent material and preserve fallback metadata.
+src/main/java/me/cortex/voxy/client/core/model/bakery/SoftwareModelTextureBakery.java,mo02 mo28 mo29,TextureResources and offset fluid quads,Read atlas by backend and translate fluid vertices.
+src/main/java/me/cortex/voxy/client/mixin/minecraft/GpuDeviceAccessor.java,bu07 in03 in47,Accessor to FrontendGpuDevice.backend,MixinFrontendGpuDevice provides the same access under a different class name.
+src/main/java/me/cortex/voxy/client/mixin/minecraft/MixinClientLevel.java,in05 da38,Remove debug flag and seed from constructor hook,26.4 signature. Integrated worlds can still supply a local seed.
+src/main/java/me/cortex/voxy/client/mixin/minecraft/MixinDebugScreenEntries.java,bu07 co32,Inject registration at bootstrap tail,Client initializer registers entries instead. No second registration.
+src/main/java/me/cortex/voxy/client/mixin/minecraft/MixinDebugScreenEntryList.java,co32 co34,ResourceKey status lookup and version visibility,Version is added on visible overlays. Registry lookup forwards to GPU timer.
+src/main/java/me/cortex/voxy/client/mixin/minecraft/MixinFogRenderer.java,re43 re44,Receive boss fog boolean,Hook includes thickFog and additional dimension controls.
+src/main/java/me/cortex/voxy/client/mixin/minecraft/session/MixinMinecraft.java,re01 re02,Reject Vulkan at device creation,Permit Vulkan and retain OpenGL fallback.
+src/main/java/me/cortex/voxy/client/mixin/sodium/MixinDefaultChunkRenderer.java,in28 re04,Pass hasWaterMask to Sodium begin,Forward mask to Sodium in the override path.
+src/main/java/me/cortex/voxy/common/config/ConfigBuildCtx.java,in21 da18 da30,New world_dimension and world_key tokens,Expose both tokens and guard storage scope.
+src/main/java/me/cortex/voxy/common/config/storage/rocksdb/RocksDBStorageBackend.java,da23,Identity storage keys. Dead swizzle implementation disabled,Remove dead swizzle. Serializer selects key layout before database access.
+src/main/java/me/cortex/voxy/common/util/cpu/CpuLayout.java,da43 da44,Use oshi.ffm.SystemInfo,Compare CPU discovery and processor groups against the target OS.
+src/main/java/me/cortex/voxy/common/world/WorldEngine.java,da03 re11,Packed Y expands from 8 to 12 signed bits,26.4 CPU layout. Version constant bumped to 2. Old paths translate keys and payload headers.
+src/main/java/me/cortex/voxy/commonImpl/WorldIdentifier.java,in12 in13 in14 in15 in17 in47,No biome seed. Directory named by dimension and level key,Two constructors. Seeded paths remain default. Select upstreamWorldPaths for modern layout.
+src/main/java/me/cortex/voxy/commonImpl/importers/WorldImporter.java,da51 da53 da54,Lowercase status and support NOISE_BIOMES,Accept upgraded and modern sections including noise biomes. Test tall sections.
+src/main/java/me/cortex/voxy/commonImpl/mixin/minecraft/MixinWorld.java,in12 da38,Remove seed argument from level hook,Retain optional local identity in addition to seedless paths.
+src/main/resources/assets/voxy/shaders/lod/pos_util.glsl,da03 mo20 mo21 re11,Decode all 64 position bits,Use upstream decoder. Move high translucent counts to three spare pointer bits.
+src/main/resources/client.voxy.mixins.json,bu07,Register device and debug accessors,Alternative device accessor and Fabric registration.
+src/main/resources/voxy.accesswidener,bu09,Expose GlTexture and GlDevice,Use accessors instead of requiring both concrete GL classes to be public.

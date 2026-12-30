@@ -1,5 +1,10 @@
 # Voxy 26.4 parity checkpoint
 
+**Integrated build 4c553891.** The [water and configuration follow-up](windows-water.md)
+supersedes the earlier package. See its [renderer matrix](windows-water/summary.md),
+[333 features](windows-water/features.csv), [3,996 cases](windows-water/cases.csv)
+and [evidence manifest](windows-water/evidence.json). It remains experimental.
+
 **Windows RTX 5090 checkpoint.** See the [native report](windows-native.md), [case matrix](windows/summary.md), [storage trials](windows-storage.md) and [Windows runner](../../tools/windows/README.md). The tested Minecraft 26.4 build remains experimental.
 
 **Earlier Mac candidate.** Read the [verification report](current-results.md) and [updated case index](current-cases.csv) for local build `13880c95`. Native graphics verification is still open. The links in this review use the surrounding verification workspace. Generated historical indexes use the original checkout layout.

@@ -1,0 +1,959 @@
+{
+  "commands": {
+    "integrated-gl": {
+      "backend": "opengl",
+      "cache": "voxy/6bd294aa5ce95cf44652c4ae8fcb922f/storage/CURRENT",
+      "cancelled_chunks": [
+        0,
+        56
+      ],
+      "completed_chunks": [
+        380,
+        380,
+        380,
+        380,
+        380,
+        769,
+        1
+      ],
+      "dispatch": [
+        "import cancel status=1",
+        "import distant_horizons missing.sqlite status=1",
+        "import world \"Test World\" status=0",
+        "import current status=1",
+        "import cancel status=0",
+        "import cancel status=1",
+        "import world \"Test World\" status=0",
+        "reload status=0",
+        "debug verifyTLNChildMask false status=0",
+        "import raw \"saves/Test World/region\" status=0",
+        "import bobby fixture status=0",
+        "import zip fixture.zip status=0",
+        "import zip fixture.zip \"sample/region\" status=0",
+        "import current status=0",
+        "import distant_horizons fixture.sqlite status=0",
+        "import current status=0",
+        "reload status=0",
+        "import cancel status=1"
+      ],
+      "jar_sha256": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911",
+      "log_sha256": "be591d03163f8142fe147e0958cd56fa6b9b009ff858ed98b7a4992342baa39d",
+      "region_sha256": "29e01ee6465a5cf03c14780db516d5e0159756b29ac4cd61d4f9a603db58f175",
+      "reopened_occupied": 607,
+      "shutdowns": 3,
+      "sqlite_sha256": "cb794838e52a1e9fca32488adec8c846104734767ad6b9a91579c64ec9e92a92"
+    },
+    "integrated-vk": {
+      "backend": "vulkan",
+      "cache": "voxy/overworld/overworld/storage/CURRENT",
+      "cancelled_chunks": [
+        0,
+        113
+      ],
+      "completed_chunks": [
+        380,
+        380,
+        380,
+        380,
+        380,
+        1293,
+        1
+      ],
+      "dispatch": [
+        "import cancel status=1",
+        "import distant_horizons missing.sqlite status=1",
+        "import world \"Test World\" status=0",
+        "import current status=1",
+        "import cancel status=0",
+        "import cancel status=1",
+        "import world \"Test World\" status=0",
+        "reload status=0",
+        "debug verifyTLNChildMask false status=0",
+        "import raw \"saves/Test World/region\" status=0",
+        "import bobby fixture status=0",
+        "import zip fixture.zip status=0",
+        "import zip fixture.zip \"sample/region\" status=0",
+        "import current status=0",
+        "import distant_horizons fixture.sqlite status=0",
+        "import current status=0",
+        "reload status=0",
+        "import cancel status=1"
+      ],
+      "jar_sha256": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911",
+      "log_sha256": "5e38535a6eeb494539f34b3f7ae0c71742ca89031d557b326715d9e69153916b",
+      "region_sha256": "29e01ee6465a5cf03c14780db516d5e0159756b29ac4cd61d4f9a603db58f175",
+      "reopened_occupied": 607,
+      "shutdowns": 3,
+      "sqlite_sha256": "cb794838e52a1e9fca32488adec8c846104734767ad6b9a91579c64ec9e92a92"
+    }
+  },
+  "dev": "62d5ef5d1c7b9120595c85d3d42fbd846db37a1b",
+  "fluid_faces": {
+    "metrics": [
+      "ridge pixels over 32 83 -> 3 mean max-channel error 0.03194 0.02136",
+      "short pixels over 32 161 -> 75 mean max-channel error 0.09248 0.06939",
+      "restored pixels over 32 83 -> 3 mean max-channel error 0.03469 0.01536"
+    ],
+    "previous": "3ad2709d46cb89a30fe59bd82d2af7d29a04945e3a4c434d1da7a0cb8f2ae974",
+    "reference": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0",
+    "route": "water-vkpolicy"
+  },
+  "menu": {
+    "factory": "1556b864c7b71a45eac21b7b9d38ae5888f86e6de8ed4b7c8cac7ea00f9c1835",
+    "opening": "a8f9abe0027a32f30b357bf620deef807dbf9d92f1c564cccdfe777596be6fb7"
+  },
+  "original": "1db539c05e86e9d655f4ba4af1a349ef239c938f",
+  "original_sha256": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0",
+  "package": {
+    "breaks": {
+      "iris": "<1.12.3",
+      "voxyworldgenv2": "=2.2.2"
+    },
+    "depends": {
+      "fabric-api": ">=0.91.1",
+      "fabricloader": ">=0.14.22",
+      "minecraft": [
+        ">=26.4- <=26.4",
+        "~26.4"
+      ],
+      "sodium": [
+        ">=0.9.4- <=0.9.4"
+      ]
+    },
+    "nested": {
+      "META-INF/jars/commons-pool2-2.12.0.jar": "20d4f943a6d018b0e3c62ede84ce89a785e34ceb5d0155789c3e61f6e78a2c8d",
+      "META-INF/jars/dummyprovider.jar": "7605bd2ecace2decf7006cf3370b23b877cc74519b17880df6414acff1e1cc3d",
+      "META-INF/jars/jedis-5.1.0.jar": "677988068e3b1f0ace8e47bd4478f1d2b3140f93d7fa18087fdc56e9ddcf60a4",
+      "META-INF/jars/lwjgl-lmdb-3.4.1-natives-linux.jar": "0281b9f559ed50e49786e722fcc1fe0df4b9b50d1685fb9ff1624d24628649f5",
+      "META-INF/jars/lwjgl-lmdb-3.4.1-natives-macos-arm64.jar": "9dda77769d3291206068399075885e0a4e58d480e5033418d9e546d6766cadf7",
+      "META-INF/jars/lwjgl-lmdb-3.4.1-natives-windows.jar": "ade650644bdec5c17e4d805beed5c3b0f3e5b4aecdf1e85521f61f65131f5d2e",
+      "META-INF/jars/lwjgl-lmdb-3.4.1.jar": "5bed44b45df09490c6309850506f345bbbae74b985ec0c215d2e2453c3c2fd3f",
+      "META-INF/jars/lwjgl-zstd-3.4.1-natives-linux.jar": "b4b21b49020bb8737245f263c2559ec8a7cb8912af499cae6c8419511555af97",
+      "META-INF/jars/lwjgl-zstd-3.4.1-natives-macos-arm64.jar": "b49dcb81473f6a2bd2554e71712c5472b64847352f4e2283c95f383832bab8f0",
+      "META-INF/jars/lwjgl-zstd-3.4.1-natives-windows.jar": "8eb5725e0ebee5fd6b5945bc86cd61898d50a4d02bdcd928575fdd75d8ad9b46",
+      "META-INF/jars/lwjgl-zstd-3.4.1.jar": "32cda10562bf1938c9b1493e37b91617d02b48427d70dd0c04889faa7d13581c",
+      "META-INF/jars/lz4-java-1.8.0.jar": "dd8b02512af33c0cf684f9b97fd5b893cd68739ce0fa7d231418df4198abab72",
+      "META-INF/jars/rocksdbjni-10.2.1.jar": "6a16f390b3d1c3b303a35c433a563c14ed1f154b8501328efd1a70346c8298c3",
+      "META-INF/jars/sqlite-jdbc-3.49.1.0.jar": "35e7a112d748c2bc34253db697efa5e82cad36c47da44dff8c60d9ffa0848b86",
+      "META-INF/jars/xz-1.10.jar": "12b4b007e6ea54692fa986f242be7f7085a34a4b7c68d3b29071ca3ed2e84469"
+    }
+  },
+  "regressions": {
+    "compile": "3319d985d705f5ac250de5fd4a51a0b57c3e8d7e74a9558a7b3c58bf172bc2a8",
+    "java": "openjdk version \"25\" 2025-09-16 LTS\nOpenJDK Runtime Environment Temurin-25+36 (build 25+36-LTS)\nOpenJDK 64-Bit Server VM Temurin-25+36 (build 25+36-LTS, mixed mode, sharing)",
+    "revision": "4c553891d4efeeac4c40cf08c532af470e0ca3e5",
+    "runtime": "cb45e84d692aae9f67d7ee7441cd10af29d549c9a437bc74c9ca398092f81b48",
+    "sha256": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911"
+  },
+  "render": {
+    "logs": {
+      "candidate-winner.log": "4ba0576aaf85afb607dffdd83afe9ed501323e11caae227e9777cd4d873f8524",
+      "candidate.log": "31e89ad83b92c5bf4708ff97bd78d3f3ed7fdfd75e4d50f6c0869d5dc3f5ca25",
+      "compile-reference.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "compile-voxy.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "cutout.log": "2e13ce41bff95fd364ff68a58522c22d5ac959b1b4a52f1cd19a083e5dee0803",
+      "fluid-winner.log": "5762411d3c96214bbfe0fcf71ad6e04b36ff157a235c900604ec622438552b09",
+      "fluid.log": "a858182483c0c8e7fe16e02a95e4eda65b06b30d1f0017d625a19b282d369f1c",
+      "policy.log": "09dc2eb2256807e5891c9c1339f5cd82c71d7805486cca2ddec15cded2a2661a",
+      "preset-override.log": "2e78440ba3962f0b02ac816bec0f1adbdd61609bc6ad9d92e69dc8bf0252b3b0",
+      "preset-winner.log": "5f8e24f435bf8090b61c891a48c93461c83539dd83e387b4574d45be38cad03c",
+      "reference-winner.log": "fc4bb6685df7fd59f60a8a5b9b4ef9e6a03f6aa47e8e39ccdf40dbf55ba2bb21",
+      "vulkan-default.log": "31a3b365c365073a8b5a3ba7f37fd016f475feab5bee0bb1827ba0ec2a60527f",
+      "vulkan-subgroup.log": "648728b686f4c4ae4b23e881abc820d13c42d24d367f4fe144df094b18480da2"
+    },
+    "manifest": "0788b5730cc5d380d5317239d565c54dc31adeeb3dd056ccd96b77dbc810c130",
+    "matched": {
+      "candidate.raw = preset-override.raw": "aff4e81874343e019fda81c7864d943cfb18207362c4e74f56622a3ce276fefe",
+      "fluid.selection = fluid-winner.selection": "62325b1c587ee5686845108dea9cccb0368c04236dc01389943d00deb21c25f4",
+      "reference-winner.common = candidate-winner.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+      "reference-winner.common = candidate.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+      "reference-winner.common = fluid-winner.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+      "reference-winner.common = fluid.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+      "reference-winner.common = preset-override.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+      "reference-winner.common = preset-winner.common": "035e8e7f337cbe1349901c11977b2bb4155425129389a731994163e9826567f7",
+      "reference-winner.model = candidate.model": "5cec733b1599b77b546cdc30b4e5c9344c3b4b3d816955dc474dfcf7d1a9aabf",
+      "reference-winner.raw = candidate-winner.raw": "737a3eaa57ebdc63e313c1a00c1c723ebe56588b91eb35f686336afb01214998",
+      "reference-winner.raw = preset-winner.raw": "737a3eaa57ebdc63e313c1a00c1c723ebe56588b91eb35f686336afb01214998",
+      "reference-winner.selection = candidate.selection": "60b6e2f5fb597dbf51ef11f88f8270ed8749b2d2e9962829bfda620cfa7d187d",
+      "reference-winner.selection = preset-winner.selection": "60b6e2f5fb597dbf51ef11f88f8270ed8749b2d2e9962829bfda620cfa7d187d"
+    }
+  },
+  "revision": "4c553891d4efeeac4c40cf08c532af470e0ca3e5",
+  "routes": {
+    "timed-gl": {
+      "files": {
+        "console.log": "afcae6f7b56e1a8909b3c7ee731b62efa45c713bdc29798708df81393d3b260b",
+        "exit.json": "c2a0d3402cdab9c8ba4e2af04971342f7a4aa6bc6dadb9411737e96360fe0a54",
+        "inputs.json": "00f0fafb59c0c4883ea7aa74633c1d37869edf966868e91b6b4d933640ed633e",
+        "screenshots/check-restored.png": "e1f8e91a50a4252cbd591eef2bb1106bb7fbd4a76c5d6734ee7e4c850da6d136",
+        "screenshots/check-ridge.png": "d04f113acffc3106f7a4fb38e27aab33ede66bbf0a3976b4a6afde3dfb8c523b",
+        "screenshots/check-short.png": "ae8013a4218b4c899a58f329395b65d13e9e921784ac85baa2ba1630ba6c05ca"
+      },
+      "geometry_bytes": [
+        1073741824,
+        1073741824,
+        1073741824
+      ],
+      "iris": "absent",
+      "pack": {},
+      "preset": false,
+      "renderer": "desktop-gl"
+    },
+    "timed-vk": {
+      "draw_markers": {
+        "opaque": 574,
+        "temporal": 572,
+        "translucent": 572
+      },
+      "files": {
+        "console.log": "18c192e72613b7a86658464d3482fc9181765be9d619accf6ef30e35ff3451ef",
+        "exit.json": "0de992877c6b976390cf90a47ccb71fdc52abb761e9773f6aaab36923e0f13ff",
+        "inputs.json": "23fb6f91f54a2fa679b9b6165dfd1b1bab0586926846861dd630c111f03b10d0",
+        "screenshots/check-restored.png": "7d6e5c5772832d639f67815fe432db10db76fc98335cb55fa679160f2f44a86d",
+        "screenshots/check-ridge.png": "a42b321792d99ce242b3502c8eec76864fca3f22546df9e650707540bb6a085b",
+        "screenshots/check-short.png": "99165e2bcf8fd8ab3342e8f8475a1800c50344c9e6e7db42b49971a1d40eeda8"
+      },
+      "geometry_bytes": [
+        1073741824,
+        1073741824,
+        1073741824
+      ],
+      "iris": "absent",
+      "pack": {},
+      "preset": false,
+      "renderer": "native-vulkan"
+    },
+    "water-cpu": {
+      "files": {
+        "console.log": "a44129769cb6ff3b1c96d412cadbb9716b3b1bedbede5a04c82c16555d461d47",
+        "exit.json": "1d5c74217ac9e8345ba7b0e31d6d6cf3d91683e2fe4c32fa735893ee5a5e62ce",
+        "inputs.json": "a89f69848ac3938e4cab24c5e6c386b6a9bbbd0aa8044a095e2445beeacede77",
+        "screenshots/check-restored.png": "45d3c4f0c07b1e91611a905c39b119da17287d7ca627f0218240d37a22013007",
+        "screenshots/check-ridge.png": "9dc0a3aa9a68f99b480b751384808da2a2b574b9af5ade83039f78efc1742390",
+        "screenshots/check-short.png": "1bb6c1f97188a0a4c1fafd5541d4273adf0c0c41bed606e4e5c6dd5bbc33b5fb"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": true,
+      "renderer": "windows-gl41"
+    },
+    "water-gl": {
+      "files": {
+        "console.log": "6cb55523dcebf5efc7f7e10c31f500764d28684b06a6fbcd6abfcd5b473578ca",
+        "exit.json": "259af9c3dc697970f4190529b87bef7e85ad162e6ef0c1a48376f4e2e6952b37",
+        "inputs.json": "fbf1d3ed9b984e57891ad5428253ec5ecab9b97e47582b86890976ca27808ef3",
+        "screenshots/check-restored.png": "0ed787fa4b87deab00607dbae942f74cc70b1488f70ba7ff953a823ed6ad214b",
+        "screenshots/check-ridge.png": "a2e05a3c074d4d553a515bcea33f8f45292fa4a3a977b0b7f049aa2f5eb376f5",
+        "screenshots/check-short.png": "9031753bc202140f4a3df76ff2d594a97c4dbd3226ab9ff3eb7206910891a8e2"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": false,
+      "renderer": "desktop-gl"
+    },
+    "water-gl-switch": {
+      "events": {
+        "again": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "bsl": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "disabled": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "off": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "reimagined": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "restored": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "short": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "unbound": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0"
+      },
+      "files": {
+        "console.log": "03b0c79bab0c568b24f2d1d4cc2acf44c1d74e45495bebe7e7eeeca1326fc2c0",
+        "exit.json": "d1eb05757913e720457dbc5955a960343294d3e5aba49408a300eb373d29e66a",
+        "inputs.json": "b3dff9e4373cbcdc6b69961baa81d1433c4169a052a0649d5f60307089331631",
+        "screenshots/tour-again.png": "48f20e12087b3fd045af4cac43b3399afda8ea41462b6987a20a7ac63c514896",
+        "screenshots/tour-bsl.png": "de0ac02a8ed3a9f459fb769ee825d1804a3acf93eead4e5cfff753d48a7cfdad",
+        "screenshots/tour-disabled.png": "9b878526561bed956925bbceedce7f8868f63741f8793f03ea3620d314a55b77",
+        "screenshots/tour-off.png": "6d5a9e7a0104d6405e3c26efedfd1cd1806c71517e2df61931210a2b0a88f2e6",
+        "screenshots/tour-reimagined.png": "e695cfa1f3db30c295dcdfd78e36a8bcb248b77cadedf484e2b95fcf6a749c79",
+        "screenshots/tour-restored.png": "24e9ddf96f187e16fa1e7e1ae76c953261cd7e17bb85782bed567b491b310658",
+        "screenshots/tour-short.png": "f977f09e5082e68587fdcdb3b0400317e9139671cf1d869b2a828098ab384cad",
+        "screenshots/tour-unbound.png": "c9598dd61b8d1a4bf7227a38391d94adb820a24afd5a69183542142e3f62b3d7"
+      },
+      "iris": "active",
+      "pack": {
+        "shaderpacks/BSL_v10.1.10.zip": "4a4d282e0adbabc5d4eb6dfabc53c035ddbbf237e1f27fa784d840cb4a8923a9",
+        "shaderpacks/ComplementaryReimagined_r5.10.1.zip": "f40440916515ce17ce51f86a974b3fcbf40b29a776138ab2d31d3a2a6cc5a928",
+        "shaderpacks/ComplementaryUnbound_r5.10.1.zip": "1e0f191d15966f70f5369217a61230b2d6b13975921503ff6dd1cd9f7d2759c4"
+      },
+      "packs": [
+        [
+          "ComplementaryUnbound_r5.10.1.zip",
+          "true"
+        ],
+        [
+          "ComplementaryReimagined_r5.10.1.zip",
+          "true"
+        ],
+        [
+          "BSL_v10.1.10.zip",
+          "true"
+        ],
+        [
+          "BSL_v10.1.10.zip",
+          "true"
+        ],
+        [
+          "off",
+          "false"
+        ]
+      ],
+      "preset": false,
+      "renderer": "desktop-gl"
+    },
+    "water-glpolicy": {
+      "files": {
+        "console.log": "57660375d66dba29fee1ec76e8960fc5dea918a4caba356a008bfbdcb212ac2f",
+        "exit.json": "051a0d49a2b8d95267caf0026aab6b9ebf99d188f22d1e961bb39617cb48b58e",
+        "inputs.json": "52212a1f8de898b45f26ccb27494ad643bde3c8d53778afca128f5304eb49c42",
+        "screenshots/check-restored.png": "ce66e3c77ce837222ae3a9d45880bec31d58d7e744961129a0783d769fc8c176",
+        "screenshots/check-ridge.png": "263ccbfe72c4237423f49878cbd90f7847782f1d5d37530c956b13556a0316e6",
+        "screenshots/check-short.png": "3e4a67aa8473feb3ab66c0afe4f30e777213661cb36f21570e69027373abdc8c"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": true,
+      "renderer": "desktop-gl"
+    },
+    "water-nvm-control": {
+      "draw_markers": {
+        "opaque": 65,
+        "temporal": 64,
+        "translucent": 63
+      },
+      "files": {
+        "console.log": "c26fa2102a39acd3bd2e82562035e1c81e1a7cda7a635094e71e7858790e81f0",
+        "exit.json": "cec1088ba4833b09edaedb9c3253be4bd950a5b23550a31f6850c6a92aa25373",
+        "inputs.json": "be37b738f3779316ff7414d4b710577aefd02b10d49fed36f6f694cc628701b8",
+        "screenshots/check-restored.png": "346747b74a89e72ebaf94296e83c84141cac7dca6eee30d9a2a371b9d03c76a5",
+        "screenshots/check-ridge.png": "87b62f08bacc10dc5c1cc6d6eb6938fd4a920e31dd602e3514770964389bd013",
+        "screenshots/check-short.png": "ccba5ec47fcad78af4a01756546a39408ebad309991f5633cc31532a3b7ec199"
+      },
+      "iris": "absent",
+      "mesh_enabled": false,
+      "mesh_samples": [],
+      "nvidium": false,
+      "nvidium_sha256": "fe05a484c9a2b4195969f3756f62f4728d8999985930bc261a287e59001cb863",
+      "pack": {},
+      "preset": false,
+      "renderer": "native-vulkan",
+      "validation_messages": 0
+    },
+    "water-nvm-on": {
+      "draw_markers": {
+        "opaque": 69,
+        "temporal": 68,
+        "translucent": 67
+      },
+      "files": {
+        "console.log": "37487e7279bba44f7ccf16c15eb8ed025e67f6fee4e20bccf157428648a5e7da",
+        "exit.json": "95dc417de8eecb1ad9e3fe4eec11001941a6b399937630d15a05705f1a2a6ce4",
+        "inputs.json": "d4e822520e7eee6427d25b0eaa05d55e845bebf6c49f0b6658dcfe22d69ae151",
+        "screenshots/check-restored.png": "a2b80635e847775ad57b6ebd7f47dcc5f00104949099ba30209e4f0b476755a1",
+        "screenshots/check-ridge.png": "710e9f42bc121b1d94ff47f6dc855c76f3bdaaaa8788bc734bc702c862d6c56b",
+        "screenshots/check-short.png": "935b2392ed99af287197478787d31ad6e096e994b751380f89e8cfed97512486"
+      },
+      "iris": "absent",
+      "mesh_enabled": true,
+      "mesh_samples": [
+        [
+          "1",
+          "1",
+          "6"
+        ],
+        [
+          "300",
+          "166",
+          "82968"
+        ],
+        [
+          "600",
+          "166",
+          "82968"
+        ],
+        [
+          "900",
+          "166",
+          "82968"
+        ],
+        [
+          "1200",
+          "166",
+          "82968"
+        ],
+        [
+          "1500",
+          "166",
+          "82968"
+        ],
+        [
+          "1800",
+          "166",
+          "82968"
+        ],
+        [
+          "2100",
+          "166",
+          "82968"
+        ],
+        [
+          "2400",
+          "166",
+          "82968"
+        ],
+        [
+          "2700",
+          "166",
+          "82968"
+        ],
+        [
+          "3000",
+          "166",
+          "82968"
+        ],
+        [
+          "3300",
+          "166",
+          "82968"
+        ],
+        [
+          "3600",
+          "166",
+          "82968"
+        ],
+        [
+          "3900",
+          "166",
+          "82968"
+        ],
+        [
+          "4200",
+          "166",
+          "82968"
+        ],
+        [
+          "4500",
+          "166",
+          "82968"
+        ],
+        [
+          "4800",
+          "166",
+          "82968"
+        ],
+        [
+          "5100",
+          "166",
+          "82968"
+        ],
+        [
+          "5400",
+          "166",
+          "82968"
+        ]
+      ],
+      "nvidium": false,
+      "nvidium_sha256": "fe05a484c9a2b4195969f3756f62f4728d8999985930bc261a287e59001cb863",
+      "pack": {},
+      "preset": false,
+      "renderer": "native-vulkan",
+      "validation_messages": 0
+    },
+    "water-ocean": {
+      "draw_markers": {
+        "opaque": 302,
+        "temporal": 302,
+        "translucent": 301
+      },
+      "events": {
+        "birch": "ResourceKey[minecraft:dimension / minecraft:overworld] (-63.5, 98.0, 192.5) yaw=90.0 pitch=25.0 chunks=427 rain=0.0",
+        "distant": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=49 rain=0.0",
+        "ocean": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 68.0, 32.5) yaw=90.0 pitch=12.0 chunks=406 rain=0.0",
+        "raised": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=406 rain=0.0",
+        "restored": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=329 rain=0.0",
+        "shore": "ResourceKey[minecraft:dimension / minecraft:overworld] (-89.5, 82.0, 38.5) yaw=90.0 pitch=24.0 chunks=420 rain=0.0",
+        "submerged": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 55.0, 32.5) yaw=90.0 pitch=0.0 chunks=406 rain=0.0",
+        "surface": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 62.0, 32.5) yaw=90.0 pitch=0.0 chunks=406 rain=0.0"
+      },
+      "files": {
+        "console.log": "72fb302fc4bd6165077db2a68c7d18078d2cf622fc5cab9cfe8ab9878dc383f0",
+        "exit.json": "f7e9a60d8a50720085bdecad05f68a1fe8ae5e7950495cc460ce8de7af683d00",
+        "inputs.json": "cc18b2344e212b0531cb4cd65a9ced84083562128ce0ac345170a9897a512d39",
+        "screenshots/tour-birch.png": "2c15b2200250115e49e5686f93eb4d66dafab5a31f5423d28af19355579553ee",
+        "screenshots/tour-distant.png": "7ce7363f64c7fe61c1337bf7968e1f5cae49dbb6f5de6bf087bcd3128016b7be",
+        "screenshots/tour-ocean.png": "6e5c8af02bc43fb9557fddf413d4f6d3f73e2b8c0dc6bb193d04175a595fab94",
+        "screenshots/tour-raised.png": "1337dc1b6dab43e94547631a45ad08a997ebcb68208346df7b915ee2c45435d9",
+        "screenshots/tour-restored.png": "75e3cd23d8136fd3773347ce1015822af4bb58f4710eccd17177b9264109f09e",
+        "screenshots/tour-shore.png": "5baa7b8682d29bfdef59afc9a9f67c0d28ed1ba2f73539f180b5e6f52dc86258",
+        "screenshots/tour-submerged.png": "d956ab7b0e951dee0446668c36b80babfaa35cafd5ffb43d705b6ad1ace10636",
+        "screenshots/tour-surface.png": "25f96e3cf1a7ff6c69fb5d6b4bb693b9d1c37e631e1d3610a0ccb49704a923c1"
+      },
+      "heights": {
+        "birch": 98.0,
+        "distant": 98.0,
+        "ocean": 68.0,
+        "raised": 98.0,
+        "restored": 98.0,
+        "shore": 82.0,
+        "submerged": 55.0,
+        "surface": 62.0
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": true,
+      "renderer": "native-vulkan"
+    },
+    "water-opengl-off": {
+      "files": {
+        "console.log": "2c090ae4a308b1d3fd44739e701d279852e5191ebfb1880b59db3ecf5f8dca04",
+        "exit.json": "21c768b71778a1dcd8b0b89ba7e6906a07e84d71a07927449605d33bf60f8d38",
+        "inputs.json": "7577d60089e1ddd90eb38339999e404e57f26b9dccfa10e4c3b3d70673cbb992",
+        "screenshots/check-restored.png": "e9b0d9f30a4949ab5b43ca1cd5633a374a64c6d25b285c96e821a505859332a5",
+        "screenshots/check-ridge.png": "9f127f3ed32f889a27093c7a8269fe113cfa76a31bc5779fef0697ad4ca54743",
+        "screenshots/check-short.png": "50094729fef5245446a203e51e9a0faa0fe95bbe008b6799fa05c975199d65f9"
+      },
+      "iris": "off",
+      "pack": {},
+      "preset": false,
+      "renderer": "desktop-gl"
+    },
+    "water-validation": {
+      "draw_markers": {
+        "opaque": 36,
+        "temporal": 34,
+        "translucent": 34
+      },
+      "files": {
+        "console.log": "b876a281da995b19fadb7b2b173bc435f16a0262af288cb3d3b0fb1673def001",
+        "exit.json": "68d7df80002d68da29367a3446cfdd28829e3159dcedc570bfa5f41746790317",
+        "inputs.json": "6dfae7fa604e4d668916a050248e95f95a0f7aa7d53d644240ddfaf025856270",
+        "screenshots/check-restored.png": "ab08ce7fcff9275f6671febdd64df0790e9ed24923cb5e974cf862dd71c7d1cd",
+        "screenshots/check-ridge.png": "b4ff61cf65f7596cf921c728ad6e796af8955475aaa43bdffbe1d830d19bf47d",
+        "screenshots/check-short.png": "7b4a207640ae7bb619b2aff9b69274682e3b659c1c4253b0209deb05307a9a99"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": true,
+      "renderer": "native-vulkan",
+      "validation_messages": 0
+    },
+    "water-vk": {
+      "draw_markers": {
+        "opaque": 143,
+        "temporal": 141,
+        "translucent": 141
+      },
+      "files": {
+        "console.log": "8707e598f49f0da8404f757910f7750c980969a8f8056e72603b1e41a966df9f",
+        "exit.json": "92c19a01504f1976c4a2267f06de146ed2b8b0a67aca496e5b50dbf682a2d038",
+        "inputs.json": "d0b50d3fc4fa6599e4841268857c722703ad2f2c0a92d0fffeec3cc793bef0f2",
+        "screenshots/check-restored.png": "5e8986e4fd0b64830a7c43dfebaa2a555f1da4cec793c11b9f463200e189b76b",
+        "screenshots/check-ridge.png": "789806a510be7eaaec0b203fb52b8fc5033fa2de0212d5ea26ccc7c7252533dd",
+        "screenshots/check-short.png": "8d78983e58c762b63f5f12f0a4a72257557153c3cc027ccbb7504d06bc9765c7"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": false,
+      "renderer": "native-vulkan"
+    },
+    "water-vk-switch": {
+      "draw_markers": {
+        "opaque": 161,
+        "temporal": 156,
+        "translucent": 155
+      },
+      "events": {
+        "again": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "bsl": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "disabled": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "off": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "reimagined": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "restored": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0",
+        "short": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=49 rain=0.0",
+        "unbound": "ResourceKey[minecraft:dimension / minecraft:overworld] (16.5, 170.0, 6.5) yaw=0.0 pitch=20.0 chunks=329 rain=0.0"
+      },
+      "files": {
+        "console.log": "850afe2e8d2bf4c67a163ca7a5938188cbe6aad8de04f7d9d8c595d9957ab703",
+        "exit.json": "819c0e41f47fe2f4b8af5a0b9256b4a3b87ec90b1ddd16d87b456a583b98b407",
+        "inputs.json": "2df70d2f2e39e76b5ce540f025c3b6252d26619de149c48ae4ab5b2e2a2a00c6",
+        "screenshots/tour-again.png": "eaaa465d7cfe909c57ed759b1909541e5cfcc82f7eb597ad2e01147cb58f7dc0",
+        "screenshots/tour-bsl.png": "7bba08b739b2f941d10e808858d976cbfe8574ac7167b26acb26fd47631a04ce",
+        "screenshots/tour-disabled.png": "8b50233bbb5dce6764ebe279f17a7fc7ddbf826a50e58be5c20b8896edd6f07c",
+        "screenshots/tour-off.png": "2bb60e72193ac33da75d6e2c61edc812b3439ddf0700ed0e4acbe71014c087dc",
+        "screenshots/tour-reimagined.png": "dd61bb9a8a0cc0235ae1884e0f0a4592f945ba768f0452f7c126794cccfd07b2",
+        "screenshots/tour-restored.png": "26559259583734f4fb35a01d12910aad857276b014ead9f660af3f5a3f8d5cd0",
+        "screenshots/tour-short.png": "1cb375818c3034ee992c242d84f12f54628c529f6aa7329dde096e44557d1cde",
+        "screenshots/tour-unbound.png": "e6c4aa25c6dd7ebc57a6b2703c3b11b3f083a597781f4b36eac91a7b92f40433"
+      },
+      "iris": "active",
+      "pack": {
+        "shaderpacks/BSL_v10.1.10.zip": "4a4d282e0adbabc5d4eb6dfabc53c035ddbbf237e1f27fa784d840cb4a8923a9",
+        "shaderpacks/ComplementaryReimagined_r5.10.1.zip": "f40440916515ce17ce51f86a974b3fcbf40b29a776138ab2d31d3a2a6cc5a928",
+        "shaderpacks/ComplementaryUnbound_r5.10.1.zip": "1e0f191d15966f70f5369217a61230b2d6b13975921503ff6dd1cd9f7d2759c4"
+      },
+      "packs": [
+        [
+          "ComplementaryUnbound_r5.10.1.zip",
+          "true"
+        ],
+        [
+          "ComplementaryReimagined_r5.10.1.zip",
+          "true"
+        ],
+        [
+          "BSL_v10.1.10.zip",
+          "true"
+        ],
+        [
+          "BSL_v10.1.10.zip",
+          "true"
+        ],
+        [
+          "off",
+          "false"
+        ]
+      ],
+      "preset": false,
+      "renderer": "native-vulkan"
+    },
+    "water-vkpolicy": {
+      "draw_markers": {
+        "opaque": 143,
+        "temporal": 136,
+        "translucent": 140
+      },
+      "files": {
+        "console.log": "9e5a9bbf68613ac5cba47b951902b5b782a7007e771ff590016a19b68914ccae",
+        "exit.json": "14d6f21fb327985a5344a93a9b5fd96fefebb55e79afaa08f539de64e266fa93",
+        "inputs.json": "7560389f198457e9d70746baa518ea1f48265ba9cd22bf145018c43154d01373",
+        "screenshots/check-restored.png": "42d8302425e2907ec21882ce104177713b0b8001f4a3e5931b1a990c590372e7",
+        "screenshots/check-ridge.png": "2f2d840b2d29eb9508053af6b43aed4c8c51ff46d6b57b1e212c179dc6678679",
+        "screenshots/check-short.png": "caf22d474e987c3fa17d2d86ee4bbc24494116b71e9b59d6846666d6ec3babd6"
+      },
+      "iris": "absent",
+      "pack": {},
+      "preset": true,
+      "renderer": "native-vulkan"
+    },
+    "water-vulkan-off": {
+      "draw_markers": {
+        "opaque": 267,
+        "temporal": 267,
+        "translucent": 265
+      },
+      "files": {
+        "console.log": "ed2811effc14a80fddc231e1126c060e5cb9de78d4aa2021d266a8cbb8b6abd2",
+        "exit.json": "55b351af5dec9c69816923c399ef8710d10f44862c6d2deaa765a05887f2d77d",
+        "inputs.json": "0a3bc37eaa829fd3c64ef7133c2076597846b5ca4d3ccfecb9a596e5d3908239",
+        "screenshots/check-restored.png": "4f10bd331d1217983328e24f8ef74e4e4842c9dda3cf114d534112bf59fe10fc",
+        "screenshots/check-ridge.png": "00a0bc29076da0164937a55fde71bf7962cc08818ae52ad6918805877d3d0663",
+        "screenshots/check-short.png": "269d291b1e0171e4f065902adcb8603309cc186c40fc23814ff886702ab1a9aa"
+      },
+      "iris": "off",
+      "pack": {},
+      "preset": false,
+      "renderer": "native-vulkan"
+    }
+  },
+  "sessions": "ed551726978ebbdee27d9b585a66689054ac4e7dddb6bd132752e0c3fa0a6b12",
+  "sha256": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911",
+  "storage": {
+    "images": {
+      "migration": {
+        "bytes": 90810216,
+        "sha256": "c0d1324306d5fd4a95fdb342b322d447dd2202916171ad51bb0ec5f73ee5343c"
+      },
+      "original": {
+        "bytes": 90810216,
+        "sha256": "c0d1324306d5fd4a95fdb342b322d447dd2202916171ad51bb0ec5f73ee5343c"
+      },
+      "reopen": {
+        "bytes": 90810216,
+        "sha256": "c0d1324306d5fd4a95fdb342b322d447dd2202916171ad51bb0ec5f73ee5343c"
+      }
+    },
+    "jars": {
+      "voxy-0.2.21-beta-1db539c.jar": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0",
+      "voxy-0.2.21-beta-4c55389.jar": "936d5de8b98ae3130e7d512c3b7616341ff2c825d4e4dfe0888ecfca58f6b911"
+    },
+    "log_sha256": "2027fe7476842917abd85166e9cd4cc3caa99498b72d80343a13194e55fa9738",
+    "regions": {
+      "r.-1.-1.mca": "65c84752923bfb1d159516c403fe9e5daea1ebaf355b9b4d32338059b659c77e",
+      "r.-1.0.mca": "556a438ddbcc58d390dd694d91235103928bf6487dd19a024c4310453343b87d",
+      "r.0.-1.mca": "4bf1019bd4eb437da485148e0b85f84746674dfcb9e42a53763710b6c58e8fb5",
+      "r.0.0.mca": "29e01ee6465a5cf03c14780db516d5e0159756b29ac4cd61d4f9a603db58f175"
+    }
+  },
+  "tests": {
+    "abi": "Inspected 281 public types and 1855 public/protected members, 0 exceptions",
+    "client.ClientIntegrationTest": {
+      "class": "client.ClientIntegrationTest",
+      "exit": 0,
+      "output": [
+        "PASS 4 lock processes, busy, repeat, reacquire and bad path",
+        "PASS replay rotation for unnamed, zero and 64-bit biome identities, invalid metadata and legacy fallback",
+        "PASS absent Flashback, missing caches, named and legacy replay identities, malformed and reused metadata",
+        "PASS 3200 mixin selections across 64 dependency masks",
+        "PASS 21 command parses, DH available=true",
+        "PASS debug descriptors and occlusion defaults"
+      ],
+      "sha256": "c3daeae575ba6b13d485bb6ccdf01c9cb1eace607696517739e94bbc8fbb0ad1"
+    },
+    "client.CommandSuggestionsTest": {
+      "class": "client.CommandSuggestionsTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "client.WorldIdentityTest": {
+      "class": "client.WorldIdentityTest",
+      "exit": 0,
+      "output": [
+        "PASS seeded and seedless world paths, templates, aliases, reports and reserved names"
+      ],
+      "sha256": "b52c571ef47311c6d27158f6d1b2e73f8f6e0f67d1961c833e32af063f558959"
+    },
+    "client.config.ConfigRegressionTest": {
+      "class": "client.config.ConfigRegressionTest",
+      "exit": 0,
+      "output": [
+        "PASS 26.3 settings recovery with six byte-exact backups",
+        "PASS global settings 256 round trips, 6 malformed files and repair"
+      ],
+      "sha256": "c8cac76cdfdc4003ac082b1439c8aab40556dc7bc7c693bf12be7a8539dc1aa8"
+    },
+    "client.core.Gl41TerrainTest": {
+      "class": "client.core.Gl41TerrainTest",
+      "exit": 0,
+      "output": [
+        "PASS GL 4.1 2048-chunk flat outer payload 251494400 bytes",
+        "PASS GL 4.1 outer roots 24560, pressure prefix 20972, 1000 deferred attempts, shrink, driver rejection and 2048-chunk recovery",
+        "PASS 6144 edge steps, 32 tall-world selections at 512 chunks and queue pressure",
+        "PASS 2048 unload/reload sequences in CPU and streamed terrain masks",
+        "PASS 50000 clip cases, 25659 visible controls, 636 legacy false culls, zero new false culls, 10540 rejected boxes",
+        "PASS 10000 weighted mesh handoffs, mesh bytes ready=0 peakReady=67108864 peakResult=67108864 builderCapacity=500 resident=0 peakResident=88080384 peakReplacementPair=88080384 peakDeletedPerFrame=591396864 peakResidentPlusFrameDeletes=601882624"
+      ],
+      "sha256": "39b4f9f99184233f922fdaca5572cde2bb31a489a5eb6b8b6dd0f6334f5bc8bb"
+    },
+    "client.core.LegacyGlAccessTest": {
+      "class": "client.core.LegacyGlAccessTest",
+      "exit": 0,
+      "output": [
+        "PASS six original GL descriptors, portable descriptors and backend separation"
+      ],
+      "sha256": "a49f44c292c6135241550739ab105e92b56d097f0ce24e79a4a5a4139b387333"
+    },
+    "client.core.LegacyInterfaceTest": {
+      "class": "client.core.LegacyInterfaceTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "e11963511603c766f241827b752db9e960c87eafdfb5dc0be902117c89f69d34"
+    },
+    "client.core.gl.shader.Gl45Test": {
+      "class": "client.core.gl.shader.Gl45Test",
+      "exit": 0,
+      "output": [],
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "client.core.model.ModelIdentityTest": {
+      "class": "client.core.model.ModelIdentityTest",
+      "exit": 0,
+      "output": [
+        "PASS 1024 sparse planes, far depth, 256-layer stencil, translucent sort and occlusion, 289 texture sizes, leaf alpha, 72576 vanilla cutout alphas and rectangular fluid animations",
+        "PASS pending and completed bake deduplication, 8192 material variants, equal projections, distinct pack IDs, light, tint and culling, biome table bounds"
+      ],
+      "sha256": "bebbdeb44a65d0a5c6ac8277ad66c5a85811192b5700ed190730e8e59958a831"
+    },
+    "client.core.model.ModelUploadQueueTest": {
+      "class": "client.core.model.ModelUploadQueueTest",
+      "exit": 0,
+      "output": [
+        "PASS 8192 queued models, initial pressure, capture cutoff, 1171 ordered batches and exactly one release per item"
+      ],
+      "sha256": "48a1f74e85c711535114824f81d7ae0b636d0f49a900d7ffb7f9fe3c21103724"
+    },
+    "client.core.model.bakery.ProjectedCutoutTest": {
+      "class": "client.core.model.bakery.ProjectedCutoutTest",
+      "exit": 0,
+      "output": [
+        "PASS materialless quad defaults, fluid offsets, UV and metadata",
+        "PASS 128 atlas placements, unchanged untinted, flat, blended and UV-only samples"
+      ],
+      "sha256": "f65ff44517110ea5792a9a8565e630c91a3b78a7cd7ff43de21ca20877137c22"
+    },
+    "client.core.rendering.TransferRangeTest": {
+      "class": "client.core.rendering.TransferRangeTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "client.core.rendering.building.FlatWaterRegressionTest": {
+      "class": "client.core.rendering.building.FlatWaterRegressionTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "16c0d341d330ba85cb85a9fefba41d74c4db7a274000560585e0256c901f1e03"
+    },
+    "client.core.rendering.building.MeshCapacityTest": {
+      "class": "client.core.rendering.building.MeshCapacityTest",
+      "exit": 0,
+      "output": [
+        "Checked 2396160 terrain indices, 36 cube indices, 8 full count fields, 30 dense layouts, coordinates, bounds and mesh prefix."
+      ],
+      "sha256": "f4a8a28296e082ebb0852c14535620237aa37bb738d3ec1dff617faf60741271"
+    },
+    "client.core.rendering.hierachical.ChildUpdateTest": {
+      "class": "client.core.rendering.hierachical.ChildUpdateTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "f833c1cc81c178c329d37eb64ff32b8bc52ba6011eb5c53727c115009eb6bd5c"
+    },
+    "client.core.rendering.hierachical.DuplicateRequestTest": {
+      "class": "client.core.rendering.hierachical.DuplicateRequestTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "086e843fb7ceacef587f6389907a8bbee4dff84b7808d39e0ae00d6d41a0ce86"
+    },
+    "client.core.rendering.hierachical.EmptyNodeTest": {
+      "class": "client.core.rendering.hierachical.EmptyNodeTest",
+      "exit": 0,
+      "output": [
+        "PASS real worker published and retired 336 roots, 84 MiB in a 128 MiB store",
+        "PASS real worker recovered twice-rejected first load after section ID release",
+        "PASS 128 MiB store, 84 MiB resident, 16 stale jobs, parent restored, child retired, empty update drained",
+        "PASS full store preserved both leaves on failure, then combined them for a larger parent",
+        "PASS full store protected the live separator, accepted the smaller parent",
+        "PASS 131 rejected roots, 3 unloads, 128 recovered on shrink, at most 64 active retries",
+        "PASS twice-rejected child remeshed on unrelated unload and retired",
+        "PASS 512 multi-frame evictions, 256 immediate replacements, 256 recoveries after a second failure, oversized rejection and unload during retry, zero native buffer delta"
+      ],
+      "sha256": "90b310eaaaa89308b1f8d86b2aa04945d701268483e8fc98dda30c6e5915bfa4"
+    },
+    "client.core.rendering.section.geometry.SparseGeometryTest": {
+      "class": "client.core.rendering.section.geometry.SparseGeometryTest",
+      "exit": 0,
+      "output": [
+        "PASS 5330 sibling preflights against bitmap, 2665 expected rejections",
+        "PASS 12000 geometry operations, 7712 expected capacity rejections, zero resident bytes"
+      ],
+      "sha256": "98d4492bd70132903ca305a6b49d7a4becd0ce8d7707388c214a147d178dd46b"
+    },
+    "client.core.rendering.util.LegacyGlSingletonTest": {
+      "class": "client.core.rendering.util.LegacyGlSingletonTest",
+      "exit": 0,
+      "output": [
+        "PASS five cold GL fields, separate index layouts and foreign backend rejection"
+      ],
+      "sha256": "59f830b49351ff4bad616b124373f65587de410059e7d008618d43a54c42e5a7"
+    },
+    "client.core.vk.render.VulkanParityTest": {
+      "class": "client.core.vk.render.VulkanParityTest",
+      "exit": 0,
+      "output": [
+        "PASS Iris Vulkan constructor order, both depth slots, one initial clear, four resize failures, recovery and teardown",
+        "PASS Vulkan fallback menu, pipeline identity, scaled depth and attachment cache",
+        "PASS 100000 fixed draw generations, startup, stale counts, eye isolation and capture",
+        "PASS Vulkan traversal, Hi-Z and bucket scan device limits, operation masks and opt-in",
+        "PASS Vulkan capture handoffs, 512-batch limit, shared deadline and interruption"
+      ],
+      "sha256": "0ebfa69edaa7de9a191bcc4a80061d2190537f5a24bf5496a5997a3e1d616b9e"
+    },
+    "client.iris.IrisShaderPatchRegression": {
+      "class": "client.iris.IrisShaderPatchRegression",
+      "exit": 0,
+      "output": [
+        "PASS Iris legacy and supplier field descriptors, resize, failure recovery and patch locations"
+      ],
+      "sha256": "a3cda2da2999624fb2988b98a00bf9d1fbdb11a0fce8b3bfcbfc43578ede6d07"
+    },
+    "common.RenderingPolicyTest": {
+      "class": "common.RenderingPolicyTest",
+      "exit": 0,
+      "output": [
+        "PASS all 243 rendering policy combinations"
+      ],
+      "sha256": "09dc2eb2256807e5891c9c1339f5cd82c71d7805486cca2ddec15cded2a2661a"
+    },
+    "common.StorageConfigTest": {
+      "class": "common.StorageConfigTest",
+      "exit": 0,
+      "output": [
+        "PASS storage config preservation and nested serializer, cache, paths, fragments, compression and Redis validation"
+      ],
+      "sha256": "af22366c8cc7b1ba3804bd29ee60832f5b55c9beee5ed70e52272dffa8af224e"
+    },
+    "common.util.MemoryCopyTest": {
+      "class": "common.util.MemoryCopyTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "common.util.cpu.CpuLayoutTest": {
+      "class": "common.util.cpu.CpuLayoutTest",
+      "exit": 0,
+      "output": [
+        "PASS Windows native topology 24 cores, 32 threads in 1 groups",
+        "PASS Linux sysfs fallback, capacity, SMT, offline CPUs, socket isolation and 193-bit affinity"
+      ],
+      "sha256": "ab9bd0f2161cbbd36bca8d57b44389f683fb977e4ac0924f389a5f0196d971c6"
+    },
+    "common.voxelization.BiomeSamplingTest": {
+      "class": "common.voxelization.BiomeSamplingTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "ce417c05a60277f5c1fff3130dd42f3f390ebb4c55c0801b6d20d356898606ab"
+    },
+    "common.world.SaveRaceTest": {
+      "class": "common.world.SaveRaceTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "8ad2ccc6e802ac8766d84645988dc4297f2156eb6f8a0a7303370a89e068b2d8"
+    },
+    "common.world.StorageRoundTripTest": {
+      "class": "common.world.StorageRoundTripTest",
+      "exit": 0,
+      "output": [
+        "PASS 102400 packed positions, legacy keys, shader decode and both storage layouts",
+        "PASS missing neighbor across cold, secondary and 800 concurrent reads, update and persisted air",
+        "PASS RocksDB four failed opens, second process excluded, mapping retained after reopen",
+        "PASS LMDB 4 writers, 34 MiB growth, reopen, nested read and repeated deletion",
+        "PASS read-through fill racing a newer write",
+        "PASS in-memory iteration with 200 callback deletions",
+        "PASS 16384 concurrent acquisitions over 53 keys with an eight-section cache",
+        "PASS compressor cleanup after failed open and failed close"
+      ],
+      "sha256": "fc63607e294d18b3316f8a34164e325252b70f093875edcfea2d2b931bd67a9c"
+    },
+    "commonImpl.importers.DHColumnReaderTest": {
+      "class": "commonImpl.importers.DHColumnReaderTest",
+      "exit": 0,
+      "output": [],
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "commonImpl.importers.ImportLifecycleTest": {
+      "class": "commonImpl.importers.ImportLifecycleTest",
+      "exit": 0,
+      "output": [
+        "PASS unpadded Anvil tail and eight truncated header/payload lengths"
+      ],
+      "sha256": "8f26076e43e5dab765548907d89be38738a1ca488e932a7f40d9a3e709ee391e"
+    },
+    "commonImpl.importers.WorldImportTest": {
+      "class": "commonImpl.importers.WorldImportTest",
+      "exit": 0,
+      "output": [
+        "PASS idle eviction, held reference, held section, dimension isolation, reopen and shutdown",
+        "PASS reload drains active verifier and rejects late requests",
+        "PASS 13 vanilla palettes [SingleValuePalette, LinearPalette, HashMapPalette, GlobalPalette] and 8 Lithium palettes with 4096 block and lighting checks each",
+        "PASS Anvil old, EMPTY, FULL, NOISE_BIOMES, signed height limits, skipped LIGHT, codecs 1-4, external folder and ZIP, cancellation and malformed inputs"
+      ],
+      "sha256": "2511871eebbca009f45516be1126bbbb397c659e87d87585a0f31b5a2b6d4f4e"
+    },
+    "keys": "PASS 1658880 26.4 keys and 103680 26.3 storage keys",
+    "locale": "All 29 packaged 26.3 translations match. Port contains 40."
+  }
+}
