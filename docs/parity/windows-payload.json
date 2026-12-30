@@ -1,0 +1,416 @@
+[
+  {
+    "name": "storage-rate-vk1",
+    "jar": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb",
+    "cache": {
+      "000004.log": "a66fd354d2b351609201ff3e67d81d4636eac661f9dcec693da6154216615755",
+      "CURRENT": "9c283f6e81028b9eb0760d918ee4bc0aa256ed3b926393c1734c760c4bd724fd",
+      "IDENTITY": "d76a4943598b1534e11ceaa7b58effc02c1b6c673f5c8e14ee1baec625888fce",
+      "LOCK": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "LOG": "4532ae6659d0030efa95e0629cedee5f5d3df01d6caa147b725b997ca5667b06",
+      "MANIFEST-000005": "64ebf19175dbf4eede893e7843c1c6d4e6494ad4107af3c0d1a88a09ae7073a1",
+      "OPTIONS-000007": "ea77a0176f523ea7b55bff03d2702fc51c4ef27b40c44f42df9b9b8a660bb3e8"
+    },
+    "log": "736da9393f39a449654a4571639c4d15c591c4e0d1ec20bcac2dd25c3daf5471",
+    "rows": [
+      {
+        "materials": "solid",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 3431856,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 3431856
+      },
+      {
+        "materials": "solid",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 912216,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 912216
+      },
+      {
+        "materials": "solid",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 5390120,
+        "sky_bytes": 954624,
+        "water_bytes": 0,
+        "total_bytes": 6344744
+      },
+      {
+        "materials": "solid",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 912216,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 912216
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 6403000,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 6403000
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1619064,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1619064
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 8577592,
+        "sky_bytes": 3816952,
+        "water_bytes": 0,
+        "total_bytes": 12394544
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1619064,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1619064
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 6537016,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 6537016
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1641768,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1641768
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 8711608,
+        "sky_bytes": 3816952,
+        "water_bytes": 0,
+        "total_bytes": 12528560
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1641768,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1641768
+      }
+    ],
+    "writer": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb",
+    "upstreamAO": false
+  },
+  {
+    "name": "storage-rate-vk1",
+    "writer": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb",
+    "jar": "3ad2709d46cb89a30fe59bd82d2af7d29a04945e3a4c434d1da7a0cb8f2ae974",
+    "cache": {
+      "000004.log": "a66fd354d2b351609201ff3e67d81d4636eac661f9dcec693da6154216615755",
+      "CURRENT": "9c283f6e81028b9eb0760d918ee4bc0aa256ed3b926393c1734c760c4bd724fd",
+      "IDENTITY": "d76a4943598b1534e11ceaa7b58effc02c1b6c673f5c8e14ee1baec625888fce",
+      "LOCK": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "LOG": "4532ae6659d0030efa95e0629cedee5f5d3df01d6caa147b725b997ca5667b06",
+      "MANIFEST-000005": "64ebf19175dbf4eede893e7843c1c6d4e6494ad4107af3c0d1a88a09ae7073a1",
+      "OPTIONS-000007": "ea77a0176f523ea7b55bff03d2702fc51c4ef27b40c44f42df9b9b8a660bb3e8"
+    },
+    "log": "1a7bcbb829afa3044b49bab3a03d5136f48d3c202db6ad3eb3029159518c3661",
+    "rows": [
+      {
+        "materials": "solid",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 3431856,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 3431856
+      },
+      {
+        "materials": "solid",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 912216,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 912216
+      },
+      {
+        "materials": "solid",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 5390120,
+        "sky_bytes": 954624,
+        "water_bytes": 0,
+        "total_bytes": 6344744
+      },
+      {
+        "materials": "solid",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 912216,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 912216
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 6403000,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 6403000
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1619064,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1619064
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 8577592,
+        "sky_bytes": 3816952,
+        "water_bytes": 0,
+        "total_bytes": 12394544
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1619064,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1619064
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 6537016,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 6537016
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1641768,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1641768
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 8711608,
+        "sky_bytes": 3816952,
+        "water_bytes": 0,
+        "total_bytes": 12528560
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1641768,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1641768
+      }
+    ],
+    "upstreamAO": false
+  },
+  {
+    "name": "storage-rate-vk1",
+    "writer": "4075a6d25dff17e86188563f029218032febd061af247cd81a3573e2d762fbfb",
+    "jar": "3ad2709d46cb89a30fe59bd82d2af7d29a04945e3a4c434d1da7a0cb8f2ae974",
+    "upstreamAO": true,
+    "cache": {
+      "000004.log": "a66fd354d2b351609201ff3e67d81d4636eac661f9dcec693da6154216615755",
+      "CURRENT": "9c283f6e81028b9eb0760d918ee4bc0aa256ed3b926393c1734c760c4bd724fd",
+      "IDENTITY": "d76a4943598b1534e11ceaa7b58effc02c1b6c673f5c8e14ee1baec625888fce",
+      "LOCK": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "LOG": "4532ae6659d0030efa95e0629cedee5f5d3df01d6caa147b725b997ca5667b06",
+      "MANIFEST-000005": "64ebf19175dbf4eede893e7843c1c6d4e6494ad4107af3c0d1a88a09ae7073a1",
+      "OPTIONS-000007": "ea77a0176f523ea7b55bff03d2702fc51c4ef27b40c44f42df9b9b8a660bb3e8"
+    },
+    "log": "82439a2d1c945d94f9cd4a19ffb58267dc301af6b4d4c55263deebf7954318e5",
+    "rows": [
+      {
+        "materials": "solid",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 3431856,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 3431856
+      },
+      {
+        "materials": "solid",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 912216,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 912216
+      },
+      {
+        "materials": "solid",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 3431856,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 3431856
+      },
+      {
+        "materials": "solid",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 912216,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 912216
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 6403000,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 6403000
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1619064,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1619064
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 6403000,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 6403000
+      },
+      {
+        "materials": "solid_leaves",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1619064,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1619064
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "opengl",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 6537016,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 6537016
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "opengl",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1641768,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1641768
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "vulkan",
+        "level": "zero",
+        "sections": 874,
+        "quad_bytes": 6537016,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 6537016
+      },
+      {
+        "materials": "solid_leaves_water",
+        "selector": "vulkan",
+        "level": "coarse",
+        "sections": 190,
+        "quad_bytes": 1641768,
+        "sky_bytes": 0,
+        "water_bytes": 0,
+        "total_bytes": 1641768
+      }
+    ]
+  }
+]

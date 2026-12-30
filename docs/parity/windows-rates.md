@@ -43,3 +43,30 @@ python -B tools/windows/rates.py storage-rate-vk1 $candidate $world --backend vu
 ```
 
 Raw counters are recorded under `../runs/<name>/console.log`. The tool writes `rates.json` after a normal exit, renderer, camera-route and count checks. The initial `storage-rate-gl1` instrumentation failed because the hook lacked the port’s method descriptor. No samples from that run are included.
+
+## Offline geometry replay
+
+The [payload measurements](windows-payload.json) isolate the cost of per-corner skylight. In a controlled replay with solid blocks, leaves and water, the Vulkan selector generated 5,991,544 extra bytes. Of those, 3,816,952 bytes (64%) were sky records and 2,174,592 (36%) were additional ordinary quad data. The first increase is storage for the lighting itself. The second reflects differences in which faces can merge when quad metadata contains a corner index.
+
+Each row sums 874 level-zero sections. All 190 coarser sections had equal byte counts between selectors and zero prefix bytes. The two default runs on `a2ae413` and `e759e72` produced identical counts. Explicitly enabling upstream ambient occlusion on `e759e72` eliminated both increases in all three cases.
+
+| Cumulative material policy | OpenGL quad bytes | Vulkan quad bytes | Vulkan sky prefix bytes | Vulkan quad bytes with upstream AO |
+| --- | ---: | ---: | ---: | ---: |
+| Solid | 3,431,856 | 5,390,120 | 954,624 | 3,431,856 |
+| Add leaves | 6,403,000 | 8,577,592 | 3,816,952 | 6,403,000 |
+| Add water | 6,537,016 | 8,711,608 | 3,816,952 | 6,537,016 |
+
+No water prefix appeared in these fixtures. The AO run also emitted zero sky prefixes. Including coarser sections with all three materials yields 8,178,784 total bytes on OpenGL and 14,170,328 on default Vulkan. Both selectors produced 8,178,784 with upstream AO enabled.
+
+The harness copies the closed Vulkan route’s RocksDB cache, verifies the original file hashes afterward and calls each JAR’s CPU mesher once per stored section per selector and material policy. The first face offset counts 8-byte prefix entries. The size of the corner list gives the sky component. Any remaining prefix must be a multiple of the 24-byte water record. The rest of the geometry buffer holds quads.
+
+The saved voxels include light and biome data. They omit transient meshes and baked model tables. The harness supplies fixed face flags for solid-rendering states, leaves and water, with vanilla biome water colors and a blend radius of two. It omits other models. The replay measures final CPU geometry in this approximation. The live route also includes asynchronous rebuilds, other models and staging overhead. The percentages here cannot be applied directly to the live byte gap. Equal counts do not establish identical geometry or images.
+
+Run the following commands with the completed Vulkan rate fixture and the absolute path to the `e759e72` JAR in $paired. The switch isolates ambient occlusion while retaining the existing voxel reductions.
+
+~~~powershell
+$fixture = "../runs/storage-rate-vk1"
+python -B tools/windows/payload.py $fixture ../storage-check/payload1
+python -B tools/windows/payload.py $fixture ../storage-check/payload2 --jar $paired
+python -B tools/windows/payload.py $fixture ../storage-check/payload3 --jar $paired --ao
+~~~
