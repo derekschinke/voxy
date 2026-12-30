@@ -1,5 +1,6 @@
 package me.cortex.voxy.client;
 
+import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.commonImpl.WorldIdentifier;
 
 import java.net.InetSocketAddress;
@@ -69,6 +70,18 @@ final class ServerCachePath {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    static void configureWorld(ConfigBuildCtx ctx, WorldIdentifier identifier, boolean upstreamPaths,
+                               String alias, Long legacySeed, String reportScope) {
+        // The path also selects the on-disk section key encoding. Never reinterpret
+        // a 26.3 cache, manual override, or per-server reset scope as a 26.4 database.
+        ctx.upstreamSectionKeys = upstreamPaths && (alias == null || alias.isBlank())
+                && legacySeed == null && reportScope == null;
+        ctx.setProperty(ConfigBuildCtx.WORLD_DIMENSION, identifier.getDim())
+                .setProperty(ConfigBuildCtx.WORLD_KEY, identifier.getKey())
+                .setProperty(ConfigBuildCtx.WORLD_IDENTIFIER, ctx.upstreamSectionKeys
+                        ? identifier.dimensionPath() : storageId(identifier, alias, legacySeed, reportScope));
     }
 
     static String storageId(WorldIdentifier identifier, String alias, Long legacySeed, String reportScope) {

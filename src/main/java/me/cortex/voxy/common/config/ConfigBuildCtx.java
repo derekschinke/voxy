@@ -10,6 +10,10 @@ public class ConfigBuildCtx {
     //List of tokens
     public static final String BASE_SAVE_PATH = "{base_save_path}";
     public static final String WORLD_IDENTIFIER = "{world_identifier}";
+    public static final String WORLD_DIMENSION = "{world_dimension}";
+    public static final String WORLD_KEY = "{world_key}";
+    /** True for the seedless dimension/key layout introduced by upstream 26.4. */
+    public boolean upstreamSectionKeys;
     public static final String PLAYER_UUID = "{player_uuid}";
     public static final String DEFAULT_STORAGE_PATH = BASE_SAVE_PATH+"/"+WORLD_IDENTIFIER+"/storage/";
 
@@ -89,7 +93,16 @@ public class ConfigBuildCtx {
                 path = concatPath(path, part);
             }
         } while (!prev.equals(path));
-        return path;
+        return requireWorldScope(path);
+    }
+
+    /** A fixed database path or prefix cannot safely switch section key layout. */
+    public String requireWorldScope(String template) {
+        if (upstreamSectionKeys && !template.contains(WORLD_IDENTIFIER)) {
+            throw new IllegalArgumentException("upstreamWorldPaths requires " + WORLD_IDENTIFIER
+                    + " in the storage path or prefix");
+        }
+        return template;
     }
 
     /**

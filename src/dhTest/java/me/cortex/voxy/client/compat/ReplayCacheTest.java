@@ -12,6 +12,9 @@ public final class ReplayCacheTest {
         String id;
         String scope;
         Long seed;
+        boolean dimensionPath;
+        public boolean getVoxyDimensionPath() { return dimensionPath; }
+        public void setVoxyDimensionPath(boolean enabled) { dimensionPath = enabled; }
         public Long getVoxyBiomeSeed() { return seed; }
         public void setVoxyBiomeSeed(Long seed) { this.seed = seed; }
         public File getVoxyPath() { return path; }
@@ -77,6 +80,16 @@ public final class ReplayCacheTest {
             if (!unavailable.equals(FlashbackCompat.ReplayCache.from(replay)))
                 throw new AssertionError("Conflicting cache selectors accepted");
             recording.seed = null;
+            recording.dimensionPath = true;
+            recording.voxy$writeCache(data);
+            replay.voxy$readCache(data);
+            var upstream = FlashbackCompat.ReplayCache.from(replay);
+            if (!upstream.dimensionPath() || upstream.selectWorldId("later") != null || upstream.selectBiomeSeed(42L) != null)
+                throw new AssertionError("Dimension path replaced by current settings");
+            data.addProperty("voxy_biome_seed", "0");
+            replay.voxy$readCache(data);
+            if (!unavailable.equals(FlashbackCompat.ReplayCache.from(replay))) throw new AssertionError("Mixed layouts");
+            recording.dimensionPath = false;
             recording.voxy$writeCache(data);
             replay.voxy$readCache(data);
             if (!new FlashbackCompat.ReplayCache(root, null).equals(FlashbackCompat.ReplayCache.from(replay)))

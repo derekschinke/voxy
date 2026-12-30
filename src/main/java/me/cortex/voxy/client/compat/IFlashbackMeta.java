@@ -12,15 +12,22 @@ public interface IFlashbackMeta {
     default String getVoxyReportScope() { return null; }
     default void setVoxyBiomeSeed(Long seed) {}
     default Long getVoxyBiomeSeed() { return null; }
+    default void setVoxyDimensionPath(boolean enabled) {}
+    default boolean getVoxyDimensionPath() { return false; }
 
     default void voxy$writeCache(com.google.gson.JsonObject json) {
         json.remove("voxy_storage_path");
         json.remove("voxy_world_id");
         json.remove("voxy_report_scope");
         json.remove("voxy_biome_seed");
+        json.remove("voxy_dimension_path");
         File path = getVoxyPath();
         if (path == null) return;
         json.addProperty("voxy_storage_path", path.getAbsolutePath());
+        if (getVoxyDimensionPath()) {
+            json.addProperty("voxy_dimension_path", true);
+            return;
+        }
         String id = getVoxyWorldId();
         if (id != null && !id.isBlank()) json.addProperty("voxy_world_id", id);
         String scope = getVoxyReportScope();
@@ -35,6 +42,7 @@ public interface IFlashbackMeta {
         setVoxyWorldId(null);
         setVoxyReportScope(null);
         setVoxyBiomeSeed(null);
+        setVoxyDimensionPath(false);
         String scope = string(json, "voxy_report_scope");
         if (json.has("voxy_report_scope") && (scope == null || !scope.matches("[0-9a-f]{64}"))) return;
         String path = string(json, "voxy_storage_path");
@@ -50,6 +58,12 @@ public interface IFlashbackMeta {
             } catch (NumberFormatException invalidSeed) {
                 return;
             }
+        }
+        if (json.has("voxy_dimension_path")) {
+            var flag = json.get("voxy_dimension_path");
+            if (id != null || scope != null || seed != null || !flag.isJsonPrimitive()
+                    || !flag.getAsJsonPrimitive().isBoolean() || !flag.getAsBoolean()) return;
+            setVoxyDimensionPath(true);
         }
         setVoxyPath(new File(path));
         setVoxyWorldId(id);

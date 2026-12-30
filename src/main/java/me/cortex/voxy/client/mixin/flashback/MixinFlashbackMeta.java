@@ -17,6 +17,13 @@ public class MixinFlashbackMeta implements IFlashbackMeta {
     @Unique private String voxyWorldId;
     @Unique private String voxyReportScope;
     @Unique private Long voxyBiomeSeed;
+    @Unique private boolean voxyDimensionPath;
+
+    @Override
+    public void setVoxyDimensionPath(boolean enabled) { this.voxyDimensionPath = enabled; }
+
+    @Override
+    public boolean getVoxyDimensionPath() { return this.voxyDimensionPath; }
 
     @Override
     public void setVoxyBiomeSeed(Long seed) { this.voxyBiomeSeed = seed; }

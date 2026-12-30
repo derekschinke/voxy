@@ -24,6 +24,7 @@ public class VoxyClientInstance extends VoxyInstance {
     private final Long selectedBiomeSeed;
     private final String reportScope;
     private final boolean noIngestOverride;
+    private final boolean upstreamWorldPaths;
 
     public VoxyClientInstance() {
         var replay = FlashbackCompat.currentReplay();
@@ -32,6 +33,7 @@ public class VoxyClientInstance extends VoxyInstance {
             // The superclass checks shouldCreateInstance before creating any resources.
             // Do not open a fresh cache under the replay's temporary server identity.
             this.basePath = null;
+            this.upstreamWorldPaths = false;
             this.selectedWorldId = null;
             this.selectedBiomeSeed = null;
             this.reportScope = null;
@@ -43,6 +45,7 @@ public class VoxyClientInstance extends VoxyInstance {
             Config config = this.config = StorageConfigUtil.getCreateStorageConfig(Config.class,
                     c -> StorageConfigUtil.validateStorageConfig(c.version, c.sectionStorageConfig),
                     () -> DEFAULT_STORAGE_CONFIG, basePath);
+            this.upstreamWorldPaths = replay == null ? config.upstreamWorldPaths : replay.dimensionPath();
             String selected = replay == null ? config.worldId : replay.selectWorldId(config.worldId);
             this.selectedBiomeSeed = replay == null ? config.biomeSeed : replay.selectBiomeSeed(config.biomeSeed);
             String scope = replay == null ? null : replay.reportScope();
@@ -104,8 +107,8 @@ public class VoxyClientInstance extends VoxyInstance {
     protected SectionStorage createStorage(WorldIdentifier identifier) {
         var ctx = new ConfigBuildCtx();
         ctx.setProperty(ConfigBuildCtx.BASE_SAVE_PATH, this.basePath.toString());
-        ctx.setProperty(ConfigBuildCtx.WORLD_IDENTIFIER,
-                ServerCachePath.storageId(identifier, this.selectedWorldId, this.selectedBiomeSeed, this.reportScope));
+        ServerCachePath.configureWorld(ctx, identifier, this.upstreamWorldPaths,
+                this.selectedWorldId, this.selectedBiomeSeed, this.reportScope);
         ctx.setProperty(ConfigBuildCtx.PLAYER_UUID, Minecraft.getInstance().getUser().getProfileId().toString().replace(':','-'));
         ctx.pushPath(ConfigBuildCtx.DEFAULT_STORAGE_PATH);
         return this.config.sectionStorageConfig.build(ctx);
@@ -115,8 +118,14 @@ public class VoxyClientInstance extends VoxyInstance {
         return this.selectedWorldId;
     }
 
+    public boolean usesDimensionPath() {
+        return this.upstreamWorldPaths && this.selectedBiomeSeed == null && this.reportScope == null
+                && (this.selectedWorldId == null || this.selectedWorldId.isBlank());
+    }
+
     /** The legacy cache selector uses the obfuscated biome value, never the world generation seed. */
     public Long getRecordingBiomeSeed() {
+        if (usesDimensionPath()) return null;
         if (this.reportScope != null || (this.selectedWorldId != null && !this.selectedWorldId.isBlank())) return null;
         if (this.selectedBiomeSeed != null) return this.selectedBiomeSeed;
         var id = WorldIdentifier.of(Minecraft.getInstance().level);
@@ -146,6 +155,7 @@ public class VoxyClientInstance extends VoxyInstance {
     private static class Config {
         public int version = 1;
         public boolean disabled = false;
+        public boolean upstreamWorldPaths = false;
         // Optional overrides for worlds behind one proxy and caches made before 26.4.
         public String worldId;
         public String worldIdReportKey;

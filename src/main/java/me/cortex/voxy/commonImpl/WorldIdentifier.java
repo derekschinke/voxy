@@ -25,17 +25,28 @@ public class WorldIdentifier {
 
     public final ResourceKey<Level> key;
     public final long biomeSeed;
+    private final boolean seedless;
     public final ResourceKey<DimensionType> dimension;//Maybe?
     private final transient long hashCode;
     @Nullable transient WeakReference<WorldEngine> cachedEngineObject;
 
+    /** Upstream 26.4 API. Existing three-argument callers retain their seeded cache identity. */
+    public WorldIdentifier(@NotNull ResourceKey<Level> key, @Nullable ResourceKey<DimensionType> dimension) {
+        this(key, 0L, dimension, true);
+    }
+
     public WorldIdentifier(@NotNull ResourceKey<Level> key, long biomeSeed, @Nullable ResourceKey<DimensionType> dimension) {
+        this(key, biomeSeed, dimension, false);
+    }
+
+    private WorldIdentifier(ResourceKey<Level> key, long biomeSeed, ResourceKey<DimensionType> dimension, boolean seedless) {
         if (key == null) {
             throw new IllegalStateException("Key cannot be null");
         }
         dimension = dimension==null?NULL_DIM_KEY:dimension;
         this.key = key;
         this.biomeSeed = biomeSeed;
+        this.seedless = seedless;
         this.dimension = dimension;
         this.hashCode = mixStafford13(registryKeyHashCode(key))^mixStafford13(registryKeyHashCode(dimension))^mixStafford13(biomeSeed);
     }
@@ -153,7 +164,30 @@ public class WorldIdentifier {
     }
 
     public static String getWorldId(WorldIdentifier identifier) {
-        return identifier.getWorldId(null, null);
+        return identifier.seedless ? identifier.dimensionPath() : identifier.getWorldId(null, null);
+    }
+
+    public String getDim() {
+        return fileComponent(dimension.identifier());
+    }
+
+    public String getKey() {
+        return fileComponent(key.identifier());
+    }
+
+    public String dimensionPath() {
+        return getDim() + java.io.File.separator + getKey();
+    }
+
+    private static String fileComponent(Identifier id) {
+        String name = id.toShortString().replace(':', '_').replace('/', '.').replace('\\', '.');
+        // Dimension identifiers may originate from a remote server. Keep the component
+        // local even when it contains a dot segment, a DOS device name or an empty path.
+        if (name.isEmpty() || name.length() > 255 || name.endsWith(".")
+                || name.matches("(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?")) {
+            return "~" + java.util.UUID.nameUUIDFromBytes(id.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        return name;
     }
 
     public String getWorldId(@Nullable String worldId, @Nullable Long legacyBiomeSeed) {
@@ -187,8 +221,10 @@ public class WorldIdentifier {
             writer.name("key");
             writer.value(identifier.key.identifier().toString());
 
-            writer.name("biomeSeed");
-            writer.value(identifier.biomeSeed);
+            if (!identifier.seedless) {
+                writer.name("biomeSeed");
+                writer.value(identifier.biomeSeed);
+            }
 
             writer.name("dimension");
             writer.value(identifier.dimension.identifier().toString());
@@ -203,12 +239,12 @@ public class WorldIdentifier {
             var obj = GSON.getAdapter(JsonElement.class).read(reader).getAsJsonObject();
 
             var sKey = obj.getAsJsonPrimitive("key").getAsString();
-            long biomeSeed = obj.getAsJsonPrimitive("biomeSeed").getAsLong();
             var sDim = obj.getAsJsonPrimitive("dimension").getAsString();
 
             var key = ResourceKey.create(Registries.DIMENSION, Identifier.parse(sKey));
             var dim = ResourceKey.create(Registries.DIMENSION_TYPE, Identifier.parse(sDim));
-            return new WorldIdentifier(key, biomeSeed, dim);
+            return obj.has("biomeSeed") ? new WorldIdentifier(key, obj.getAsJsonPrimitive("biomeSeed").getAsLong(), dim)
+                    : new WorldIdentifier(key, dim);
         }
     }
 }

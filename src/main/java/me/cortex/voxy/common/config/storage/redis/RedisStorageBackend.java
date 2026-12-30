@@ -171,7 +171,7 @@ public class RedisStorageBackend extends StorageBackend {
 
         @Override
         public StorageBackend build(ConfigBuildCtx ctx) {
-            return new RedisStorageBackend(this.host, this.port, ctx.substituteString(this.prefix));
+            return new RedisStorageBackend(this.host, this.port, ctx.substituteString(ctx.requireWorldScope(this.prefix)));
         }
 
         public static String getConfigTypeName() {

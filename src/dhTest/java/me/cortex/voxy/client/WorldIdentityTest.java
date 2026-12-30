@@ -1,5 +1,6 @@
 package me.cortex.voxy.client;
 
+import me.cortex.voxy.common.config.ConfigBuildCtx;
 import me.cortex.voxy.commonImpl.WorldIdentifier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -91,6 +92,43 @@ public final class WorldIdentityTest {
             var key = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace(name));
             var type = ResourceKey.create(Registries.DIMENSION_TYPE, Identifier.withDefaultNamespace(name));
             var remote = new WorldIdentifier(key, 0, type);
+            var seedless = new WorldIdentifier(key, type);
+            String path = Path.of(name, name).toString();
+            check(seedless.getWorldId().equals(path), "Seedless path");
+            var adapter = WorldIdentifier.GsonAdapter.INSTANCE;
+            try {
+                for (var id : new WorldIdentifier[]{remote, seedless}) {
+                    String jsonId = adapter.toJson(id);
+                    check(jsonId.contains("biomeSeed") == (id == remote), "Seed field");
+                    check(adapter.fromJson(jsonId).getWorldId().equals(id.getWorldId()), "Identifier round trip");
+                }
+            } catch (java.io.IOException e) {
+                throw new AssertionError(e);
+            }
+            var ctx = new ConfigBuildCtx();
+            ServerCachePath.configureWorld(ctx, remote, true, null, null, null);
+            check(ctx.upstreamSectionKeys && ctx.substituteString("{world_identifier}").equals(path)
+                    && ctx.substituteString("{world_dimension}/{world_key}").equals(name + "/" + name), "Template mismatch");
+            try {
+                ctx.pushPath("/custom").resolvePath();
+                throw new AssertionError("Fixed path accepted for mixed key layouts");
+            } catch (IllegalArgumentException expected) {
+                ctx.popPath();
+            }
+            ServerCachePath.configureWorld(ctx, remote, true, null, 0L, null);
+            check(!ctx.upstreamSectionKeys && ctx.substituteString("{world_identifier}").equals(remote.getWorldId()), "Explicit seed lost");
+            ServerCachePath.configureWorld(ctx, remote, true, "name", null, null);
+            check(!ctx.upstreamSectionKeys, "Manual cache changed");
+            ServerCachePath.configureWorld(ctx, remote, true, null, null, report);
+            check(!ctx.upstreamSectionKeys, "Report cache changed");
+            ServerCachePath.configureWorld(ctx, remote, false, null, null, null);
+            check(!ctx.upstreamSectionKeys, "Legacy layout changed");
+            var modded = ResourceKey.create(Registries.DIMENSION, Identifier.parse("test:deep/caves"));
+            check(new WorldIdentifier(modded, type).getKey().equals("test_deep.caves"), "Modded key");
+            for (String unsafe : new String[]{"..", ".", "nul", "lpt1.txt", "foo.", "a".repeat(256)}) {
+                var odd = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace(unsafe));
+                check(new WorldIdentifier(odd, type).getKey().startsWith("~"), "Unsafe component " + unsafe);
+            }
             String reportId = ServerCachePath.storageId(remote, "local", null, report);
             check(reportId.matches("r-[0-9a-f]{32}") && folders.add(reportId), "Reported dimension collision");
             check(!reportId.equals(remote.getWorldId(report, null)), "Reported world selected a local alias");
@@ -108,6 +146,7 @@ public final class WorldIdentityTest {
             check(!remote.getWorldId("creative", null).equals(remote.getWorldId("survival", null)), "Proxy worlds collided");
             check(remote.getWorldId(null, null).equals(remote.getWorldId(" ", null)), "Blank override changed cache");
         }
+        System.out.println("PASS seeded and seedless world paths, templates, aliases, reports and reserved names");
     }
 
     private static Path server(String address) {
