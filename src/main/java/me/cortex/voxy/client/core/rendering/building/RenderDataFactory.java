@@ -2560,8 +2560,10 @@ public class RenderDataFactory {
         this.fluidQuadsThisSection = 0;
 
         //Prepare everything
-        // Only Vulkan bakes cutout leaves. Keep the original shading for Iris and the overflow fallback.
-        this.shadeCorners = keepLeafLayers && !IrisUtil.IRIS_INSTALLED && VoxyGraphicsBackend.usesNativeVulkanRenderer();
+        // The upstream AO pass needs ordinary geometry. Corner records repurpose the adjacent
+        // shade bits, and the Vulkan fragment shader skips SSAO on faces with baked corners.
+        this.shadeCorners = !RenderingPolicy.upstreamAmbientOcclusion() && keepLeafLayers
+                && !IrisUtil.IRIS_INSTALLED && VoxyGraphicsBackend.usesNativeVulkanRenderer();
         int neighborMskAndFlags = this.prepareSectionData(section._unsafeGetRawDataArray(), keepLeafLayers);
         if ((neighborMskAndFlags&(1<<31))!=0) {//We failed to get everything so throw exception
             throw new IdNotYetComputedException(neighborMskAndFlags&((1<<20)-1), true);
