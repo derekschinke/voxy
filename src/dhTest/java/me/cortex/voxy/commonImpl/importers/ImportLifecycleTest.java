@@ -37,6 +37,18 @@ public final class ImportLifecycleTest {
         bytes.position(2 * 4096).putInt(1).put((byte) 0x82);
         bytes.position(3 * 4096).putInt(4096).put((byte) 2);
         bytes.position(4 * 4096).putInt(4).put((byte) 3).put(new byte[]{3, 4, 5});
+        // The final chunk in an open region ends at the payload, before sector padding.
+        int end = 4 * 4096 + 8;
+        checkRegion(new ByteArrayInputStream(region, 0, end), end);
+        for (int cut = 1; cut <= 8; ++cut) {
+            var partial = new ArrayList<RegionReader.Chunk>();
+            var errors = new ArrayList<String>();
+            RegionReader.read(new ByteArrayInputStream(region, 0, end - cut), end - cut, -1, 2,
+                    name -> new ByteArrayInputStream(new byte[]{1}), () -> true, partial::add, errors::add);
+            check(partial.size() == 1 && partial.getFirst().x() == -31 && errors.size() == 5,
+                    "Truncated last chunk published at cut " + cut);
+        }
+        System.out.println("PASS unpadded Anvil tail and eight truncated header/payload lengths");
         try (var input = new ByteArrayInputStream(region) {
             @Override
             public int read(byte[] data, int offset, int length) {

@@ -36,7 +36,10 @@ final class RegionReader {
             if (descriptor == 0) continue;
             int start = descriptor >>> 8;
             int count = descriptor & 255;
-            if (start < 2 || count == 0 || (long) (start + count) * SECTOR_SIZE > size) {
+            // Open vanilla regions can omit the padding after the last payload.
+            // Require every declared sector to start in the file and a complete header.
+            if (start < 2 || count == 0 || (long) (start + count - 1) * SECTOR_SIZE >= size
+                    || (long) start * SECTOR_SIZE + 5 > size) {
                 reject.accept("Invalid sector allocation at slot " + i);
                 continue;
             }
@@ -57,7 +60,7 @@ final class RegionReader {
             int length = stream.readInt();
             int codec = stream.readUnsignedByte();
             position = offset + 5;
-            if (length <= 0 || length > location.count * SECTOR_SIZE - 4) {
+            if (length <= 0 || length > location.count * SECTOR_SIZE - 4 || offset + 4L + length > size) {
                 reject.accept("Invalid chunk size at slot " + location.slot);
                 continue;
             }
