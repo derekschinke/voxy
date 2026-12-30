@@ -26,7 +26,7 @@ for name in ("final-gl", "final-vk"):
 for run in sorted((repo.parent / "runs").iterdir()):
     if not run.is_dir() or not run.name.startswith(("final-", "bench-", "warm-", "nvm-paired-")):
         continue
-    if run.name.endswith(("-template", "-ref", "-ref2")):
+    if run.name.endswith(("-template", "-ref", "-ref2", "-ref2-retry")):
         continue
     log = run / "console.log"
     data = log.read_bytes() if log.exists() else b""

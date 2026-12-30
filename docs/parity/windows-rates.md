@@ -1,5 +1,17 @@
 # Terrain work during the Windows 8 → 2 → 8 route
 
+## Packaged e759e72 follow-up
+
+The [packaged counter logs](windows-measured.json) record the same fixture
+on e759e72. Other functional trials ran concurrently. These are counts per
+elapsed second under load. Use the [serial trials](windows-performance.md)
+for timing comparisons. Each counter was instrumented separately from those trials.
+
+| Renderer | Section updates/s | Mip reductions/s | Mesh returns/s | Geometry copies/s | Staging kB/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Desktop GL | 578.18 | 290.45 | 22.79 | 21.74 | 253.41 |
+| Vulkan | 590.10 | 296.54 | 22.84 | 21.39 | 633.56 |
+
 The [instrumented runner](../../tools/windows/rates.py) adds a separate Fabric test mod to an isolated profile. Each trial copies the same generated 26.3 world without a Voxy cache. It starts in spectator mode at (16.5, 170, 6.5), yaw 0°, pitch 20°, in clear daylight. [The route](../../tools/windows/Route.java) requires 329, 49 and 329 loaded chunks at its three stops. All settings are the ordinary Voxy defaults, including the renderer’s own geometry budget. Iris is absent.
 
 ## Results

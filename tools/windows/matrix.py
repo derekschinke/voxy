@@ -17,7 +17,7 @@ import zipfile
 
 repo = Path(__file__).resolve().parents[2]
 docs = repo / "docs/parity"
-out = docs / "windows"
+water_revision = "4c553891d4efeeac4c40cf08c532af470e0ca3e5"
 base = "1db539c05e86e9d655f4ba4af1a349ef239c938f"
 dev = "62d5ef5d1c7b9120595c85d3d42fbd846db37a1b"
 previous = "df8553b50760d0c166d8731fa8f7999c4b807516"
@@ -185,6 +185,7 @@ def read_csv(name):
 
 def run_audit(args):
     revision, digest = artifact(args.jar)
+    out = docs / ("windows-water" if revision == water_revision else "windows")
     ref, ref_hash = artifact(args.reference)
     require(ref == base, "Use an unmodified original 26.3 package")
     old, new, port = map(tree, (base, dev, revision))
@@ -385,7 +386,7 @@ def run_audit(args):
             require(capacities, f"Missing geometry allocation in {path}")
             evidence["routes"][path.name]["geometry_bytes"] = capacities
             overrides[renderer, iris].append(path.name)
-        if digest == ao_build:
+        if digest == ao_build or revision == water_revision:
             result = (path / "exit.json").read_bytes()
             require(json.loads(result)["exitCode"] == 0, f"Nonzero exit in {path}")
             evidence["routes"][path.name]["files"]["exit.json"] = sha(result)
@@ -572,7 +573,7 @@ def run_audit(args):
         "da11": "Compare default and upstreamRendering=true with independent fresh caches.",
         "in39": "Inspect the 26.4 Nvidium callback and compare depth outputs. A Vulkan implementation is separate.",
     }
-    if digest == ao_build:
+    if digest == ao_build or revision == water_revision:
         policies["re40"] = ("The Vulkan upstream ambient occlusion preset now leaves corner shading to SSAO. "
                             "Compare against matching vanilla, cutout and water captures.")
     rows = []
@@ -604,9 +605,9 @@ def run_audit(args):
             state, test = partial, " ".join(commands[renderer, iris])
             result = "Live dispatch and shutdown passed. Seven imports completed, two cancelled and persisted occupancy reopened."
         elif name == "co37" and overrides[renderer, iris]:
-            keys = overrides[renderer, iris]
-            actual = [n for key in keys for n in evidence["routes"][key]["geometry_bytes"]]
-            state, test = (partial if set(actual) == {1024**3} else failed), " ".join(keys)
+            trials = overrides[renderer, iris]
+            actual = [n for key in trials for n in evidence["routes"][key]["geometry_bytes"]]
+            state, test = (partial if set(actual) == {1024**3} else failed), " ".join(trials)
             result = f"Requested 1024 MiB. Observed {sorted(set(actual))} bytes over {len(actual)} renderer starts."
             follow = "Compare fallback, sparse buffer defaults and upper bounds independently."
         elif name == "re30" and draws[renderer, iris]:
@@ -828,7 +829,8 @@ python tools/windows/matrix.py --reference $reference --jar $candidate"""
     for path in args.failed_route:
         summary += f' --failed-route "../runs/{path.name}"'
     for path in args.commands:
-        summary += f' --commands "../runs/{path.parent.name}/commands"'
+        rel = os.path.relpath(path, repo).replace(chr(92), "/")
+        summary += f' --commands "{rel}"'
     summary += "\n```\n"
     if digest == ao_build:
         link = f"https://github.com/derekschinke/voxy/blob/{previous}/docs/parity/windows"
@@ -878,6 +880,15 @@ No earlier run counts toward this table.
 Run `python -B tools/windows/refresh.py --write` to include newly completed `n-*`, `warm-*`
 and `bench-*` candidate routes from the same workspace. Omit `--write` to check the report.
 The script lists runs missing a completion or shutdown marker and skips benchmark reference copies.
+"""
+    if revision == water_revision:
+        summary += """
+### Water preset follow-up
+
+The [integrated water comparison](../windows-water.md) measures the full-resolution
+Vulkan fluid adjustment against the earlier [RTX checkpoint](../windows/summary.md).
+Only trials using this exact candidate contribute to the current classifications.
+The earlier build has additional timing, resize, command and integration evidence.
 """
     files["summary.md"] = summary
     if args.write:

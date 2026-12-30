@@ -1,0 +1,186 @@
+{
+  "ref-ocean": {
+    "log": "30aad3b84b5f92278966fcd0f8ff7312a229d353ea59e4c1269d57983c828320",
+    "samples": "1f7b414f5a11ce73e636c3d0ee75805f7718b0b011807caf579a278494452559",
+    "inputs": "8602f601f1395fd016494face763b99d285b3c0564bdfa43b04d0a01e71a14aa",
+    "steps": "16aca7b19bbc91e7aeb2da3c50fde306476b6cb6aa5a8e7f52e953f1fe29bb84",
+    "mods": {
+      "mods\\fabric-api-0.169.0+26.3.jar": "d8d7182b2228979ba75efcbcb5610112d95a2035d0f682394b2d5ac0cfccee0b",
+      "mods\\route.jar": "94bbf9dedbd1a1759892e732d09b7cf9ac69f56c9bb65dac678fa37eb02e3bc3",
+      "mods\\sodium-mc26.3-0.9.4-fabric.jar": "eaabe835d00c45d27fecdaeb41f4a1d8b2152882619f8732b0f4a8c79667462f",
+      "mods\\voxy-0.2.21-beta-1db539c.jar": "786b5bf3b41f2bed7ba7832e9c58dc09f36cda2d86c9e16790fda8342ef4f8e0"
+    },
+    "packs": [],
+    "views": {
+      "birch": {
+        "sha256": "4684c4a0abe65bca2b9e1037d96421f05ac6b26e5c6a5cd58e341b1ee4745808",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-63.5, 98.0, 192.5) yaw=90.0 pitch=25.0 chunks=427 rain=0.0"
+      },
+      "shore": {
+        "sha256": "51bb5a02e6686c9e4d143acdec51746faed2f270d7c1ed3e9321316992119b79",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-89.5, 82.0, 38.5) yaw=90.0 pitch=24.0 chunks=420 rain=0.0"
+      },
+      "ocean": {
+        "sha256": "7e5e78e2f8233138f5e7374b3790bc86be56c3fe3e38ab4051a2dcc48bde53c2",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 68.0, 32.5) yaw=90.0 pitch=12.0 chunks=406 rain=0.0"
+      },
+      "surface": {
+        "sha256": "30e45a845ddc3d55a9bd07b1118fc79bbfadae37b7a5499dc6d28489cb517b2e",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 62.0, 32.5) yaw=90.0 pitch=0.0 chunks=406 rain=0.0"
+      },
+      "submerged": {
+        "sha256": "cb2cd04285a91712be575cc8b24fcf9cd035f47bf7fc191931809df1aa750632",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 55.0, 32.5) yaw=90.0 pitch=0.0 chunks=406 rain=0.0"
+      },
+      "raised": {
+        "sha256": "ef844fa8ddf6537c11cbe5d38da65db3bca631700b356ff50e4dee272087fd9e",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=406 rain=0.0"
+      },
+      "distant": {
+        "sha256": "d0e52530602742ec6d5351da6bcfc3005890151bd74eb7502166d3a9c8f32157",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=49 rain=0.0"
+      },
+      "restored": {
+        "sha256": "fcec847a85f22f0b524b46ce65ed5dc88b166289332aaea49d2b534e7df64ce8",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=329 rain=0.0"
+      }
+    },
+    "device": "OpenGL, using drivers: 3.3.0 NVIDIA 621.47"
+  },
+  "probe-baked-ocean": {
+    "log": "66c6c38942a5f624b52ff83b94de1b23c20de25e36ef691ddcf877bf521492a2",
+    "samples": "dcce83ce57dbf6baec39dcc84c337e54029fa9139cb73821eb047589a81c1b46",
+    "inputs": "c4fed509a272649e81c824525b3e5534f3b0f8a3a9128682e2212e35541c0062",
+    "steps": "16aca7b19bbc91e7aeb2da3c50fde306476b6cb6aa5a8e7f52e953f1fe29bb84",
+    "mods": {
+      "mods\\fabric-api-0.169.3+26.4.jar": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926",
+      "mods\\route.jar": "8ac8ac9e523c0e85f74dbc50d20b79165c9e9e1a3ac37691b869b03419438512",
+      "mods\\sodium-mc26.4-0.9.4-fabric.jar": "bc0ba7ee823b83b141064d7cc6a6c4ad1c364675ca9004d0bfa39dcb3e1004ce",
+      "mods\\voxy-probe-baked.jar": "8d455d53587fa002d78e0be676fa0e9901c27a36688057c2100fb66214b4104d"
+    },
+    "packs": [],
+    "views": {
+      "birch": {
+        "sha256": "94be621b256b1ce638c30144e4ef13574c791bb4456beb68ba10ec32e7940779",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-63.5, 98.0, 192.5) yaw=90.0 pitch=25.0 chunks=427 rain=0.0",
+        "same_pose_and_counts": true,
+        "gt32_vs_first": 54,
+        "gt1_vs_first": 1285
+      },
+      "shore": {
+        "sha256": "2a9836e31b5e7ecc900c6090dced4f05cf9d6d667b13da0e89e9558418bf0888",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-89.5, 82.0, 38.5) yaw=90.0 pitch=24.0 chunks=420 rain=0.0",
+        "same_pose_and_counts": true,
+        "gt32_vs_first": 266,
+        "gt1_vs_first": 11232
+      },
+      "ocean": {
+        "sha256": "a3a6ad3a54b62097d39af8a02b81bc58b5de2e583506d90dc5314ba997311073",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 68.0, 32.5) yaw=90.0 pitch=12.0 chunks=406 rain=0.0",
+        "same_pose_and_counts": true,
+        "gt32_vs_first": 1211,
+        "gt1_vs_first": 81706
+      },
+      "surface": {
+        "sha256": "49d3720a99011aa02a6a2bad36cd27c39e057e845740b085132eabc2b21b767b",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 62.0, 32.5) yaw=90.0 pitch=0.0 chunks=406 rain=0.0",
+        "same_pose_and_counts": true,
+        "gt32_vs_first": 1405,
+        "gt1_vs_first": 44166
+      },
+      "submerged": {
+        "sha256": "4103b9f836588ea8968e3632ccfd6fab43b0c3ec2ce5fad687626729e4fe70dc",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-139.5, 55.0, 32.5) yaw=90.0 pitch=0.0 chunks=406 rain=0.0",
+        "same_pose_and_counts": true,
+        "gt32_vs_first": 3843,
+        "gt1_vs_first": 37075
+      },
+      "raised": {
+        "sha256": "7557acb4ed5eb2c920dce579abc53ef04b17fd1d5314ab3237101514e08794d3",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=406 rain=0.0",
+        "same_pose_and_counts": true,
+        "gt32_vs_first": 1086,
+        "gt1_vs_first": 81439
+      },
+      "distant": {
+        "sha256": "3ee927573433572446c42c4650060399a4c049adddc49406af48d77586f16bff",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=49 rain=0.0",
+        "same_pose_and_counts": true,
+        "gt32_vs_first": 1193,
+        "gt1_vs_first": 136083
+      },
+      "restored": {
+        "sha256": "687045ab8ddf34ebf900ae4a87d31811fa3094fbc47bbc3d8ea790f1976ae08f",
+        "dimensions": [
+          854,
+          480
+        ],
+        "pose": "ResourceKey[minecraft:dimension / minecraft:overworld] (-117.5, 98.0, 32.5) yaw=90.0 pitch=28.0 chunks=329 rain=0.0",
+        "same_pose_and_counts": true,
+        "gt32_vs_first": 1178,
+        "gt1_vs_first": 55853
+      }
+    },
+    "device": "Vulkan, using drivers: 1.4.357 NVIDIA 621.47"
+  }
+}

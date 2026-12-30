@@ -27,8 +27,8 @@ The [ABI comparison](abi.tsv) checks public and protected descriptors against th
 | --- | ---: |
 | Verified equivalent | 66 |
 | Verified improvement | 12 |
-| Implemented but unverified | 1487 |
-| Partially equivalent | 1498 |
+| Implemented but unverified | 1465 |
+| Partially equivalent | 1520 |
 | Failed verification | 0 |
 | Blocked by specific external dependency | 789 |
 | Not applicable | 144 |
@@ -44,9 +44,9 @@ The Apple rows track physical Apple renderers only. The GL 4.1 path on Windows i
 
 | Renderer | Iris absent | Iris off | Pack active |
 | --- | --- | --- | --- |
-| desktop-gl | `final-gl` (default), `final-nvidium` (default, Nvidium official enabled), `final-policy` (preset), `final-tourgl` (preset, tour, window size not restored), `final-ocean-gl` (preset, ocean) | `final-gl-off` (default) | `final-gl-switch` (default, live pack switches) |
+| desktop-gl | `bench-gl` (default), `final-gl` (default), `final-nvidium` (default, Nvidium official enabled), `final-policy` (preset), `warm-gl` (default), `final-tourgl` (preset, tour, window size not restored), `final-tourgl-repeat` (preset, tour, window size not restored), `final-tourgl-sdl` (preset, tour), `final-ocean-gl` (preset, ocean) | `final-gl-off` (default) | `final-gl-switch` (default, live pack switches) |
 | apple-gl41 | - | - | - |
-| native-vulkan | `final-validation` (default, 0 validation error markers), `final-validation-policy` (preset, 0 validation error markers), `final-vk` (default), `final-vkpolicy` (preset), `nvm-paired-control` (default, 0 validation error markers, local Nvidium Vulkan solid mesh control), `nvm-paired-on` (default, 0 validation error markers, local Nvidium Vulkan solid mesh enabled), `final-tourvk` (preset, tour), `final-ocean-vk` (preset, ocean) | `final-vk-off` (default) | `final-vk-switch` (default, live pack switches) |
+| native-vulkan | `bench-vk` (default), `final-validation` (default, 0 validation error markers), `final-validation-policy` (preset, 0 validation error markers), `final-vk` (default), `final-vkpolicy` (preset), `nvm-paired-control` (default, 0 validation error markers, local Nvidium Vulkan solid mesh control), `nvm-paired-on` (default, 0 validation error markers, local Nvidium Vulkan solid mesh enabled), `warm-vk` (default), `final-tourvk` (preset, tour), `final-ocean-vk` (preset, ocean) | `final-vk-off` (default) | `final-vk-switch` (default, live pack switches) |
 | moltenvk | - | - | - |
 | windows-gl41 | `final-cpu` (preset), `final-cpu-default` (default) | `final-cpu-off` (default) | `final-cpu-switch` (default, live pack switches) |
 
@@ -66,7 +66,7 @@ results, including log hashes. Rerunning tests changes timestamps in those logs.
 ```powershell
 ./gradlew.bat -I tools/windows/audit.gradle writeAuditClasspath
 python -B tools/windows/regressions.py $candidate ../new-regression-run
-python tools/windows/matrix.py --reference $reference --jar $candidate --regressions "../audit-e759e72" --render "../render-3ad2709" --storage "../storage-check/run5" --sessions "../storage-check/multi4" --redis "../storage-check/audit-redis" --route "../runs/final-cpu" --route "../runs/final-cpu-default" --route "../runs/final-cpu-off" --route "../runs/final-cpu-switch" --route "../runs/final-gl" --route "../runs/final-gl-off" --route "../runs/final-gl-switch" --route "../runs/final-nvidium" --route "../runs/final-ocean-gl" --route "../runs/final-ocean-vk" --route "../runs/final-policy" --route "../runs/final-tourgl" --route "../runs/final-tourvk" --route "../runs/final-validation" --route "../runs/final-validation-policy" --route "../runs/final-vk" --route "../runs/final-vk-off" --route "../runs/final-vk-switch" --route "../runs/final-vkpolicy" --route "../runs/nvm-paired-control" --route "../runs/nvm-paired-on"
+python tools/windows/matrix.py --reference $reference --jar $candidate --regressions "../audit-e759e72" --render "../render-3ad2709" --storage "../storage-check/run5" --sessions "../storage-check/multi4" --redis "../storage-check/audit-redis" --route "../runs/bench-gl" --route "../runs/bench-vk" --route "../runs/final-cpu" --route "../runs/final-cpu-default" --route "../runs/final-cpu-off" --route "../runs/final-cpu-switch" --route "../runs/final-gl" --route "../runs/final-gl-off" --route "../runs/final-gl-switch" --route "../runs/final-nvidium" --route "../runs/final-ocean-gl" --route "../runs/final-ocean-vk" --route "../runs/final-policy" --route "../runs/final-tourgl" --route "../runs/final-tourgl-repeat" --route "../runs/final-tourgl-sdl" --route "../runs/final-tourvk" --route "../runs/final-validation" --route "../runs/final-validation-policy" --route "../runs/final-vk" --route "../runs/final-vk-off" --route "../runs/final-vk-switch" --route "../runs/final-vkpolicy" --route "../runs/nvm-paired-control" --route "../runs/nvm-paired-on" --route "../runs/warm-gl" --route "../runs/warm-vk" --commands "../storage-check/final-gl/commands" --commands "../storage-check/final-vk/commands"
 ```
 
 The Nvidium Vulkan runs use the separate local vk1 build. The opt-in route logged solid mesh

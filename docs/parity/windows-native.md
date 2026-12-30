@@ -3,7 +3,8 @@
 **Experimental build. Feature parity remains incomplete.** The [case matrix](windows/summary.md)
 is the authority for evidence scope. The [feature inventory](windows/features.csv) links
 333 features to [3,996 cases](windows/cases.csv). See the
-[Windows instructions](../../tools/windows/README.md) for client setup.
+[Windows instructions](../../tools/windows/README.md) for client setup and the
+[serial timing report](windows-performance.md) for FPS, stutters and memory.
 
 ## Revisions and hardware
 
@@ -138,6 +139,13 @@ requested. Both exited with status 0 after three captures. Neither console
 logged a VUID, synchronization hazard or validation error. These sessions
 cover the 8 → 2 → 8 route only.
 
+The packaged desktop GL and Vulkan clients each dispatched 18 commands.
+Seven imports completed and two cancelled per client. Both verified
+nonempty storage after reopening. The GL run used the default layout and
+Vulkan used the new dimension paths. See the command records in
+[the evidence manifest](windows/evidence.json). These checks exercise
+separate settings and do not establish that the storage layouts are identical.
+
 The [Vulkan extended route](windows-vulkan-scenes.json) compared 18 views to
 [26.3](windows-ref-scenes.json). In 4K fullscreen, 2,511 pixels exceeded 32.
 The forest view labeled coast differed at 42,282 pixels. The screenshots show
@@ -146,6 +154,12 @@ different tree placement in terrain generated outside the original frozen area.
 windowing was requested. The comparator excluded the 15 mismatched sizes.
 [An immediate explicit exit and resize](windows-gl-repeat.json) also stayed at
 3840 × 2160. The driver logged a minimized window during fullscreen entry.
+The [third GL run](windows-gl-sdl.json) detected SDL's minimized flag, restored
+that test window and waited one second before resizing it. All 18 image sizes
+then matched. The restored window differed at three pixels above 32. The far
+view had different chunk counts. The underground spectator scene still
+differed at 123,634 pixels. This is an automation fix and does not establish
+recovery from arbitrary display loss in the mod.
 
 ### Frozen shoreline
 

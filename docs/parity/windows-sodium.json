@@ -1,0 +1,197 @@
+{
+  "sodium-ref": {
+    "metrics": {
+      "seconds": 43.815205400000195,
+      "loader_to_player_s": 11,
+      "server_to_player_s": 1,
+      "nmt_committed_exit": 1334090737,
+      "sha256": null,
+      "geometry_bytes": 0,
+      "frames": 51903,
+      "fps": 1789.72,
+      "low1": 346.56,
+      "frame_ms_p50_p95_p99_max": [
+        0.5,
+        0.862,
+        1.221,
+        156.154
+      ],
+      "over50ms": 2,
+      "exit_hash": "7aa2b8549f7810a5a553021d190909fd32db674d62b7b2341fd66bb5491b914f",
+      "worst_intervals": {
+        "ridge": {
+          "frame_index": 7,
+          "start_ms": 151.879,
+          "duration_ms": 156.154
+        },
+        "short": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 23.002
+        },
+        "restored": {
+          "frame_index": 151,
+          "start_ms": 108.068,
+          "duration_ms": 18.39
+        }
+      },
+      "process_cpu_percent": {
+        "mean": 274.16,
+        "peak": 1921.4
+      },
+      "gpu_percent": {
+        "mean": 36.6,
+        "peak": 63.0
+      },
+      "rss_bytes": {
+        "mean": 1464137240.38,
+        "peak": 1822515200.0
+      },
+      "system_used_bytes": {
+        "mean": 34515146849.52,
+        "peak": 34910932992.0
+      },
+      "device_used_mib": {
+        "mean": 7225.79,
+        "peak": 7331.0
+      }
+    },
+    "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+    "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+    "files": {
+      "console.log": "b8ee0407459e13c4eb472ce37442af902b653db341702f1ed31fb39a6342da12",
+      "samples.csv": "dd8cfcbc68c4cfcb4a6de3d4982f1556733c0fff4a4526cc055f4e21a23ac82e",
+      "inputs.json": "837fa75717b032111fdc1cb9c2cc81c0e1079dc66d6bc00498b0ef46dcbb69c9"
+    }
+  },
+  "sodium-gl": {
+    "metrics": {
+      "seconds": 44.12696159999996,
+      "loader_to_player_s": 12,
+      "server_to_player_s": 2,
+      "nmt_committed_exit": 2213765737,
+      "sha256": null,
+      "geometry_bytes": 0,
+      "frames": 49155,
+      "fps": 1694.93,
+      "low1": 359.08,
+      "frame_ms_p50_p95_p99_max": [
+        0.54,
+        0.847,
+        1.3,
+        98.105
+      ],
+      "over50ms": 1,
+      "exit_hash": "124485c139e92cbfdaa9d355ef2eefbf845a01709f3f186c08c6bcd98dc2620b",
+      "worst_intervals": {
+        "ridge": {
+          "frame_index": 38,
+          "start_ms": 135.964,
+          "duration_ms": 98.105
+        },
+        "short": {
+          "frame_index": 8845,
+          "start_ms": 4804.201,
+          "duration_ms": 17.219
+        },
+        "restored": {
+          "frame_index": 73,
+          "start_ms": 63.57,
+          "duration_ms": 16.318
+        }
+      },
+      "process_cpu_percent": {
+        "mean": 255.79,
+        "peak": 1696.5
+      },
+      "gpu_percent": {
+        "mean": 36.02,
+        "peak": 57.0
+      },
+      "rss_bytes": {
+        "mean": 2049435452.95,
+        "peak": 2591129600.0
+      },
+      "system_used_bytes": {
+        "mean": 35174481042.29,
+        "peak": 35736055808.0
+      },
+      "device_used_mib": {
+        "mean": 7221.29,
+        "peak": 7315.0
+      }
+    },
+    "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+    "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+    "files": {
+      "console.log": "febbef66f0a88f7cbe308310273ee692a0c87dab0086646f547f18cff33e8fe8",
+      "samples.csv": "a0650ea6f1ec207301bde91078059ce7006128d1b0afdd94d98f76e2f8867982",
+      "inputs.json": "02227ef12bb60b9273e5ab478f3e3917b8504ae2026f57f846e4e325a365de64"
+    }
+  },
+  "sodium-vk": {
+    "metrics": {
+      "seconds": 44.17561580000074,
+      "loader_to_player_s": 11,
+      "server_to_player_s": 1,
+      "nmt_committed_exit": 2034898617,
+      "sha256": null,
+      "geometry_bytes": 0,
+      "frames": 79571,
+      "fps": 2743.78,
+      "low1": 391.19,
+      "frame_ms_p50_p95_p99_max": [
+        0.258,
+        1.351,
+        1.755,
+        97.626
+      ],
+      "over50ms": 1,
+      "exit_hash": "53229e5b6c35f7b9921bf0a87c000d9477bd793320d6bbb7a9b72c976b4fd766",
+      "worst_intervals": {
+        "ridge": {
+          "frame_index": 7,
+          "start_ms": 100.774,
+          "duration_ms": 97.626
+        },
+        "short": {
+          "frame_index": 0,
+          "start_ms": 0.0,
+          "duration_ms": 26.302
+        },
+        "restored": {
+          "frame_index": 283,
+          "start_ms": 108.671,
+          "duration_ms": 16.338
+        }
+      },
+      "process_cpu_percent": {
+        "mean": 266.93,
+        "peak": 1766.6
+      },
+      "gpu_percent": {
+        "mean": 36.0,
+        "peak": 54.0
+      },
+      "rss_bytes": {
+        "mean": 2070678284.19,
+        "peak": 2575003648.0
+      },
+      "system_used_bytes": {
+        "mean": 35429310171.43,
+        "peak": 36151586816.0
+      },
+      "device_used_mib": {
+        "mean": 7337.76,
+        "peak": 7462.0
+      }
+    },
+    "world": "889f1418684f9d85e21fc4bcd5b41d98b6515f01b8c8e7d17560cafbcdc68c87",
+    "driver": "98830763f5b5ddbcfa78445d0b623488baa905828fa926cfb13a748caa909e71",
+    "files": {
+      "console.log": "caad2261cce41acf78e633fb01cb841af3aec9524c30db7f3e44aeea56e513a2",
+      "samples.csv": "330ad185bb4d5bf6fe91ff39400c9f6e808d3b9840d6be0475158eba6ace883f",
+      "inputs.json": "51503ba906aa539678e17078ce7b23a54bc3437d65f3d201c5b663b33b143635"
+    }
+  }
+}

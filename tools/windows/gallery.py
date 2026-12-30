@@ -9,7 +9,7 @@ repo = Path(__file__).resolve().parents[2]
 runs = repo.parent / 'runs'
 profiles = {}
 for stem in ('views', 'final-ocean-gl', 'final-ocean-vk', 'ref-b-ocean', 'switch-final',
-             'switch-cpu', 'gl-repeat', 'vulkan-scenes'):
+             'switch-cpu', 'gl-sdl', 'vulkan-scenes'):
     profiles.update(json.loads((repo/'docs/parity'/f'windows-{stem}.json').read_text()))
 
 images = {}
@@ -37,7 +37,7 @@ for target in ['final-policy', 'final-vkpolicy', 'final-gl', 'final-vk', 'final-
     pair('8 → 2 → 8', 'ref2', target, 'check')
 for target in ['ref-b-ocean', 'final-ocean-gl', 'final-ocean-vk']:
     pair('Shoreline', 'ref-ocean', target)
-for target in ['final-tourgl-repeat', 'final-tourvk']:
+for target in ['final-tourgl-sdl', 'final-tourvk']:
     pair('Extended tour', 'ref-tour', target)
 for target in ['final-vk-switch', 'final-cpu-switch']:
     pair('Iris', 'final-gl-switch', target)
