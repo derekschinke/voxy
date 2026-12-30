@@ -1,11 +1,49 @@
 package me.cortex.voxy.client.core.model.bakery;
 
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.lwjgl.system.MemoryUtil;
+import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.core.Direction;
 import java.util.Arrays;
 
 /** A sprite moving within the atlas must preserve a projected tint mask. */
 public final class ProjectedCutoutTest {
+    private static void checkMateriallessQuads() {
+        var quad = new BakedQuad(new Vector3f(0, 0, 1), new Vector3f(1, 0, 1),
+                new Vector3f(1, .5f, 1), new Vector3f(0, .5f, 1),
+                UVPair.pack(0, 1), UVPair.pack(1, 1), UVPair.pack(1, .5f), UVPair.pack(0, .5f),
+                Direction.SOUTH, null);
+        var v = new ReuseVertexConsumer(2);
+        try {
+            for (int flags : new int[]{5, 4, 1, 0}) {
+                v.reset().setDefaultMeta(flags);
+                v.quad(quad).fluidQuad(quad, -.25f, .5f, .75f);
+                if (v.quadCount() != 2 || v.anyDiscard != ((flags & 1) != 0) || v.anyShaded || v.anyDarkendTex)
+                    throw new AssertionError("materialless quad flags " + flags);
+                for (int i = 0; i < 8; ++i) {
+                    long p = v.getAddress() + i * ReuseVertexConsumer.VERTEX_FORMAT_SIZE;
+                    int face = i / 4;
+                    var pos = quad.position(i % 4);
+                    var uv = quad.packedUV(i % 4);
+                    if (MemoryUtil.memGetFloat(p) != pos.x() - .25f * face
+                            || MemoryUtil.memGetFloat(p + 4) != pos.y() + .5f * face
+                            || MemoryUtil.memGetFloat(p + 8) != pos.z() + .75f * face
+                            || MemoryUtil.memGetInt(p + 12) != (flags | 2)
+                            || MemoryUtil.memGetFloat(p + 16) != UVPair.unpackU(uv)
+                            || MemoryUtil.memGetFloat(p + 20) != UVPair.unpackV(uv))
+                        throw new AssertionError("incorrect vertex " + i + " for default flags " + flags);
+                }
+            }
+        } finally {
+            v.free();
+        }
+        System.out.println("PASS materialless quad defaults, fluid offsets, UV and metadata");
+    }
+
     public static void main(String[] args) {
+        checkMateriallessQuads();
         var r = new SoftwareRasterizer(16);
         r.setFaceCull(false);
         var atlas = new int[2048 * 16];

@@ -160,8 +160,10 @@ public class SoftwareModelTextureBakery {
                 }
                 var quads = part.getQuads(direction);
                 for (var quad : quads) {
-                    (quad.materialInfo().layer()==ChunkSectionLayer.TRANSLUCENT?this.translucentVC:this.opaqueVC)
-                            .quad(quad, state.is(BlockTags.LEAVES));
+                    var info = quad.materialInfo();
+                    var consumer = info != null && info.layer() == ChunkSectionLayer.TRANSLUCENT
+                            ? this.translucentVC : this.opaqueVC;
+                    consumer.quad(quad, state.is(BlockTags.LEAVES));
                 }
             }
         }

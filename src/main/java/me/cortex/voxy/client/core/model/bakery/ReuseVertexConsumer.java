@@ -105,12 +105,10 @@ public final class ReuseVertexConsumer implements VertexConsumer {
     }
 
     public ReuseVertexConsumer quad(BakedQuad quad, boolean forceSolid) {
-        int meta = 0;
         var materialInfo = quad.materialInfo();
-        if (materialInfo != null) {
-            meta |= forceSolid?0:(materialInfo.layer()!=ChunkSectionLayer.SOLID?1:0);//has discard
-            meta |= materialInfo.isTinted()?4:0;//has tinting
-        }
+        if (materialInfo == null) return this.quad(quad, this.defaultMeta);
+        int meta = !forceSolid && materialInfo.layer() != ChunkSectionLayer.SOLID ? 1 : 0;
+        if (materialInfo.isTinted()) meta |= 4;
         return this.quad(quad, meta);
     }
 
