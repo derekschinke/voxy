@@ -48,7 +48,8 @@ public class WorldIdentifier {
         this.biomeSeed = biomeSeed;
         this.seedless = seedless;
         this.dimension = dimension;
-        this.hashCode = mixStafford13(registryKeyHashCode(key))^mixStafford13(registryKeyHashCode(dimension))^mixStafford13(biomeSeed);
+        this.hashCode = mixStafford13(registryKeyHashCode(key)) ^ mixStafford13(registryKeyHashCode(dimension))
+                ^ (seedless ? 0L : mixStafford13(biomeSeed));
     }
 
     @Override
@@ -60,6 +61,7 @@ public class WorldIdentifier {
     public boolean equals(Object obj) {
         if (obj instanceof WorldIdentifier other) {
             return other.hashCode == this.hashCode &&
+                    other.seedless == this.seedless &&
                     other.biomeSeed == this.biomeSeed &&
                     equal(other.key, this.key) &&//other.key.equals(this.key) &&
                     equal(other.dimension, this.dimension)//other.dimension.equals(this.dimension)
@@ -206,7 +208,8 @@ public class WorldIdentifier {
 
     @Override
     public String toString() {
-        return "WorldIdentifier[" + this.key.identifier().toString() + ", " + this.biomeSeed + ", " + this.dimension.identifier().toString() + ']';
+        return "WorldIdentifier[" + this.key.identifier() + ", " + (this.seedless ? "" : this.biomeSeed + ", ")
+                + this.dimension.identifier() + ']';
     }
 
     public static class GsonAdapter extends TypeAdapter<WorldIdentifier> {

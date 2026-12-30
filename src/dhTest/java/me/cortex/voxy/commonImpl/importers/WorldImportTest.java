@@ -378,8 +378,8 @@ public final class WorldImportTest {
     private static void checkRegionVariants(WorldEngine engine, PalettedContainerFactory factory,
                                             net.minecraft.core.Holder<Biome> desert, UnifiedServiceThreadPool pool, Path dir) throws Exception {
         // Each chunk has a separate level-zero section. Detect partial writes by checking the untouched ones.
-        var region = ByteBuffer.allocate(4096 * 15);
-        for (int i = 1; i <= 13; i++) {
+        var region = ByteBuffer.allocate(4096 * 16);
+        for (int i = 1; i <= 14; i++) {
             int x = i * 2;
             var input = chunk(factory, x, i == 2 ? ChunkStatus.EMPTY : i == 5 ? ChunkStatus.LIGHT : ChunkStatus.FULL);
             var sections = input.getList("sections").orElseThrow();
@@ -387,11 +387,11 @@ public final class WorldImportTest {
             base.putByteArray("BlockLight", new DataLayer(6).getData());
             base.putByteArray("SkyLight", new DataLayer(10).getData());
             switch (i) {
-                case 1 -> {
+                case 1, 14 -> {
                     // Minecraft 26.3 stored an uppercase status key.
                     input.putInt("DataVersion", 5023);
                     input.remove(SerializableChunkData.STATUS_TAG);
-                    input.putString("Status", "minecraft:full");
+                    input.putString("Status", i == 1 ? "minecraft:full" : "minecraft:light");
                     var noise = factory.createForNoiseBiomes();
                     noise.set(1, 0, 0, desert);
                     base.store("biomes", factory.noiseBiomeContainerCodec(), noise);
@@ -458,7 +458,7 @@ public final class WorldImportTest {
     }
 
     private static void checkRegionData(WorldEngine engine) {
-        for (int i = 1; i <= 13; i++) {
+        for (int i = 1; i <= 14; i++) {
             boolean noise = i == 10 || i == 11;
             int y = i == 10 ? -4096 : i == 11 ? 4095 : 0;
             var base = engine.acquire(0, i, y >> 1, 0);

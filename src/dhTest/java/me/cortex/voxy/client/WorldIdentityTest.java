@@ -93,6 +93,8 @@ public final class WorldIdentityTest {
             var type = ResourceKey.create(Registries.DIMENSION_TYPE, Identifier.withDefaultNamespace(name));
             var remote = new WorldIdentifier(key, 0, type);
             var seedless = new WorldIdentifier(key, type);
+            check(!seedless.equals(remote) && !remote.equals(seedless), "Seedless and seeded-zero identities collided");
+            check(seedless.getLongHash() == (remote.getLongHash() ^ WorldIdentifier.mixStafford13(0L)), "Seedless hash");
             String path = Path.of(name, name).toString();
             check(seedless.getWorldId().equals(path), "Seedless path");
             var adapter = WorldIdentifier.GsonAdapter.INSTANCE;

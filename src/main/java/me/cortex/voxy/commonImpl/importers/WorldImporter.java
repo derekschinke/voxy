@@ -24,6 +24,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.RetroGen;
 import net.minecraft.world.level.chunk.storage.RegionFileVersion;
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
@@ -267,7 +268,11 @@ public class WorldImporter implements IDataImporter {
         var status = chunk.read(SerializableChunkData.STATUS_TAG, ChunkStatus.CODEC).orElse(null);
         // Upstream 26.4 accepts both native noise-biome chunks and upgraded chunks
         // waiting for Minecraft to regenerate their final biome colors.
-        if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY && status != ChunkStatus.NOISE_BIOMES) return false;
+        // The fixer also relabels unfinished 26.3 chunks. These must not overwrite a
+        // finished cache when the target is below FULL.
+        boolean noise = status == ChunkStatus.NOISE_BIOMES && (ver.get() == curVer ||
+                chunk.read("retrogen", RetroGen.CODEC).map(RetroGen::targetStatus).orElse(null) == ChunkStatus.FULL);
+        if (status != ChunkStatus.FULL && status != ChunkStatus.EMPTY && !noise) return false;
         int x = chunk.getInt("xPos").orElseThrow();
         int z = chunk.getInt("zPos").orElseThrow();
         if (x != expectedX || z != expectedZ) throw new IOException("Chunk coordinates do not match region slot");
