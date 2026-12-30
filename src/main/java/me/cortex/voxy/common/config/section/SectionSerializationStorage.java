@@ -18,17 +18,28 @@ public class SectionSerializationStorage extends SectionStorage {
     public static final int BIGGEST_SERIALIZED_SECTION_SIZE = 32 * 32 * 32 * 8 * 2 + 8;
 
     private final StorageBackend backend;
+    private final boolean upstreamKeys;
     public SectionSerializationStorage(StorageBackend storageBackend) {
+        this(storageBackend, false);
+    }
+
+    public SectionSerializationStorage(StorageBackend storageBackend, boolean upstreamKeys) {
         this.backend = storageBackend;
+        this.upstreamKeys = upstreamKeys;
+    }
+
+    private long storageKey(WorldSection section) {
+        return this.upstreamKeys ? section.key : SaveLoadSystem3.legacyKey(section.key);
     }
 
     private static final ThreadLocalMemoryBuffer MEMORY_CACHE = new ThreadLocalMemoryBuffer(BIGGEST_SERIALIZED_SECTION_SIZE + 1024);
 
     public int loadSection(WorldSection into) {
-        var data = this.backend.getSectionData(into.key, MEMORY_CACHE.get().createUntrackedUnfreeableReference());
+        long key = storageKey(into);
+        var data = this.backend.getSectionData(key, MEMORY_CACHE.get().createUntrackedUnfreeableReference());
         if (data != null) {
-            if (!SaveLoadSystem3.deserialize(into, data)) {
-                this.backend.deleteSectionData(into.key);
+            if (!SaveLoadSystem3.deserialize(into, data, this.upstreamKeys)) {
+                this.backend.deleteSectionData(key);
                 //TODO: regenerate the section from children
                 Arrays.fill(into._unsafeGetRawDataArray(), Mapper.AIR);
                 Logger.error("Section " + into.lvl + ", " + into.x + ", " + into.y + ", " + into.z + " was unable to load, removing");
@@ -47,8 +58,8 @@ public class SectionSerializationStorage extends SectionStorage {
 
     @Override
     public void saveSection(WorldSection section) {
-        var saveData = SaveLoadSystem3.serialize(section);
-        this.backend.setSectionData(section.key, saveData);
+        var saveData = SaveLoadSystem3.serialize(section, this.upstreamKeys);
+        this.backend.setSectionData(storageKey(section), saveData);
         //Note that savedData isnt freed (the save system uses a cache)
     }
 
@@ -74,7 +85,8 @@ public class SectionSerializationStorage extends SectionStorage {
 
     @Override
     public void iteratePositions(int level, LongConsumer consumer) {
-        this.backend.iteratePositions(level, consumer);
+        this.backend.iteratePositions(level, this.upstreamKeys ? consumer :
+                key -> consumer.accept(SaveLoadSystem3.fromLegacyKey(key)));
     }
 
     public static class Config extends SectionStorageConfig {
@@ -82,7 +94,7 @@ public class SectionSerializationStorage extends SectionStorage {
 
         @Override
         public SectionStorage build(ConfigBuildCtx ctx) {
-            return new SectionSerializationStorage(this.storage.build(ctx));
+            return new SectionSerializationStorage(this.storage.build(ctx), ctx.upstreamSectionKeys);
         }
 
         public static String getConfigTypeName() {

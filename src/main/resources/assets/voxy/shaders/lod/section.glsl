@@ -17,13 +17,13 @@ struct SectionMeta {
 };
 
 uvec2 extractRawPos(SectionMeta section) {
-    return uvec2(section.a.x, section.a.y & ~15u);
+    return section.a.xy;
 }
 
-// Mirrors SectionMetadata.write. The position's low nibble and the top two
-// AABB bits do not participate in coordinate or bounds decoding.
+// Mirrors SectionMetadata.write. The high three pointer bits and the top
+// two AABB bits extend the two non-directional quad counts.
 uint translucentQuads(SectionMeta section) {
-    return (section.b.x & 65535u) | ((section.a.y & 15u) << 16);
+    return (section.b.x & 65535u) | ((section.a.w >> 29) << 16);
 }
 
 uint doubleSidedQuads(SectionMeta section) {
@@ -39,7 +39,7 @@ ivec3 extractPosition(SectionMeta section) {
 }
 
 uint extractQuadStart(SectionMeta meta) {
-    return meta.a.w;
+    return meta.a.w & 0x1fffffffu;
 }
 
 ivec3 extractAABBOffset(SectionMeta meta) {

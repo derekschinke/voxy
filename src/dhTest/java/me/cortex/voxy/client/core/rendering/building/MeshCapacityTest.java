@@ -51,7 +51,7 @@ public final class MeshCapacityTest {
             check(MemoryUtil.memGetInt(metadata.address + 12) == 3);
             for (int i = 0; i < 8; i++) check(MemoryUtil.memGetShort(metadata.address + 16 + i * 2) == -1);
             geometry.removeSection(id);
-            long location = WorldEngine.getWorldSectionId(4, -32767, -2, 12345);
+            long location = WorldEngine.getWorldSectionId(4, -32767, -2048, 12345);
             int aabb = 0x3f12aabb;
             for (int translucent : new int[]{0, 1, 65_535, 65_536, 196_608, limit}) {
                 for (int twoSided : new int[]{0, 65_535, 65_536, 131_072, BuiltSection.bucketLimit(1)}) {
@@ -64,9 +64,11 @@ public final class MeshCapacityTest {
                     int posLo = MemoryUtil.memGetInt(metadata.address + 4);
                     int box = MemoryUtil.memGetInt(metadata.address + 8);
                     int counts = MemoryUtil.memGetInt(metadata.address + 16);
-                    check((posLo & ~15) == (int) location && (box & 0x3fff_ffff) == aabb);
+                    check(posLo == (int) location && (box & 0x3fff_ffff) == aabb);
                     check(MemoryUtil.memGetInt(metadata.address) == (int) (location >>> 32));
-                    check(((counts & 65535) | ((posLo & 15) << 16)) == translucent);
+                    int ptr = MemoryUtil.memGetInt(metadata.address + 12);
+                    check((ptr & 0x1fffffff) == 3);
+                    check(((counts & 65535) | ((ptr >>> 29) << 16)) == translucent);
                     check(((counts >>> 16) | ((box >>> 30) << 16)) == twoSided);
                     for (int i = 2; i < 8; i++) check(MemoryUtil.memGetShort(metadata.address + 16 + i * 2) == 10);
                     geometry.removeSection(id);

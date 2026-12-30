@@ -9,12 +9,16 @@ final class SectionMetadata {
     static void write(long first, long second, long position, int aabb, int geometryPtr, int[] offsets, int itemCount) {
         int translucent = offsets[1] - offsets[0];
         int doubleSided = offsets[2] - offsets[1];
-        // The section position has four unused low bits. The six five-bit AABB fields
-        // leave two high bits. Extend only the groups shared by multiple directions.
+        // Signed draw offsets address four vertices per quad. Only 29 bits of
+        // the start index are usable, leaving three for the translucent count.
+        int start = Math.addExact(geometryPtr, offsets[0]);
+        if ((start >>> 29) != 0 || (translucent >>> 19) != 0 || (doubleSided >>> 18) != 0) {
+            throw new IllegalArgumentException("Section metadata overflow");
+        }
         MemoryUtil.memPutInt(first, (int) (position >>> 32));
-        MemoryUtil.memPutInt(first + 4, ((int) position & ~15) | (translucent >>> 16));
+        MemoryUtil.memPutInt(first + 4, (int) position);
         MemoryUtil.memPutInt(first + 8, (aabb & 0x3fff_ffff) | ((doubleSided >>> 16) << 30));
-        MemoryUtil.memPutInt(first + 12, geometryPtr + offsets[0]);
+        MemoryUtil.memPutInt(first + 12, start | ((translucent >>> 16) << 29));
         MemoryUtil.memPutInt(second, (translucent & 0xffff) | (doubleSided << 16));
         MemoryUtil.memPutInt(second + 4, (offsets[3] - offsets[2]) | ((offsets[4] - offsets[3]) << 16));
         MemoryUtil.memPutInt(second + 8, (offsets[5] - offsets[4]) | ((offsets[6] - offsets[5]) << 16));

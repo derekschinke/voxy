@@ -31,6 +31,7 @@ import java.util.function.Function;
 
 public final class StorageRoundTripTest {
     public static void main(String[] args) throws Exception {
+        testSectionKeys();
         testStorage(new MemoryStorageBackend(), null);
         testStorage(new CompressionStorageAdaptor(new LZ4Compressor(), new MemoryStorageBackend()), null);
         testStorage(new CompressionStorageAdaptor(new ZSTDCompressor(3), new MemoryStorageBackend()), null);
@@ -45,6 +46,56 @@ public final class StorageRoundTripTest {
         testBadData();
         testFailedLoad();
         StorageBoundaryTest.main(args);
+    }
+
+    private static void testSectionKeys() {
+        for (int y = -2048; y <= 2047; y++) {
+            for (int level = 0; level <= WorldEngine.MAX_LOD_LAYER; level++) {
+                for (int x : new int[]{-8388608, -1, 0, 1, 8388607}) {
+                    int z = ~x;
+                    long key = WorldEngine.getWorldSectionId(level, x, y, z);
+                    check(WorldEngine.getLevel(key) == level && WorldEngine.getY(key) == y &&
+                            WorldEngine.getX(key) == x && WorldEngine.getZ(key) == z, "Coordinate wrap");
+                    int hi = (int)(key >>> 32), lo = (int)key;
+                    check(hi >>> 28 == level && hi << 4 >> 20 == y && lo << 8 >> 8 == x &&
+                            ((hi << 8 | lo >>> 24) << 8 >> 8) == z, "Shader decode");
+                    long legacy = SaveLoadSystem3.legacyKey(key);
+                    check(SaveLoadSystem3.fromLegacyKey(legacy) == key, "Storage key wrap");
+                    if ((byte)y == y) {
+                        long original = (long)level << 60 | (y & 255L) << 52 |
+                                (z & 0xffffffL) << 28 | (x & 0xffffffL) << 4;
+                        check(legacy == original, "26.3 cache address changed");
+                    }
+                }
+            }
+        }
+        for (boolean modern : new boolean[]{false, true}) {
+            var backend = new MemoryStorageBackend();
+            var storage = new SectionSerializationStorage(backend, modern);
+            try {
+                int[] heights = {-2048, -257, -129, -128, -1, 0, 127, 128, 255, 256, 2047};
+                var expected = new HashSet<Long>();
+                for (int y : heights) {
+                    var section = WorldSection._createRawUntrackedUnsafeSection(0, 31, y, -33);
+                    section.data[0] = Mapper.composeMappingId((byte)0, y + 2049, 1);
+                    storage.saveSection(section);
+                    expected.add(section.key);
+                }
+                var found = new HashSet<Long>();
+                storage.iteratePositions(0, found::add);
+                check(found.equals(expected), "Mixed-height iteration");
+                backend.iteratePositions(-1, key -> check(expected.contains(modern ? key :
+                        SaveLoadSystem3.fromLegacyKey(key)), "Unexpected physical key"));
+                for (int y : heights) {
+                    var section = WorldSection._createRawUntrackedUnsafeSection(0, 31, y, -33);
+                    check(storage.loadSection(section) == 0 && Mapper.getBlockId(section.data[0]) == y + 2049,
+                            "Sections at different heights collided");
+                }
+            } finally {
+                storage.close();
+            }
+        }
+        System.out.println("PASS 102400 packed positions, legacy keys, shader decode and both storage layouts");
     }
 
     private static WorldSection section(int level) {
@@ -92,7 +143,7 @@ public final class StorageRoundTripTest {
             found.clear();
             storage.iteratePositions(-1, found::add);
             check(found.equals(Set.of(other.key, stored.key)), "Wrong key enumeration");
-            backend.deleteSectionData(stored.key);
+            backend.deleteSectionData(SaveLoadSystem3.legacyKey(stored.key));
             check(storage.loadSection(recovered) == 1, "Delete failed");
             System.out.println("Round trip " + backend.getClass().getSimpleName());
         } finally {
@@ -120,7 +171,7 @@ public final class StorageRoundTripTest {
             var visited = new AtomicInteger();
             storage.iteratePositions(-1, key -> visited.incrementAndGet());
             check(visited.get() == 1, "Read-through returned duplicate key");
-            source.deleteSectionData(stored.key);
+            source.deleteSectionData(SaveLoadSystem3.legacyKey(stored.key));
             Arrays.fill(target.data, 0);
             check(storage.loadSection(target) == 0 && Arrays.equals(stored.data, target.data), "Hit corrupted data");
         } finally {

@@ -85,27 +85,26 @@ public final class WorldEngine {
         return this.sectionTracker.acquire(pos, true);
     }
 
-    public static final int POS_FORMAT_VERSION = 1;
+    public static final int POS_FORMAT_VERSION = 2;
 
-    //TODO: Fixme/optimize, cause as the lvl gets higher, the size of x,y,z gets smaller so i can dynamically compact the format
-    // depending on the lvl, which should optimize colisions and whatnot
+    // Upstream 26.4 layout, also consumed by lod/pos_util.glsl.
     public static long getWorldSectionId(int lvl, int x, int y, int z) {
-        return ((long)lvl<<60)|((long)(y&0xFF)<<52)|((long)(z&((1<<24)-1))<<28)|((long)(x&((1<<24)-1))<<4);//NOTE: 4 bits spare for whatever
+        return ((long) lvl << 60) | ((y & 0xfffL) << 48) | ((z & 0xffffffL) << 24) | (x & 0xffffffL);
     }
 
     public static int getLevel(long id) {
         return (int) ((id>>60)&0xf);
     }
     public static int getX(long id) {
-        return (int) ((id<<36)>>40);
+        return (int) ((id<<40)>>40);
     }
 
     public static int getY(long id) {
-        return (int) ((id<<4)>>56);
+        return (int) ((id<<4)>>52);
     }
 
     public static int getZ(long id) {
-        return (int) ((id<<12)>>40);
+        return (int) ((id<<16)>>40);
     }
 
     public static String pprintPos(long pos) {

@@ -39,8 +39,24 @@ public class SaveLoadSystem3 {
 
     private static final ThreadLocal<SerializationCache> CACHE = ThreadLocal.withInitial(SerializationCache::new);
 
-    //TODO: Cache like long2short and the short and other data to stop allocs
+    // Existing stores use Y:8 Z:24 X:24 and four spare bits. Store the signed
+    // high part relative to byte sign extension to preserve every old key.
+    public static long legacyKey(long key) {
+        int y = WorldEngine.getY(key);
+        int high = ((y ^ (byte)y) >> 8) & 15;
+        return (key & (15L << 60)) | ((y & 255L) << 52) | ((key & 0xffffffffffffL) << 4) | high;
+    }
+
+    public static long fromLegacyKey(long key) {
+        int y = (byte)(key >>> 52) ^ (((int)key & 15) << 8);
+        return (key & (15L << 60)) | ((y & 0xfffL) << 48) | ((key >>> 4) & 0xffffffffffffL);
+    }
+
     public static MemoryBuffer serialize(WorldSection section) {
+        return serialize(section, false);
+    }
+
+    public static MemoryBuffer serialize(WorldSection section, boolean upstreamKeys) {
         var cache = CACHE.get();
         var data = section.data;
 
@@ -49,7 +65,7 @@ public class SaveLoadSystem3 {
         MemoryBuffer buffer = cache.memoryBuffer.createUntrackedUnfreeableReference();
         long ptr = buffer.address;
 
-        MemoryUtil.memPutLong(ptr, section.key); ptr += 8;
+        MemoryUtil.memPutLong(ptr, upstreamKeys ? section.key : legacyKey(section.key)); ptr += 8;
         long metadataPtr = ptr; ptr += 8;
 
         long blockPtr = ptr; ptr += WorldSection.SECTION_VOLUME*2;
@@ -89,13 +105,17 @@ public class SaveLoadSystem3 {
     }
 
     public static boolean deserialize(WorldSection section, MemoryBuffer data) {
+        return deserialize(section, data, false);
+    }
+
+    public static boolean deserialize(WorldSection section, MemoryBuffer data, boolean upstreamKeys) {
         if (data.size < LUT_OFFSET) return false;
         long ptr = data.address;
         long key = MemoryUtil.memGetLong(ptr); ptr += 8;
 
-        if (section.key != key) {
-            //throw new IllegalStateException("Decompressed section not the same as requested. got: " + key + " expected: " + section.key);
-            Logger.error("Decompressed section not the same as requested. got: " + key + " expected: " + section.key);
+        long expected = upstreamKeys ? section.key : legacyKey(section.key);
+        if (expected != key) {
+            Logger.error("Decompressed section not the same as requested. got: " + key + " expected: " + expected);
             return false;
         }
 
