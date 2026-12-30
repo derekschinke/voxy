@@ -14,8 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class VoxyDebugScreenEntry implements DebugScreenEntry {
-    private static final DebugGroup INSTANCE_DEBUG = DebugGroup.Builder.titleless().build();
-    private static final DebugGroup RENDER_DEBUG = DebugGroup.Builder.titleless().build();
+    private static final DebugGroup INSTANCE_DEBUG = DebugGroup.Builder.titled("Voxy instance debug").build();
+    private static final DebugGroup RENDER_DEBUG = DebugGroup.Builder.titled("Voxy render debug").build();
 
     @Override
     public void display(DebugScreenDisplayer lines, @Nullable Level world, @Nullable LevelChunk clientChunk, @Nullable LevelChunk chunk) {

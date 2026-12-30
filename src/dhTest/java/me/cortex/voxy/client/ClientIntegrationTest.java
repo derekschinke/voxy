@@ -37,6 +37,10 @@ public final class ClientIntegrationTest {
             throw new AssertionError("Legacy debug identifier");
         DebugEntries.class.getMethod("onRebuild", Map.class, List.class);
         DebugEntries.class.getMethod("onRegistryRebuild", Map.class);
+        DebugEntries.class.getMethod("init", net.minecraft.core.WritableRegistry.class);
+        var lookup = java.lang.invoke.MethodHandles.publicLookup();
+        lookup.findStaticGetter(DebugEntries.class, "GPU_DEBUG", Identifier.class);
+        lookup.findStaticGetter(DebugEntries.class, "GPU_DEBUG", net.minecraft.resources.ResourceKey.class);
         System.out.println("PASS debug descriptors and occlusion defaults");
     }
 
